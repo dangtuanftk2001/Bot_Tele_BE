@@ -1,0 +1,35 @@
+package com.botshop.order;
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import com.botshop.common.dto.PageResponse;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/v1/admin/orders")
+public class OrderController {
+
+    private final OrderRepository orderRepository;
+    private final OrderService orderService;
+
+    public OrderController(OrderRepository orderRepository, OrderService orderService) {
+        this.orderRepository = orderRepository;
+        this.orderService = orderService;
+    }
+
+    @GetMapping
+    public ResponseEntity<PageResponse<OrderTable>> getOrders(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size
+    ) {
+        return ResponseEntity.ok(orderService.getOrders(keyword, status, page, size));
+    }
+
+    @PutMapping("/{orderCode}/confirm")
+    public ResponseEntity<String> confirmOrder(@PathVariable String orderCode) {
+        orderService.confirmPayment(orderCode);
+        return ResponseEntity.ok("Order confirmed and delivered (if auto)");
+    }
+}

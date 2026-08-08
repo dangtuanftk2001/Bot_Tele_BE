@@ -1,0 +1,54 @@
+package com.botshop.bot;
+
+import com.botshop.category.Category;
+import com.botshop.product.Product;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class MenuBuilder {
+
+    public static InlineKeyboardMarkup buildCategoryMenu(List<Category> categories) {
+        InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
+        List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
+
+        for (Category category : categories) {
+            List<InlineKeyboardButton> rowInline = new ArrayList<>();
+            InlineKeyboardButton button = new InlineKeyboardButton();
+            button.setText("📁 " + category.getName());
+            button.setCallbackData("C_" + category.getId());
+            rowInline.add(button);
+            rowsInline.add(rowInline);
+        }
+
+        markupInline.setKeyboard(rowsInline);
+        return markupInline;
+    }
+
+    public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId) {
+        InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
+        List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
+
+        for (Product product : products) {
+            List<InlineKeyboardButton> rowInline = new ArrayList<>();
+            InlineKeyboardButton button = new InlineKeyboardButton();
+            button.setText("📦 " + product.getName() + " (Còn: " + product.getStockCount() + ") - " + product.getPrice() + "đ");
+            button.setCallbackData("P_" + product.getId());
+            rowInline.add(button);
+            rowsInline.add(rowInline);
+        }
+
+        // Back button to category list
+        List<InlineKeyboardButton> backRow = new ArrayList<>();
+        InlineKeyboardButton backButton = new InlineKeyboardButton();
+        backButton.setText("⬅️ Quay lại Menu chính");
+        backButton.setCallbackData("MENU");
+        backRow.add(backButton);
+        rowsInline.add(backRow);
+
+        markupInline.setKeyboard(rowsInline);
+        return markupInline;
+    }
+}

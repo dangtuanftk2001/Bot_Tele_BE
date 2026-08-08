@@ -1,0 +1,63 @@
+package com.botshop.bot;
+
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+import org.telegram.telegrambots.bots.TelegramWebhookBot;
+import org.telegram.telegrambots.meta.api.methods.BotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+
+/**
+ * HƯỚNG DẪN CHUYỂN ĐỔI SANG WEBHOOK:
+ * 
+ * Khi triển khai lên môi trường Production (VPS có public IP/Domain), bạn nên đổi từ Long Polling sang Webhook.
+ * 
+ * CÁC BƯỚC ĐỂ BẬT FILE NÀY:
+ * 1. Đổi tên file này thành BotShopTelegramBot.java (Ghi đè file cũ).
+ * 2. Cài đặt chứng chỉ SSL cho Domain của bạn (Bắt buộc với Telegram Webhook).
+ * 3. Bổ sung `webhook-url` vào file application.yml (VD: https://api.cuahangcuaban.com).
+ * 4. Xóa class `BotInitializer.java` (Vì Webhook tự động đăng ký qua Spring).
+ * 5. Update logic xử lý Update tương tự như file cũ.
+ */
+
+// Bỏ comment @Component để Spring Boot tự động nhận diện class này
+ @Component 
+public class BotShopTelegramWebhookBot extends TelegramWebhookBot {
+
+    private final BotConfig botConfig;
+    
+    // Thêm các Dependency Injection tương tự như BotShopTelegramBot (Long Polling)
+    
+    public BotShopTelegramWebhookBot(BotConfig botConfig) {
+        super(botConfig.getToken());
+        this.botConfig = botConfig;
+    }
+
+    @Override
+    public String getBotUsername() {
+        return botConfig.getUsername();
+    }
+
+    @Override
+    public String getBotPath() {
+        // Path webhook, telegram sẽ gọi tới: https://domain-cua-ban.com/<bot-path>
+        return botConfig.getToken(); // Khuyến cáo dùng token làm path để bảo mật
+    }
+
+    @Override
+    public BotApiMethod<?> onWebhookUpdateReceived(Update update) {
+        // Xử lý logic tại đây. Return BotApiMethod để trả lời ngay lập tức (Tối ưu hơn execute).
+        // Nếu không cần trả lời ngay, return null và dùng execute(message) như cũ.
+        
+        /* 
+        // VD: Logic xử lý text
+        if (update.hasMessage() && update.getMessage().hasText()) {
+            // Xử lý message như LongPolling
+            return new SendMessage(String.valueOf(update.getMessage().getChatId()), "Đã nhận tin nhắn qua Webhook!");
+        }
+        */
+        
+        return null;
+    }
+}

@@ -1,0 +1,34 @@
+package com.botshop.account;
+
+import org.springframework.data.jpa.domain.Specification;
+
+public class AccountSpecification {
+
+    public static Specification<Account> searchByKeyword(String keyword) {
+        return (root, query, cb) -> {
+            if (keyword == null || keyword.trim().isEmpty()) {
+                return cb.conjunction();
+            }
+            String pattern = "%" + keyword.trim().toLowerCase() + "%";
+            return cb.like(cb.lower(root.get("accountData")), pattern);
+        };
+    }
+
+    public static Specification<Account> filterByStatus(String status) {
+        return (root, query, cb) -> {
+            if (status == null || status.trim().isEmpty()) {
+                return cb.conjunction();
+            }
+            return cb.equal(root.get("status"), status);
+        };
+    }
+
+    public static Specification<Account> filterByProduct(Long productId) {
+        return (root, query, cb) -> {
+            if (productId == null) {
+                return cb.conjunction();
+            }
+            return cb.equal(root.get("product").get("id"), productId);
+        };
+    }
+}

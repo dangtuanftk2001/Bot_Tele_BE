@@ -1,0 +1,113 @@
+package com.botshop.order;
+
+import com.botshop.account.Account;
+import com.botshop.account.AccountRepository;
+import com.botshop.bot.BotShopTelegramBot;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import com.botshop.common.dto.PageResponse;
+
+@Service
+public class OrderService {
+
+    private final OrderRepository orderRepository;
+    private final OrderItemRepository orderItemRepository;
+    private final AccountRepository accountRepository;
+    private final BotShopTelegramBot bot;
+
+    public OrderService(OrderRepository orderRepository, 
+                        OrderItemRepository orderItemRepository, 
+                        AccountRepository accountRepository, 
+                        @Lazy BotShopTelegramBot bot) {
+        this.orderRepository = orderRepository;
+        this.orderItemRepository = orderItemRepository;
+        this.accountRepository = accountRepository;
+        this.bot = bot;
+    }
+
+    public PageResponse<OrderTable> getOrders(String keyword, String status, int page, int size) {
+        Specification<OrderTable> spec = Specification.where(OrderSpecification.searchByKeyword(keyword))
+                .and(OrderSpecification.filterByStatus(status));
+                
+        Pageable pageable = PageRequest.of(page, size);
+        Page<OrderTable> orderPage = orderRepository.findAll(spec, pageable);
+        
+        return PageResponse.of(orderPage);
+    }
+
+    @Transactional
+    public void confirmPayment(String orderCode) {
+        OrderTable order = orderRepository.findByOrderCode(orderCode).orElse(null);
+        if (order == null || !"PENDING".equals(order.getStatus())) {
+            return;
+        }
+
+        order.setStatus("PAID");
+        orderRepository.save(order);
+
+        deliverOrder(order);
+    }
+
+    private void deliverOrder(OrderTable order) {
+        if ("AUTO".equals(order.getDeliveryMode())) {
+            List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
+            StringBuilder deliveryMsg = new StringBuilder();
+            deliveryMsg.append("🎉 **ĐƠN HÀNG CỦA BẠN ĐÃ ĐƯỢC THANH TOÁN!**\n\n");
+            deliveryMsg.append("Mã đơn: `").append(order.getOrderCode()).append("`\n");
+            deliveryMsg.append("Dưới đây là thông tin tài khoản của bạn:\n\n");
+
+            boolean hasMissingStock = false;
+
+            for (OrderItem item : items) {
+                int quantity = item.getQuantity();
+                Long productId = item.getProduct().getId();
+
+                List<Account> accounts = accountRepository.findByProductIdAndStatusOrderByIdAsc(productId, "AVAILABLE", quantity);
+                
+                if (accounts.size() < quantity) {
+                    hasMissingStock = true;
+                    deliveryMsg.append("⚠️ Sản phẩm ").append(item.getProduct().getName())
+                               .append(" đang tạm thiếu tài khoản. Vui lòng liên hệ Admin để nhận đủ.\n\n");
+                } else {
+                    deliveryMsg.append("📦 **").append(item.getProduct().getName()).append("** (x").append(quantity).append("):\n");
+                    for (int i = 0; i < quantity; i++) {
+                        Account acc = accounts.get(i);
+                        acc.setStatus("SOLD");
+                        acc.setOrderItem(item);
+                        acc.setSoldAt(LocalDateTime.now());
+                        accountRepository.save(acc);
+                        
+                        deliveryMsg.append("`").append(acc.getAccountData()).append("`\n");
+                    }
+                    deliveryMsg.append("\n");
+                }
+            }
+
+            if (!hasMissingStock) {
+                order.setStatus("COMPLETED");
+                orderRepository.save(order);
+            }
+
+            deliveryMsg.append("Cảm ơn bạn đã mua hàng tại BotShop!");
+            bot.sendMessageToUser(order.getCustomer().getTelegramId(), deliveryMsg.toString());
+
+        } else {
+            // MANUAL DELIVERY
+            String msgToUser = "🎉 Đơn hàng `" + order.getOrderCode() + "` đã thanh toán thành công!\n" +
+                               "Sản phẩm này cần giao thủ công. Admin sẽ liên hệ và gửi hàng cho bạn trong thời gian sớm nhất.";
+            bot.sendMessageToUser(order.getCustomer().getTelegramId(), msgToUser);
+            
+            // Send to Admin
+            bot.notifyAdminNewOrder(order);
+        }
+    }
+}

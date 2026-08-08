@@ -1,0 +1,12 @@
+target/
+*.jar
+*.war
+.idea/
+.settings/
+.classpath
+.project
+.factorypath
+
+# Môi trường dev (Cấu hình nhạy cảm)
+src/main/resources/application-dev.yml
+src/main/resources/application-prod.yml

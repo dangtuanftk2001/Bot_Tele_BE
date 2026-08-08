@@ -1,0 +1,32 @@
+package com.botshop.payment;
+
+import org.springframework.stereotype.Service;
+import java.util.List;
+
+@Service
+public class PaymentConfigService {
+    private final PaymentConfigRepository repository;
+
+    public PaymentConfigService(PaymentConfigRepository repository) {
+        this.repository = repository;
+    }
+
+    public List<PaymentConfig> getAllConfigs() {
+        return repository.findAll();
+    }
+
+    public PaymentConfig createConfig(PaymentConfig config) {
+        if (config.getIsActive() == null) config.setIsActive(true);
+        if (config.getIsDefault() == null) config.setIsDefault(false);
+        if (config.getPaymentTimeoutMinutes() == null) config.setPaymentTimeoutMinutes(15);
+        if (config.getWebhookProvider() == null) config.setWebhookProvider("NONE");
+
+        if (config.getIsDefault() && config.getIsActive()) {
+            repository.findByIsDefaultTrue().ifPresent(c -> {
+                c.setIsDefault(false);
+                repository.save(c);
+            });
+        }
+        return repository.save(config);
+    }
+}

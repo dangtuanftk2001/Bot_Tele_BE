@@ -14,6 +14,7 @@ import java.util.List;
 public interface AccountRepository extends JpaRepository<Account, Long>, JpaSpecificationExecutor<Account> {
     List<Account> findByProductIdAndStatus(Long productId, String status);
     List<Account> findTop10ByProductIdAndStatusOrderByIdAsc(Long productId, String status);
+    List<Account> findByOrderItemId(Long orderItemId);
 
     @Query("SELECT a FROM Account a WHERE a.product.id = :productId AND a.status = :status ORDER BY a.id ASC")
     List<Account> findByProductIdAndStatusOrderByIdAsc(

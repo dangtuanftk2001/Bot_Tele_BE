@@ -113,6 +113,10 @@ public class AccountService {
         dto.setAccountData(account.getAccountData());
         dto.setStatus(account.getStatus());
         dto.setImportSource(account.getImportSource());
+        if (account.getOrderItem() != null && account.getOrderItem().getOrder() != null) {
+            dto.setOrderCode(account.getOrderItem().getOrder().getOrderCode());
+        }
+        dto.setSoldAt(account.getSoldAt());
         return dto;
     }
 }

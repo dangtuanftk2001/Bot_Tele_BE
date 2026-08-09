@@ -5,7 +5,9 @@ import com.botshop.order.service.OrderService;
 import com.botshop.order.entity.OrderTable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.*;
 import com.botshop.common.dto.PageResponse;
+import com.botshop.order.dto.OrderDetailDto;
 
 @RestController
 @RequestMapping("/api/v1/admin/orders")
@@ -27,6 +29,11 @@ public class OrderController {
             @RequestParam(defaultValue = "10") int size
     ) {
         return ResponseEntity.ok(orderService.getOrders(keyword, status, page, size));
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<OrderDetailDto> getOrderById(@PathVariable Long id) {
+        return ResponseEntity.ok(orderService.getOrderById(id));
     }
 
     @PutMapping("/{orderCode}/confirm")

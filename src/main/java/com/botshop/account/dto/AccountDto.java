@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.Setter;
 import java.util.List;
+import java.time.LocalDateTime;
 
 @Getter
 @Setter
@@ -19,5 +20,9 @@ public class AccountDto {
     private String status = "AVAILABLE";
     
     private String importSource = "MANUAL";
+    
+    private String orderCode;
+    
+    private LocalDateTime soldAt;
 }
 

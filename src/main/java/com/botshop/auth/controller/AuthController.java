@@ -1,4 +1,4 @@
-package com.botshop.auth;
+package com.botshop.auth.controller;
 
 import com.botshop.auth.dto.AuthResponse;
 import com.botshop.auth.dto.LoginRequest;

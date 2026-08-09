@@ -1,11 +1,11 @@
-package com.botshop.order;
+package com.botshop.order.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
 
-import com.botshop.product.Product;
+import com.botshop.product.entity.Product;
 
 @Entity
 @Table(name = "order_item")

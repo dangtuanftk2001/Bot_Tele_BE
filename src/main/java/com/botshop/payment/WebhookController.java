@@ -1,6 +1,8 @@
 package com.botshop.payment;
 
 import com.botshop.payment.dto.SepayWebhookRequest;
+import com.botshop.payment.entity.PaymentConfig;
+import com.botshop.payment.service.PaymentService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;

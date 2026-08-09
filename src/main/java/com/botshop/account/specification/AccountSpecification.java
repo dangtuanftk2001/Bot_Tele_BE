@@ -1,4 +1,4 @@
-package com.botshop.account;
+package com.botshop.account.specification;
 
 import com.botshop.account.entity.Account;
 import org.springframework.data.jpa.domain.Specification;

@@ -1,6 +1,6 @@
 package com.botshop.bot;
 
-import com.botshop.customer.TelegramCustomerRepository;
+import com.botshop.customer.repository.TelegramCustomerRepository;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;

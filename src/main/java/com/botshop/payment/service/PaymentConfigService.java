@@ -1,5 +1,7 @@
-package com.botshop.payment;
+package com.botshop.payment.service;
 
+import com.botshop.payment.entity.PaymentConfig;
+import com.botshop.payment.repository.PaymentConfigRepository;
 import org.springframework.stereotype.Service;
 import java.util.List;
 

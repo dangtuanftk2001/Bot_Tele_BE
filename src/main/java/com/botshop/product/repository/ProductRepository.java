@@ -1,6 +1,6 @@
-package com.botshop.product;
+package com.botshop.product.repository;
 
-import com.botshop.product.Product;
+import com.botshop.product.entity.Product;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;

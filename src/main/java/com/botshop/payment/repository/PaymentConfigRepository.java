@@ -1,6 +1,6 @@
-package com.botshop.payment;
+package com.botshop.payment.repository;
 
-import com.botshop.payment.PaymentConfig;
+import com.botshop.payment.entity.PaymentConfig;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

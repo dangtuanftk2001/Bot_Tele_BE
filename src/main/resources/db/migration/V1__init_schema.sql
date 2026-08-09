@@ -183,6 +183,16 @@ CREATE TABLE `payment` (
     FOREIGN KEY (`payment_config_id`) REFERENCES `payment_config`(`id`)
 );
 
+CREATE TABLE `app_notifications` (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(255) NULL,
+    message TEXT NULL,
+    type VARCHAR(255) NULL,
+    reference_id VARCHAR(255) NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at DATETIME NULL
+);
+
 -- Thêm tài khoản admin mặc định với password là 'admin' (đã hash bcrypt)
 INSERT INTO `user` (`username`, `password`, `full_name`, `role`, `is_active`) 
 VALUES ('admin', '$2a$10$xn3LI/AjqicFYZFruSwve.681477XaVNaUQbr1gioaWPn4t1KsnmG', 'System Admin', 'ADMIN', TRUE);

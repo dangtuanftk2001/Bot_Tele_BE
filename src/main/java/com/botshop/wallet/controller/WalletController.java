@@ -1,5 +1,7 @@
-package com.botshop.wallet;
+package com.botshop.wallet.controller;
 
+import com.botshop.wallet.repository.WalletRepository;
+import com.botshop.wallet.entity.Wallet;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;

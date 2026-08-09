@@ -1,12 +1,12 @@
-package com.botshop.account;
+package com.botshop.account.service;
 
-import com.botshop.account.Account;
-import com.botshop.account.AccountImportLog;
-import com.botshop.product.Product;
+import com.botshop.account.entity.Account;
+import com.botshop.account.entity.AccountImportLog;
+import com.botshop.account.repository.AccountImportLogRepository;
+import com.botshop.product.entity.Product;
 import com.botshop.user.User;
-import com.botshop.account.AccountImportLogRepository;
-import com.botshop.account.AccountRepository;
-import com.botshop.product.ProductRepository;
+import com.botshop.account.repository.AccountRepository;
+import com.botshop.product.repository.ProductRepository;
 import com.botshop.user.UserRepository;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;

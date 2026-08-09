@@ -1,15 +1,13 @@
-package com.botshop.category;
+package com.botshop.category.controller;
 
 import com.botshop.common.dto.PageResponse;
 import com.botshop.category.dto.CategoryDto;
-import com.botshop.category.CategoryService;
+import com.botshop.category.service.CategoryService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/categories")

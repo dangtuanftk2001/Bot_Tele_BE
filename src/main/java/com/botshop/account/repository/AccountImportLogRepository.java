@@ -1,6 +1,6 @@
-package com.botshop.account;
+package com.botshop.account.repository;
 
-import com.botshop.account.AccountImportLog;
+import com.botshop.account.entity.AccountImportLog;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

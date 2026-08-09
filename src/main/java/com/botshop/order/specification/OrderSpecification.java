@@ -1,5 +1,6 @@
-package com.botshop.order;
+package com.botshop.order.specification;
 
+import com.botshop.order.entity.OrderTable;
 import org.springframework.data.jpa.domain.Specification;
 
 public class OrderSpecification {

@@ -1,8 +1,9 @@
-package com.botshop.category;
+package com.botshop.category.service;
 
+import com.botshop.category.specification.CategorySpecification;
 import com.botshop.category.dto.CategoryDto;
-import com.botshop.category.Category;
-import com.botshop.category.CategoryRepository;
+import com.botshop.category.entity.Category;
+import com.botshop.category.repository.CategoryRepository;
 import com.botshop.common.exception.BusinessException;
 import com.botshop.common.exception.ResourceNotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,7 +15,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import com.botshop.common.dto.PageResponse;
 
-import java.util.List;
 import java.util.stream.Collectors;
 
 @Service

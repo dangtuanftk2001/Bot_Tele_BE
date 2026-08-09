@@ -1,10 +1,14 @@
-package com.botshop.wallet;
+package com.botshop.wallet.service;
 
 import com.botshop.customer.entity.TelegramCustomer;
 import com.botshop.customer.repository.TelegramCustomerRepository;
 import com.botshop.notification.service.NotificationService;
 import com.botshop.order.entity.OrderTable;
 import com.botshop.order.service.OrderService;
+import com.botshop.wallet.entity.WalletTransaction;
+import com.botshop.wallet.repository.WalletTransactionRepository;
+import com.botshop.wallet.entity.Wallet;
+import com.botshop.wallet.repository.WalletRepository;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,9 +24,9 @@ public class WalletService {
     private final OrderService orderService;
     private final NotificationService notificationService;
 
-    public WalletService(WalletRepository walletRepository, 
-                         WalletTransactionRepository transactionRepository, 
-                         TelegramCustomerRepository customerRepository, 
+    public WalletService(WalletRepository walletRepository,
+                         WalletTransactionRepository transactionRepository,
+                         TelegramCustomerRepository customerRepository,
                          @Lazy OrderService orderService,
                          NotificationService notificationService) {
         this.walletRepository = walletRepository;

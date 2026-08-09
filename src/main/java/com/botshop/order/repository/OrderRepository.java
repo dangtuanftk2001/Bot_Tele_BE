@@ -1,6 +1,6 @@
-package com.botshop.order;
+package com.botshop.order.repository;
 
-import com.botshop.order.OrderTable;
+import com.botshop.order.entity.OrderTable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;

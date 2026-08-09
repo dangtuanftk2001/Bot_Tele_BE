@@ -1,6 +1,6 @@
-package com.botshop.account;
+package com.botshop.account.repository;
 
-import com.botshop.account.Account;
+import com.botshop.account.entity.Account;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;

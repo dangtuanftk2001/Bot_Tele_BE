@@ -1,5 +1,6 @@
-package com.botshop.product;
+package com.botshop.product.specification;
 
+import com.botshop.product.entity.Product;
 import org.springframework.data.jpa.domain.Specification;
 
 public class ProductSpecification {

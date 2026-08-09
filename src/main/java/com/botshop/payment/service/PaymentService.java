@@ -1,10 +1,15 @@
-package com.botshop.payment;
+package com.botshop.payment.service;
 
 import com.botshop.bot.BotShopTelegramBot;
 import com.botshop.order.service.OrderService;
-import com.botshop.wallet.WalletService;
+import com.botshop.payment.entity.PaymentConfig;
+import com.botshop.payment.repository.PaymentConfigRepository;
+import com.botshop.wallet.entity.WalletTransaction;
+import com.botshop.wallet.repository.WalletTransactionRepository;
+import com.botshop.wallet.service.WalletService;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import com.botshop.bot.BotMessageSender;
 
 import java.math.BigDecimal;
 import java.util.regex.Matcher;
@@ -15,20 +20,23 @@ public class PaymentService {
 
     private final PaymentConfigRepository paymentConfigRepository;
     private final WalletService walletService;
-    private final com.botshop.wallet.WalletTransactionRepository walletTransactionRepository;
+    private final WalletTransactionRepository walletTransactionRepository;
     private final OrderService orderService;
     private final BotShopTelegramBot bot;
+    private final BotMessageSender messageSender;
 
-    public PaymentService(PaymentConfigRepository paymentConfigRepository, 
-                          WalletService walletService, 
-                          com.botshop.wallet.WalletTransactionRepository walletTransactionRepository,
-                          OrderService orderService, 
-                          @Lazy BotShopTelegramBot bot) {
+    public PaymentService(PaymentConfigRepository paymentConfigRepository,
+                          WalletService walletService,
+                          WalletTransactionRepository walletTransactionRepository,
+                          OrderService orderService,
+                          @Lazy BotShopTelegramBot bot,
+                          BotMessageSender messageSender) {
         this.paymentConfigRepository = paymentConfigRepository;
         this.walletService = walletService;
         this.walletTransactionRepository = walletTransactionRepository;
         this.orderService = orderService;
         this.bot = bot;
+        this.messageSender = messageSender;
     }
 
     public PaymentConfig getDefaultPaymentConfig() {
@@ -47,7 +55,7 @@ public class PaymentService {
         Matcher napMatcher = Pattern.compile("(NAP_[A-Z0-9]+)").matcher(upperContent);
         if (napMatcher.find()) {
             String napCode = napMatcher.group(1);
-            com.botshop.wallet.WalletTransaction tx = walletTransactionRepository.findByReferenceCode(napCode).orElse(null);
+            WalletTransaction tx = walletTransactionRepository.findByReferenceCode(napCode).orElse(null);
             if (tx != null && "DEPOSIT_REQUEST".equals(tx.getType())) {
                 walletService.deposit(tx.getWallet().getCustomer().getTelegramId(), amount, napCode);
                 
@@ -55,7 +63,7 @@ public class PaymentService {
                 tx.setType("DEPOSIT_COMPLETED");
                 walletTransactionRepository.save(tx);
                 
-                bot.sendMessageToUser(tx.getWallet().getCustomer().getTelegramId(), "✅ Đã nạp thành công **" + amount + "đ** vào ví của bạn (Mã: " + napCode + ")");
+                messageSender.sendMessageToUser(bot, tx.getWallet().getCustomer().getTelegramId(), "✅ Đã nạp thành công **" + amount + "đ** vào ví của bạn (Mã: " + napCode + ")");
             }
         }
         

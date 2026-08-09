@@ -1,5 +1,7 @@
-package com.botshop.payment;
+package com.botshop.payment.controller;
 
+import com.botshop.payment.service.PaymentConfigService;
+import com.botshop.payment.entity.PaymentConfig;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;

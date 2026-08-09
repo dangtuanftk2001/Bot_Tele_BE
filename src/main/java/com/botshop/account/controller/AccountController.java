@@ -1,11 +1,11 @@
-package com.botshop.account;
+package com.botshop.account.controller;
 
 import com.botshop.common.dto.PageResponse;
 import com.botshop.account.dto.AccountBulkImportRequest;
 import com.botshop.account.dto.AccountDto;
-import com.botshop.account.AccountImportLog;
-import com.botshop.account.AccountImportService;
-import com.botshop.account.AccountService;
+import com.botshop.account.entity.AccountImportLog;
+import com.botshop.account.service.AccountImportService;
+import com.botshop.account.service.AccountService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -13,8 +13,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/accounts")

@@ -1,6 +1,6 @@
-package com.botshop.category;
+package com.botshop.category.repository;
 
-import com.botshop.category.Category;
+import com.botshop.category.entity.Category;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;

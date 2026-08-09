@@ -1,5 +1,6 @@
-package com.botshop.category;
+package com.botshop.category.specification;
 
+import com.botshop.category.entity.Category;
 import org.springframework.data.jpa.domain.Specification;
 
 public class CategorySpecification {

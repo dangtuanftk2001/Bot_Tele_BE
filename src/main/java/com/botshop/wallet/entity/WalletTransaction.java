@@ -1,4 +1,4 @@
-package com.botshop.wallet;
+package com.botshop.wallet.entity;
 
 import jakarta.persistence.*;
 import lombok.*;

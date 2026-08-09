@@ -1,6 +1,6 @@
-package com.botshop.order;
+package com.botshop.order.repository;
 
-import com.botshop.order.OrderItem;
+import com.botshop.order.entity.OrderItem;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

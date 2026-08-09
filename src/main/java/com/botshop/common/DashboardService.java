@@ -1,10 +1,9 @@
 package com.botshop.common;
 
-import com.botshop.customer.TelegramCustomerRepository;
-import com.botshop.order.OrderRepository;
+import com.botshop.customer.repository.TelegramCustomerRepository;
+import com.botshop.order.repository.OrderRepository;
 import org.springframework.stereotype.Service;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashMap;

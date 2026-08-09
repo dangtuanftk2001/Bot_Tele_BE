@@ -1,11 +1,12 @@
-package com.botshop.account;
+package com.botshop.account.service;
 
+import com.botshop.account.specification.AccountSpecification;
 import com.botshop.account.dto.AccountBulkImportRequest;
 import com.botshop.account.dto.AccountDto;
-import com.botshop.account.Account;
-import com.botshop.product.Product;
-import com.botshop.account.AccountRepository;
-import com.botshop.product.ProductRepository;
+import com.botshop.account.entity.Account;
+import com.botshop.product.entity.Product;
+import com.botshop.account.repository.AccountRepository;
+import com.botshop.product.repository.ProductRepository;
 import com.botshop.common.exception.ResourceNotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;

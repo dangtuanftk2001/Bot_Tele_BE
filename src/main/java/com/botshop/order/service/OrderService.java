@@ -1,8 +1,14 @@
-package com.botshop.order;
+package com.botshop.order.service;
 
 import com.botshop.account.entity.Account;
 import com.botshop.account.repository.AccountRepository;
 import com.botshop.bot.BotShopTelegramBot;
+import com.botshop.bot.BotMessageSender;
+import com.botshop.order.specification.OrderSpecification;
+import com.botshop.order.entity.OrderTable;
+import com.botshop.order.entity.OrderItem;
+import com.botshop.order.repository.OrderItemRepository;
+import com.botshop.order.repository.OrderRepository;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,15 +29,18 @@ public class OrderService {
     private final OrderItemRepository orderItemRepository;
     private final AccountRepository accountRepository;
     private final BotShopTelegramBot bot;
+    private final BotMessageSender messageSender;
 
     public OrderService(OrderRepository orderRepository, 
-                        OrderItemRepository orderItemRepository, 
+                        OrderItemRepository orderItemRepository,
                         AccountRepository accountRepository, 
-                        @Lazy BotShopTelegramBot bot) {
+                        @Lazy BotShopTelegramBot bot,
+                        BotMessageSender messageSender) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.accountRepository = accountRepository;
         this.bot = bot;
+        this.messageSender = messageSender;
     }
 
     public PageResponse<OrderTable> getOrders(String keyword, String status, int page, int size) {
@@ -98,16 +107,16 @@ public class OrderService {
             }
 
             deliveryMsg.append("Cảm ơn bạn đã mua hàng tại BotShop!");
-            bot.sendMessageToUser(order.getCustomer().getTelegramId(), deliveryMsg.toString());
+            messageSender.sendMessageToUser(bot, order.getCustomer().getTelegramId(), deliveryMsg.toString());
 
         } else {
             // MANUAL DELIVERY
             String msgToUser = "🎉 Đơn hàng `" + order.getOrderCode() + "` đã thanh toán thành công!\n" +
                                "Sản phẩm này cần giao thủ công. Admin sẽ liên hệ và gửi hàng cho bạn trong thời gian sớm nhất.";
-            bot.sendMessageToUser(order.getCustomer().getTelegramId(), msgToUser);
+            messageSender.sendMessageToUser(bot, order.getCustomer().getTelegramId(), msgToUser);
             
             // Send to Admin
-            bot.notifyAdminNewOrder(order);
+            messageSender.notifyAdminNewOrder(bot, order);
         }
     }
 }

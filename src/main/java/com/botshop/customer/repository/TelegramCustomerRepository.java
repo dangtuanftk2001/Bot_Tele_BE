@@ -1,6 +1,6 @@
-package com.botshop.customer;
+package com.botshop.customer.repository;
 
-import com.botshop.customer.TelegramCustomer;
+import com.botshop.customer.entity.TelegramCustomer;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

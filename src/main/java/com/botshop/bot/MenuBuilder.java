@@ -1,7 +1,7 @@
 package com.botshop.bot;
 
-import com.botshop.category.Category;
-import com.botshop.product.Product;
+import com.botshop.category.entity.Category;
+import com.botshop.product.entity.Product;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 

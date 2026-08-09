@@ -1,10 +1,13 @@
-package com.botshop.product;
+package com.botshop.product.service;
 
+import com.botshop.product.specification.ProductSpecification;
 import com.botshop.product.dto.ProductDto;
 import com.botshop.category.entity.Category;
 import com.botshop.category.repository.CategoryRepository;
 import com.botshop.common.exception.BusinessException;
 import com.botshop.common.exception.ResourceNotFoundException;
+import com.botshop.product.entity.Product;
+import com.botshop.product.repository.ProductRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 

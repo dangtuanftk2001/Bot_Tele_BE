@@ -1,4 +1,4 @@
-package com.botshop.account;
+package com.botshop.account.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
@@ -6,8 +6,8 @@ import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
 
-import com.botshop.product.Product;
-import com.botshop.order.OrderItem;
+import com.botshop.product.entity.Product;
+import com.botshop.order.entity.OrderItem;
 
 @Entity
 @Table(name = "account")

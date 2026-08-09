@@ -1,6 +1,6 @@
-package com.botshop.wallet;
+package com.botshop.wallet.repository;
 
-import com.botshop.wallet.WalletTransaction;
+import com.botshop.wallet.entity.WalletTransaction;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

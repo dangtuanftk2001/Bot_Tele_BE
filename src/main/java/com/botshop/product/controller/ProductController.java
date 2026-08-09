@@ -1,15 +1,13 @@
-package com.botshop.product;
+package com.botshop.product.controller;
 
 import com.botshop.common.dto.PageResponse;
 import com.botshop.product.dto.ProductDto;
-import com.botshop.product.ProductService;
+import com.botshop.product.service.ProductService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/products")

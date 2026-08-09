@@ -1,4 +1,4 @@
-package com.botshop.category;
+package com.botshop.category.entity;
 
 import jakarta.persistence.*;
 import lombok.*;

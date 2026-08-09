@@ -7,6 +7,8 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.Map;
 
 @Getter
 @Setter
@@ -34,6 +36,12 @@ public class ProductDto {
     private String deliveryMode = "AUTO";
 
     private Integer stockCount = 0;
+
+    private String accountFormat = "Tài khoản|Mật khẩu";
+
+    private String displayType = "MULTI_LINE";
+
+    private Map<String, String> attributes = new HashMap<>();
 
     private LocalDateTime createdAt;
 }

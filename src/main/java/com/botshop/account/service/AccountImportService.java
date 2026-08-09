@@ -45,7 +45,7 @@ public class AccountImportService {
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
-        List<String> accountDataList = parseExcelFile(file.getInputStream());
+        List<List<String>> accountDataList = parseExcelFile(file.getInputStream());
 
         AccountImportLog log = AccountImportLog.builder()
                 .product(product)
@@ -62,15 +62,15 @@ public class AccountImportService {
         int errorCount = 0;
         List<Account> accountsToSave = new ArrayList<>();
 
-        for (String data : accountDataList) {
-            if (data == null || data.trim().isEmpty()) {
+        for (List<String> data : accountDataList) {
+            if (data == null || data.isEmpty()) {
                 errorCount++;
                 continue;
             }
             
             accountsToSave.add(Account.builder()
                     .product(product)
-                    .accountData(data.trim())
+                    .accountData(data)
                     .status("AVAILABLE")
                     .importSource("EXCEL")
                     .importLog(log)
@@ -89,19 +89,26 @@ public class AccountImportService {
         return importLogRepository.save(log);
     }
 
-    private List<String> parseExcelFile(InputStream is) throws Exception {
-        List<String> dataList = new ArrayList<>();
+    private List<List<String>> parseExcelFile(InputStream is) throws Exception {
+        List<List<String>> dataList = new ArrayList<>();
         try (Workbook workbook = new XSSFWorkbook(is)) {
             Sheet sheet = workbook.getSheetAt(0);
             for (Row row : sheet) {
-                // Giả sử dữ liệu account nằm ở cột đầu tiên (index 0)
-                Cell cell = row.getCell(0);
-                if (cell != null) {
-                    cell.setCellType(CellType.STRING);
-                    String value = cell.getStringCellValue();
-                    if (value != null && !value.trim().isEmpty()) {
-                        dataList.add(value);
+                List<String> rowData = new ArrayList<>();
+                boolean hasData = false;
+                for (int i = 0; i < Math.max(row.getLastCellNum(), 1); i++) {
+                    Cell cell = row.getCell(i);
+                    if (cell != null) {
+                        cell.setCellType(CellType.STRING);
+                        String value = cell.getStringCellValue();
+                        rowData.add(value != null ? value.trim() : "");
+                        if (value != null && !value.trim().isEmpty()) hasData = true;
+                    } else {
+                        rowData.add("");
                     }
+                }
+                if (hasData) {
+                    dataList.add(rowData);
                 }
             }
         }

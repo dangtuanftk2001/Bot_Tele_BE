@@ -1,0 +1,129 @@
+package com.botshop.user.service;
+
+import com.botshop.common.dto.PageResponse;
+import com.botshop.security.SecurityUtil;
+import com.botshop.user.Role;
+import com.botshop.user.User;
+import com.botshop.user.UserRepository;
+import com.botshop.user.dto.UserCreateRequest;
+import com.botshop.user.dto.UserDTO;
+import com.botshop.user.dto.UserUpdateRequest;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class UserService {
+
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+        this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
+    }
+
+    public PageResponse<UserDTO> getUsers(int page, int size) {
+        Page<User> users = userRepository.findAll(PageRequest.of(page, size));
+        return PageResponse.of(users.map(this::mapToDTO));
+    }
+
+    public UserDTO getMe() {
+        Long currentUserId = SecurityUtil.getCurrentUserId();
+        User user = userRepository.findById(currentUserId)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy thông tin tài khoản"));
+        return mapToDTO(user);
+    }
+
+    @Transactional
+    public UserDTO createUser(UserCreateRequest request) {
+        if (userRepository.findByUsername(request.getUsername()).isPresent()) {
+            throw new RuntimeException("Tên đăng nhập đã tồn tại!");
+        }
+
+        User user = User.builder()
+                .username(request.getUsername())
+                .password(passwordEncoder.encode(request.getPassword()))
+                .fullName(request.getFullName())
+                .email(request.getEmail())
+                .role(request.getRole())
+                .isActive(true)
+                .build();
+
+        return mapToDTO(userRepository.save(user));
+    }
+
+    @Transactional
+    public UserDTO updateUser(Long id, UserUpdateRequest request) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản"));
+
+        Long currentUserId = SecurityUtil.getCurrentUserId();
+        
+        // Cập nhật thông tin cơ bản
+        user.setFullName(request.getFullName());
+        user.setEmail(request.getEmail());
+
+        // Xử lý quyền (Role & isActive) - Chỉ khi sửa người khác hoặc chính admin sửa mình nhưng không phải tự khóa mình
+        if (!currentUserId.equals(id)) {
+            // Sửa người khác
+            if (id == 1L) {
+                throw new RuntimeException("Bạn không có quyền sửa tài khoản SUPER_ADMIN!");
+            }
+            if (currentUserId != 1L && user.getRole() == Role.ADMIN) {
+                throw new RuntimeException("Bạn không có quyền sửa một ADMIN khác!");
+            }
+            user.setRole(request.getRole());
+            user.setIsActive(request.getIsActive());
+        } else {
+            // Sửa chính mình
+            if (request.getIsActive() != null && !request.getIsActive()) {
+                throw new RuntimeException("Bạn không thể tự khóa tài khoản của chính mình!");
+            }
+        }
+
+        // Đổi mật khẩu nếu có
+        if (request.getNewPassword() != null && !request.getNewPassword().trim().isEmpty()) {
+            user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        }
+
+        return mapToDTO(userRepository.save(user));
+    }
+
+    @Transactional
+    public void deleteUser(Long id) {
+        if (id == 1L) {
+            throw new RuntimeException("Tuyệt đối không thể khóa/xóa tài khoản SUPER_ADMIN!");
+        }
+
+        Long currentUserId = SecurityUtil.getCurrentUserId();
+        if (currentUserId.equals(id)) {
+            throw new RuntimeException("Bạn không thể tự xóa/khóa tài khoản của chính mình!");
+        }
+
+        User targetUser = userRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản"));
+
+        if (currentUserId != 1L && targetUser.getRole() == Role.ADMIN) {
+            throw new RuntimeException("Bạn không có quyền khóa một ADMIN khác!");
+        }
+
+        // Soft Delete
+        targetUser.setIsActive(false);
+        userRepository.save(targetUser);
+    }
+
+    private UserDTO mapToDTO(User user) {
+        return UserDTO.builder()
+                .id(user.getId())
+                .username(user.getUsername())
+                .fullName(user.getFullName())
+                .email(user.getEmail())
+                .role(user.getRole())
+                .isActive(user.getIsActive())
+                .createdAt(user.getCreatedAt())
+                .build();
+    }
+}

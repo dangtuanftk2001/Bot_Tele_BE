@@ -77,6 +77,7 @@ public class AccountService {
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
 
         List<Account> accounts = request.getAccountDataList().stream()
+                .filter(data -> data != null && !data.isEmpty())
                 .map(data -> Account.builder()
                         .product(product)
                         .accountData(data)

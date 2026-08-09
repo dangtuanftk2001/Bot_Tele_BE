@@ -1,9 +1,9 @@
 package com.botshop.account.dto;
 
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.Setter;
+import java.util.List;
 
 @Getter
 @Setter
@@ -13,8 +13,8 @@ public class AccountDto {
     @NotNull
     private Long productId;
     
-    @NotBlank
-    private String accountData;
+    @NotNull
+    private List<String> accountData;
     
     private String status = "AVAILABLE";
     

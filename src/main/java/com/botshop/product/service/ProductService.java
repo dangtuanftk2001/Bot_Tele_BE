@@ -85,6 +85,9 @@ public class ProductService {
         
         if (productDto.getIsActive() != null) product.setIsActive(productDto.getIsActive());
         if (productDto.getDeliveryMode() != null) product.setDeliveryMode(productDto.getDeliveryMode());
+        if (productDto.getAccountFormat() != null) product.setAccountFormat(productDto.getAccountFormat());
+        if (productDto.getDisplayType() != null) product.setDisplayType(productDto.getDisplayType());
+        if (productDto.getAttributes() != null) product.setAttributes(productDto.getAttributes());
 
         product = productRepository.save(product);
         return mapToDto(product);
@@ -109,6 +112,9 @@ public class ProductService {
         dto.setIsActive(product.getIsActive());
         dto.setDeliveryMode(product.getDeliveryMode());
         dto.setStockCount(product.getStockCount());
+        dto.setAccountFormat(product.getAccountFormat());
+        dto.setDisplayType(product.getDisplayType());
+        dto.setAttributes(product.getAttributes());
         dto.setCreatedAt(product.getCreatedAt());
         return dto;
     }
@@ -123,6 +129,9 @@ public class ProductService {
                 .imageUrl(dto.getImageUrl())
                 .isActive(dto.getIsActive() != null ? dto.getIsActive() : true)
                 .deliveryMode(dto.getDeliveryMode() != null ? dto.getDeliveryMode() : "AUTO")
+                .accountFormat(dto.getAccountFormat() != null ? dto.getAccountFormat() : "Tài khoản|Mật khẩu")
+                .displayType(dto.getDisplayType() != null ? dto.getDisplayType() : "MULTI_LINE")
+                .attributes(dto.getAttributes() != null ? dto.getAttributes() : new java.util.HashMap<>())
                 .stockCount(0) // Mặc định = 0, update khi nhập Account
                 .build();
     }

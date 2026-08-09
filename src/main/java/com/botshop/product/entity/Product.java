@@ -7,6 +7,11 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.Map;
+
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import com.botshop.category.entity.Category;
 
@@ -50,6 +55,16 @@ public class Product {
 
     @Column(nullable = false)
     private Integer stockCount = 0;
+
+    @Column(name = "account_format")
+    private String accountFormat = "Tài khoản|Mật khẩu";
+
+    @Column(name = "display_type")
+    private String displayType = "MULTI_LINE";
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "json")
+    private Map<String, String> attributes = new HashMap<>();
 
     @CreationTimestamp
     @Column(updatable = false)

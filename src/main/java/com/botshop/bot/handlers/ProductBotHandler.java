@@ -67,7 +67,8 @@ public class ProductBotHandler {
                         MenuBuilder.buildProductMenu(products, categoryId));
             } else {
                 InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, categoryId);
-                messageSender.editMessage(sender, chatId, messageId, "Dưới đây là các sản phẩm thuộc danh mục này:", markup);
+                messageSender.editMessage(sender, chatId, messageId, "Dưới đây là các sản phẩm thuộc danh mục này:",
+                        markup);
             }
         }
     }

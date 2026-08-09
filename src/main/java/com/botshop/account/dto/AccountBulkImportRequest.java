@@ -14,6 +14,6 @@ public class AccountBulkImportRequest {
     private Long productId;
     
     @NotEmpty
-    private List<String> accountDataList;
+    private List<List<String>> accountDataList;
 }
 

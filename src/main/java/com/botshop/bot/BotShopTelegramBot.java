@@ -92,7 +92,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         long messageId = update.getCallbackQuery().getMessage().getMessageId();
         long chatId = update.getCallbackQuery().getMessage().getChatId();
 
-        if (callData.equals("MENU") || callData.startsWith("C_")) {
+        if (callData.equals("MENU") || callData.equals("ALL_PRODUCTS") || callData.startsWith("C_")) {
             productBotHandler.handleCategorySelection(this, chatId, messageId, callData);
         } else if (callData.startsWith("P_")) {
             productBotHandler.handleProductSelection(this, chatId, messageId, callData);

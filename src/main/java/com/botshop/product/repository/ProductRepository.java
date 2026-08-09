@@ -12,4 +12,5 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     Optional<Product> findBySlug(String slug);
     boolean existsBySlug(String slug);
     java.util.List<Product> findByCategoryIdAndIsActiveTrue(Long categoryId);
+    java.util.List<Product> findByIsActiveTrue();
 }

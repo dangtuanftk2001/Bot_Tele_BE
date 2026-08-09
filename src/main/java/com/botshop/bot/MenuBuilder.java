@@ -14,6 +14,14 @@ public class MenuBuilder {
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
 
+        // Nút Tất cả sản phẩm ở đầu
+        List<InlineKeyboardButton> allProductsRow = new ArrayList<>();
+        InlineKeyboardButton allProductsBtn = new InlineKeyboardButton();
+        allProductsBtn.setText("🌟 Tất cả sản phẩm");
+        allProductsBtn.setCallbackData("ALL_PRODUCTS");
+        allProductsRow.add(allProductsBtn);
+        rowsInline.add(allProductsRow);
+
         for (Category category : categories) {
             List<InlineKeyboardButton> rowInline = new ArrayList<>();
             InlineKeyboardButton button = new InlineKeyboardButton();

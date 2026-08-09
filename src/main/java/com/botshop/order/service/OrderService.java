@@ -21,6 +21,9 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import com.botshop.common.dto.PageResponse;
+import com.botshop.order.dto.OrderDetailDto;
+import com.botshop.order.dto.OrderItemDto;
+import java.util.ArrayList;
 
 @Service
 public class OrderService {
@@ -51,6 +54,45 @@ public class OrderService {
         Page<OrderTable> orderPage = orderRepository.findAll(spec, pageable);
         
         return PageResponse.of(orderPage);
+    }
+
+    public OrderDetailDto getOrderById(Long id) {
+        OrderTable order = orderRepository.findById(id).orElseThrow(() -> new RuntimeException("Order not found"));
+        return convertToDetailDto(order);
+    }
+
+    private OrderDetailDto convertToDetailDto(OrderTable order) {
+        List<OrderItemDto> itemDtos = new ArrayList<>();
+        List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
+        for (OrderItem item : items) {
+            List<Account> accounts = accountRepository.findByOrderItemId(item.getId());
+            List<List<String>> deliveredData = new ArrayList<>();
+            for (Account acc : accounts) {
+                deliveredData.add(acc.getAccountData());
+            }
+            itemDtos.add(OrderItemDto.builder()
+                    .id(item.getId())
+                    .productId(item.getProduct().getId())
+                    .productName(item.getProduct().getName())
+                    .quantity(item.getQuantity())
+                    .unitPrice(item.getUnitPrice())
+                    .subtotal(item.getSubtotal())
+                    .deliveredAccounts(deliveredData)
+                    .build());
+        }
+
+        return OrderDetailDto.builder()
+                .id(order.getId())
+                .orderCode(order.getOrderCode())
+                .customer(order.getCustomer())
+                .totalAmount(order.getTotalAmount())
+                .status(order.getStatus())
+                .deliveryMode(order.getDeliveryMode())
+                .paymentMethod(order.getPaymentMethod())
+                .adminNote(order.getAdminNote())
+                .createdAt(order.getCreatedAt())
+                .items(itemDtos)
+                .build();
     }
 
     @Transactional

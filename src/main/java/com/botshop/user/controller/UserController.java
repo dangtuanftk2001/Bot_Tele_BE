@@ -5,6 +5,7 @@ import com.botshop.common.dto.PageResponse;
 import com.botshop.user.dto.UserCreateRequest;
 import com.botshop.user.dto.UserDTO;
 import com.botshop.user.dto.UserUpdateRequest;
+import com.botshop.user.dto.ChangePasswordRequest;
 import com.botshop.user.service.UserService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -27,11 +28,17 @@ public class UserController {
         return ResponseEntity.ok(userService.getMe());
     }
 
-    // Tự cập nhật thông tin cá nhân (Ai cũng sửa được của mình)
     @PutMapping("/me")
     public ResponseEntity<UserDTO> updateMe(@Valid @RequestBody UserUpdateRequest request) {
         Long currentUserId = com.botshop.security.SecurityUtil.getCurrentUserId();
         return ResponseEntity.ok(userService.updateUser(currentUserId, request));
+    }
+
+    // Đổi mật khẩu cá nhân
+    @PutMapping("/me/password")
+    public ResponseEntity<Void> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
+        userService.changePassword(request);
+        return ResponseEntity.ok().build();
     }
 
     // Lấy danh sách (Chỉ ADMIN)

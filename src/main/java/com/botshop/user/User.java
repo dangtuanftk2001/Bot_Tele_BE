@@ -41,6 +41,8 @@ public class User {
     @Column(updatable = false)
     private LocalDateTime createdAt;
 
+    private String telegramChatId;
+
     @UpdateTimestamp
     private LocalDateTime updatedAt;
 }

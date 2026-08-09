@@ -8,6 +8,7 @@ import com.botshop.user.UserRepository;
 import com.botshop.user.dto.UserCreateRequest;
 import com.botshop.user.dto.UserDTO;
 import com.botshop.user.dto.UserUpdateRequest;
+import com.botshop.user.dto.ChangePasswordRequest;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -65,6 +66,9 @@ public class UserService {
         // Cập nhật thông tin cơ bản
         user.setFullName(request.getFullName());
         user.setEmail(request.getEmail());
+        if (request.getTelegramChatId() != null) {
+            user.setTelegramChatId(request.getTelegramChatId());
+        }
 
         // Xử lý quyền (Role & isActive) - Chỉ khi sửa người khác hoặc chính admin sửa mình nhưng không phải tự khóa mình
         if (!currentUserId.equals(id)) {
@@ -115,6 +119,20 @@ public class UserService {
         userRepository.save(targetUser);
     }
 
+    @Transactional
+    public void changePassword(ChangePasswordRequest request) {
+        Long currentUserId = SecurityUtil.getCurrentUserId();
+        User user = userRepository.findById(currentUserId)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản"));
+
+        if (!passwordEncoder.matches(request.getOldPassword(), user.getPassword())) {
+            throw new RuntimeException("Mật khẩu hiện tại không chính xác!");
+        }
+
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        userRepository.save(user);
+    }
+
     private UserDTO mapToDTO(User user) {
         return UserDTO.builder()
                 .id(user.getId())
@@ -123,6 +141,7 @@ public class UserService {
                 .email(user.getEmail())
                 .role(user.getRole())
                 .isActive(user.getIsActive())
+                .telegramChatId(user.getTelegramChatId())
                 .createdAt(user.getCreatedAt())
                 .build();
     }

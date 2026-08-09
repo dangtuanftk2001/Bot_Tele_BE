@@ -20,4 +20,6 @@ public class UserUpdateRequest {
     
     // Optional: Mật khẩu mới (nếu muốn đổi)
     private String newPassword;
+    
+    private String telegramChatId;
 }

@@ -3,6 +3,9 @@ package com.botshop.auth.controller;
 import com.botshop.auth.dto.AuthResponse;
 import com.botshop.auth.dto.LoginRequest;
 import com.botshop.auth.dto.RegisterRequest;
+import com.botshop.auth.dto.ForgotPasswordRequest;
+import com.botshop.auth.dto.ResetPasswordRequest;
+import com.botshop.auth.service.AuthService;
 import com.botshop.user.User;
 import com.botshop.user.UserRepository;
 import com.botshop.security.SecurityUtil;
@@ -33,6 +36,9 @@ public class AuthController {
 
     @Autowired
     private SecurityUtil securityUtil;
+
+    @Autowired
+    private AuthService authService;
 
     @PostMapping("/login")
     public ResponseEntity<?> authenticateUser(@Valid @RequestBody LoginRequest loginRequest) {
@@ -85,5 +91,17 @@ public class AuthController {
         userRepository.save(user);
 
         return ResponseEntity.ok("User registered successfully!");
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<?> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        authService.generateAndSendOtp(request);
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<?> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        authService.resetPassword(request);
+        return ResponseEntity.ok().build();
     }
 }

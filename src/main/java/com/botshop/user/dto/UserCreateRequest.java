@@ -1,0 +1,23 @@
+package com.botshop.user.dto;
+
+import com.botshop.user.Role;
+import lombok.Data;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+
+@Data
+public class UserCreateRequest {
+    @NotBlank(message = "Tên đăng nhập không được để trống")
+    private String username;
+
+    @NotBlank(message = "Mật khẩu không được để trống")
+    private String password;
+
+    @NotBlank(message = "Họ và tên không được để trống")
+    private String fullName;
+
+    private String email;
+
+    @NotNull(message = "Vai trò không được để trống")
+    private Role role;
+}

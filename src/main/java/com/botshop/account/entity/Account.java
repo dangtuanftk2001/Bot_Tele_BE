@@ -5,9 +5,12 @@ import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import com.botshop.product.entity.Product;
 import com.botshop.order.entity.OrderItem;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "account")
@@ -26,8 +29,9 @@ public class Account {
     @JoinColumn(name = "product_id", nullable = false)
     private Product product;
 
-    @Column(nullable = false, columnDefinition = "TEXT")
-    private String accountData;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(nullable = false, columnDefinition = "json")
+    private List<String> accountData;
 
     @Column(nullable = false)
     private String status = "AVAILABLE"; // AVAILABLE, SOLD, RESERVED

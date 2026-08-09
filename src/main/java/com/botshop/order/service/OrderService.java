@@ -95,7 +95,23 @@ public class OrderService {
                         acc.setSoldAt(LocalDateTime.now());
                         accountRepository.save(acc);
                         
-                        deliveryMsg.append("`").append(acc.getAccountData()).append("`\n");
+                        List<String> dataList = acc.getAccountData();
+                        String formatString = item.getProduct().getAccountFormat();
+                        String displayType = item.getProduct().getDisplayType();
+                        
+                        if ("MULTI_LINE".equalsIgnoreCase(displayType) && formatString != null) {
+                            String[] schema = formatString.split("\\|");
+                            StringBuilder formattedAcc = new StringBuilder();
+                            for (int j = 0; j < Math.max(schema.length, dataList.size()); j++) {
+                                String label = j < schema.length ? schema[j] : ("Trường " + (j + 1));
+                                String val = j < dataList.size() ? dataList.get(j) : "";
+                                formattedAcc.append(label).append(": ").append(val).append("\n");
+                            }
+                            deliveryMsg.append(formattedAcc.toString()).append("\n");
+                        } else {
+                            // RAW
+                            deliveryMsg.append("`").append(String.join("|", dataList)).append("`\n");
+                        }
                     }
                     deliveryMsg.append("\n");
                 }

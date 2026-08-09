@@ -1,9 +1,10 @@
 package com.botshop.wallet;
 
-import com.botshop.customer.TelegramCustomer;
-import com.botshop.customer.TelegramCustomerRepository;
-import com.botshop.order.OrderTable;
-import com.botshop.order.OrderService;
+import com.botshop.customer.entity.TelegramCustomer;
+import com.botshop.customer.repository.TelegramCustomerRepository;
+import com.botshop.notification.service.NotificationService;
+import com.botshop.order.entity.OrderTable;
+import com.botshop.order.service.OrderService;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,15 +18,18 @@ public class WalletService {
     private final WalletTransactionRepository transactionRepository;
     private final TelegramCustomerRepository customerRepository;
     private final OrderService orderService;
+    private final NotificationService notificationService;
 
     public WalletService(WalletRepository walletRepository, 
                          WalletTransactionRepository transactionRepository, 
                          TelegramCustomerRepository customerRepository, 
-                         @Lazy OrderService orderService) {
+                         @Lazy OrderService orderService,
+                         NotificationService notificationService) {
         this.walletRepository = walletRepository;
         this.transactionRepository = transactionRepository;
         this.customerRepository = customerRepository;
         this.orderService = orderService;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -55,6 +59,13 @@ public class WalletService {
         transaction.setReferenceCode(referenceCode);
         transaction.setDescription("Yêu cầu nạp tiền: " + referenceCode);
         transactionRepository.save(transaction);
+        
+        notificationService.createNotification(
+            "Yêu cầu nạp tiền",
+            "Khách hàng @" + customer.getUsername() + " yêu cầu nạp " + amount + "đ.",
+            "DEPOSIT",
+            referenceCode
+        );
     }
 
     @Transactional

@@ -1,7 +1,7 @@
 package com.botshop.payment;
 
 import com.botshop.bot.BotShopTelegramBot;
-import com.botshop.order.OrderService;
+import com.botshop.order.service.OrderService;
 import com.botshop.wallet.WalletService;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;

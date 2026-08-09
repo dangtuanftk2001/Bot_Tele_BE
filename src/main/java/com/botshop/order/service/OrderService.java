@@ -1,7 +1,7 @@
 package com.botshop.order;
 
-import com.botshop.account.Account;
-import com.botshop.account.AccountRepository;
+import com.botshop.account.entity.Account;
+import com.botshop.account.repository.AccountRepository;
 import com.botshop.bot.BotShopTelegramBot;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;

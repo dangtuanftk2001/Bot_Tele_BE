@@ -44,9 +44,9 @@ public class AccountController {
     }
 
     @PostMapping("/bulk")
-    public ResponseEntity<String> addBulkAccounts(@Valid @RequestBody AccountBulkImportRequest request) {
+    public ResponseEntity<java.util.Map<String, String>> addBulkAccounts(@Valid @RequestBody AccountBulkImportRequest request) {
         int added = accountService.addBulkAccounts(request);
-        return ResponseEntity.ok("Successfully added " + added + " accounts.");
+        return ResponseEntity.ok(java.util.Collections.singletonMap("message", "Successfully added " + added + " accounts."));
     }
 
     @PostMapping("/import/excel")
@@ -58,14 +58,14 @@ public class AccountController {
             AccountImportLog log = accountImportService.importFromExcel(productId, file, username);
             return ResponseEntity.ok(log);
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body("Import failed: " + e.getMessage());
+            return ResponseEntity.badRequest().body(java.util.Collections.singletonMap("error", "Import failed: " + e.getMessage()));
         }
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> deleteAccount(@PathVariable Long id) {
+    public ResponseEntity<java.util.Map<String, String>> deleteAccount(@PathVariable Long id) {
         accountService.deleteAccount(id);
-        return ResponseEntity.ok("Account deleted successfully");
+        return ResponseEntity.ok(java.util.Collections.singletonMap("message", "Account deleted successfully"));
     }
 }
 

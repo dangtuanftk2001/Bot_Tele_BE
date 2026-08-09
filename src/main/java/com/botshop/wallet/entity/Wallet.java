@@ -8,7 +8,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-import com.botshop.customer.TelegramCustomer;
+import com.botshop.customer.entity.TelegramCustomer;
 
 @Entity
 @Table(name = "wallet")

@@ -1,5 +1,6 @@
 package com.botshop.account;
 
+import com.botshop.account.entity.Account;
 import org.springframework.data.jpa.domain.Specification;
 
 public class AccountSpecification {

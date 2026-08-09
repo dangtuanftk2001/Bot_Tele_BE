@@ -7,7 +7,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-import com.botshop.order.OrderTable;
+import com.botshop.order.entity.OrderTable;
 
 @Entity
 @Table(name = "payment")

@@ -9,7 +9,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import com.botshop.customer.TelegramCustomer;
+import com.botshop.customer.entity.TelegramCustomer;
 
 @Entity
 @Table(name = "order_table")
@@ -18,6 +18,7 @@ import com.botshop.customer.TelegramCustomer;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 public class OrderTable {
 
     @Id
@@ -52,6 +53,7 @@ public class OrderTable {
     @UpdateTimestamp
     private LocalDateTime updatedAt;
     
+    @com.fasterxml.jackson.annotation.JsonIgnore
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
     private List<OrderItem> items;
 }

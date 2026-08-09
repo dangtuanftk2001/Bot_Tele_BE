@@ -28,8 +28,8 @@ public class OrderController {
     }
 
     @PutMapping("/{orderCode}/confirm")
-    public ResponseEntity<String> confirmOrder(@PathVariable String orderCode) {
+    public ResponseEntity<java.util.Map<String, String>> confirmOrder(@PathVariable String orderCode) {
         orderService.confirmPayment(orderCode);
-        return ResponseEntity.ok("Order confirmed and delivered (if auto)");
+        return ResponseEntity.ok(java.util.Collections.singletonMap("message", "Order confirmed and delivered (if auto)"));
     }
 }

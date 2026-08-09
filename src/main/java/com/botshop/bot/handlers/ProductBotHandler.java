@@ -59,6 +59,16 @@ public class ProductBotHandler {
             List<Category> categories = categoryRepository.findByIsActiveTrueOrderBySortOrderAsc();
             InlineKeyboardMarkup markup = MenuBuilder.buildCategoryMenu(categories);
             messageSender.editMessage(sender, chatId, messageId, "Vui lòng chọn danh mục bạn quan tâm 👇", markup);
+        } else if (callData.equals("ALL_PRODUCTS")) {
+            List<Product> products = productRepository.findByIsActiveTrue();
+            if (products.isEmpty()) {
+                messageSender.editMessage(sender, chatId, messageId, "Cửa hàng hiện chưa có sản phẩm nào.",
+                        MenuBuilder.buildProductMenu(products, null));
+            } else {
+                InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, null);
+                messageSender.editMessage(sender, chatId, messageId, "Dưới đây là tất cả các sản phẩm đang bán:",
+                        markup);
+            }
         } else if (callData.startsWith("C_")) {
             Long categoryId = Long.parseLong(callData.substring(2));
             List<Product> products = productRepository.findByCategoryIdAndIsActiveTrue(categoryId);
@@ -97,7 +107,11 @@ public class ProductBotHandler {
                 List<InlineKeyboardButton> backRow = new ArrayList<>();
                 InlineKeyboardButton backButton = new InlineKeyboardButton();
                 backButton.setText("⬅️ Quay lại danh sách");
-                backButton.setCallbackData("C_" + product.getCategory().getId());
+                if (product.getCategory() != null) {
+                    backButton.setCallbackData("C_" + product.getCategory().getId());
+                } else {
+                    backButton.setCallbackData("MENU");
+                }
                 backRow.add(backButton);
                 rowsInline.add(backRow);
                 markupInline.setKeyboard(rowsInline);

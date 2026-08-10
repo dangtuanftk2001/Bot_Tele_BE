@@ -60,6 +60,22 @@ docker-compose up -d
 
 Hệ thống sẽ tự động khởi tạo MySQL và chạy Backend Spring Boot.
 
+## ☁️ Cấu hình Biến Môi Trường (Render / VPS)
+
+Khi bạn triển khai hệ thống lên các nền tảng Cloud (như Render) hoặc VPS mà không dùng `application-dev.yml`, bạn CẦN cấu hình các biến môi trường (Environment Variables) sau. Nếu dùng Render, hãy vào mục **Environment** -> **Add Environment Variable** và thêm danh sách sau:
+
+| Tên biến (Key) | Giải thích / Mẫu (Value) |
+| :--- | :--- |
+| `SPRING_PROFILES_ACTIVE` | Bắt buộc nhập `prod` để chạy môi trường Production. |
+| `DB_HOST` | URL Host của Database MySQL (VD: `c.aivencloud.com`). *Lưu ý: Render không có MySQL miễn phí, khuyên dùng Aiven.io.* |
+| `DB_NAME` | Tên của Database (VD: `defaultdb`). |
+| `DB_USERNAME` | Tên đăng nhập Database (VD: `avnadmin`). |
+| `DB_PASSWORD` | Mật khẩu Database của bạn. |
+| `JWT_SECRET` | Chuỗi bí mật mã hóa token web admin (Nên nhập dài và phức tạp). |
+| `BOT_USERNAME` | Tên Bot Telegram của bạn (Bỏ chữ @ ở đầu). |
+| `BOT_TOKEN` | Mã Token lấy từ BotFather (VD: `1234:ABCDEF...`). |
+| `ADMIN_CHAT_ID` | ID Telegram của bạn để nhận thông báo. |
+
 ## 🔗 Cấu hình Webhook SePay (Tự động cộng tiền)
 
 1. Đảm bảo API của bạn đã được public ra Internet (Ví dụ: `https://api.shopcuatui.com`).

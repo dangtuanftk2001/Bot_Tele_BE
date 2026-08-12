@@ -1,15 +1,25 @@
 spring:
   profiles:
-    active: dev
+    active: ${SPRING_PROFILES_ACTIVE:dev}
   application:
     name: be-bot-tele
   jpa:
     open-in-view: false
+    hibernate:
+      ddl-auto: none
+  data:
+    jpa:
+      repositories:
+        bootstrap-mode: deferred
 
 server:
   port: ${PORT:8080}
 
 app:
+  seed-admin:
+    enabled: ${SEED_ADMIN_ENABLED:false}
+    username: ${SEED_ADMIN_USERNAME:admin}
+    password: ${SEED_ADMIN_PASSWORD:}
   jwt:
     secret: ${JWT_SECRET}
     expirationMs: ${JWT_EXPIRATION_MS:86400000}

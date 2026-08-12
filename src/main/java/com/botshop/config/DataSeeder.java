@@ -3,31 +3,45 @@ package com.botshop.config;
 import com.botshop.user.Role;
 import com.botshop.user.User;
 import com.botshop.user.UserRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 @Component
+@ConditionalOnProperty(prefix = "app.seed-admin", name = "enabled", havingValue = "true")
 public class DataSeeder implements CommandLineRunner {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final String username;
+    private final String password;
 
-    public DataSeeder(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public DataSeeder(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            @Value("${app.seed-admin.username}") String username,
+            @Value("${app.seed-admin.password}") String password) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.username = username;
+        this.password = password;
     }
 
     @Override
     @Transactional
-    public void run(String... args) throws Exception {
-        // Kiểm tra xem bảng user đã có tài khoản nào chưa
-        if (userRepository.count() == 0) {
-            // Tạo tài khoản SUPER_ADMIN đầu tiên
+    public void run(String... args) {
+        if (password == null || password.isBlank()) {
+            throw new IllegalStateException(
+                    "SEED_ADMIN_PASSWORD is required when admin seeding is enabled");
+        }
+
+        if (!userRepository.existsByUsername(username)) {
             User admin = User.builder()
-                    .username("admin")
-                    .password(passwordEncoder.encode("admin"))
+                    .username(username)
+                    .password(passwordEncoder.encode(password))
                     .fullName("Super Admin")
                     .email("admin@botshop.com")
                     .role(Role.ADMIN)
@@ -35,18 +49,6 @@ public class DataSeeder implements CommandLineRunner {
                     .build();
 
             userRepository.save(admin);
-            System.out.println("====== ĐÃ TẠO TÀI KHOẢN SUPER ADMIN MẶC ĐỊNH ======");
-            System.out.println("Tài khoản: admin");
-            System.out.println("Mật khẩu: admin");
-            System.out.println("===================================================");
         }
-        // Reset thẳng tay pass của tài khoản 'admin' về 'admin' nếu nó chưa đúng
-        userRepository.findByUsername("admin").ifPresent(admin -> {
-            if (!passwordEncoder.matches("admin", admin.getPassword())) {
-                admin.setPassword(passwordEncoder.encode("admin"));
-                userRepository.save(admin);
-                System.out.println("====== ĐÃ MÃ HÓA LẠI MẬT KHẨU CHO ADMIN TỒN TẠI ======");
-            }
-        });
     }
 }

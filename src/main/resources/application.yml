@@ -18,6 +18,7 @@ telegram:
     token: ${BOT_TOKEN}
     admin-chat-id: ${ADMIN_CHAT_ID:0}
     webhook-enabled: ${WEBHOOK_ENABLED:false}
+    webhook-url: ${TELEGRAM_WEBHOOK_URL:}
 
 springdoc:
   api-docs:

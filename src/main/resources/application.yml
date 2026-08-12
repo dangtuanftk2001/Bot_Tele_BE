@@ -3,9 +3,11 @@ spring:
     active: dev
   application:
     name: be-bot-tele
+  jpa:
+    open-in-view: false
 
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 app:
   jwt:

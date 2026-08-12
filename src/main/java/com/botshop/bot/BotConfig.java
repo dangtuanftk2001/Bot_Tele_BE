@@ -16,4 +16,5 @@ public class BotConfig {
     private String contactTelegram;
     private String contactPhone;
     private boolean webhookEnabled;
+    private String webhookUrl;
 }

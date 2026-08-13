@@ -1,0 +1,38 @@
+package com.botshop.customer.dto;
+
+import lombok.Builder;
+import lombok.Getter;
+import lombok.Setter;
+import com.botshop.customer.entity.TelegramCustomer;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+@Getter
+@Setter
+@Builder
+public class TelegramCustomerDto {
+    private Long id;
+    private Long telegramId;
+    private String username;
+    private String firstName;
+    private String lastName;
+    private Integer totalOrders;
+    private BigDecimal totalSpent;
+    private LocalDateTime firstSeen;
+    private LocalDateTime lastSeen;
+
+    public static TelegramCustomerDto fromEntity(TelegramCustomer entity) {
+        if (entity == null) return null;
+        return TelegramCustomerDto.builder()
+                .id(entity.getId())
+                .telegramId(entity.getTelegramId())
+                .username(entity.getUsername())
+                .firstName(entity.getFirstName())
+                .lastName(entity.getLastName())
+                .totalOrders(entity.getTotalOrders())
+                .totalSpent(entity.getTotalSpent())
+                .firstSeen(entity.getFirstSeen())
+                .lastSeen(entity.getLastSeen())
+                .build();
+    }
+}

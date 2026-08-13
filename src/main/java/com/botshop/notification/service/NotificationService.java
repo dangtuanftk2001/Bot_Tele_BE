@@ -9,6 +9,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
+import com.botshop.notification.dto.AppNotificationDto;
 
 @Service
 public class NotificationService {
@@ -28,13 +29,14 @@ public class NotificationService {
         notificationRepository.save(notification);
     }
 
-    public PageResponse<AppNotification> getNotifications(boolean unreadOnly, int page, int size) {
+    public PageResponse<AppNotificationDto> getNotifications(boolean unreadOnly, int page, int size) {
         Pageable pageable = PageRequest.of(page, size);
         Page<AppNotification> result = unreadOnly 
             ? notificationRepository.findByIsReadFalseOrderByCreatedAtDesc(pageable)
             : notificationRepository.findAllByOrderByCreatedAtDesc(pageable);
             
-        return PageResponse.of(result);
+        Page<AppNotificationDto> dtoPage = result.map(AppNotificationDto::fromEntity);
+        return PageResponse.of(dtoPage);
     }
 
     public long getUnreadCount() {

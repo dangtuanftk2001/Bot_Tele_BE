@@ -5,6 +5,7 @@ import com.botshop.common.dto.PageResponse;
 import com.botshop.user.dto.UserCreateRequest;
 import com.botshop.user.dto.UserDTO;
 import com.botshop.user.dto.UserUpdateRequest;
+import com.botshop.user.dto.UserProfileUpdateRequest;
 import com.botshop.user.dto.ChangePasswordRequest;
 import com.botshop.user.service.UserService;
 import jakarta.validation.Valid;
@@ -29,9 +30,8 @@ public class UserController {
     }
 
     @PutMapping("/me")
-    public ResponseEntity<UserDTO> updateMe(@Valid @RequestBody UserUpdateRequest request) {
-        Long currentUserId = com.botshop.security.SecurityUtil.getCurrentUserId();
-        return ResponseEntity.ok(userService.updateUser(currentUserId, request));
+    public ResponseEntity<UserDTO> updateMe(@Valid @RequestBody UserProfileUpdateRequest request) {
+        return ResponseEntity.ok(userService.updateMe(request));
     }
 
     // Đổi mật khẩu cá nhân

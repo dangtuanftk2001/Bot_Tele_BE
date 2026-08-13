@@ -14,6 +14,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.stream.Collectors;
+import com.botshop.wallet.dto.WalletDto;
 
 @Service
 public class WalletService {
@@ -133,5 +136,12 @@ public class WalletService {
         return walletRepository.findByCustomerTelegramId(telegramId)
                 .map(Wallet::getBalance)
                 .orElse(BigDecimal.ZERO);
+    }
+
+    @Transactional(readOnly = true)
+    public List<WalletDto> getAllWallets() {
+        return walletRepository.findAll().stream()
+                .map(WalletDto::fromEntity)
+                .collect(Collectors.toList());
     }
 }

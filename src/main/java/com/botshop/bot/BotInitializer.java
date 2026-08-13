@@ -2,7 +2,7 @@ package com.botshop.bot;
 
 import org.springframework.context.event.ContextRefreshedEvent;
 import org.springframework.context.event.EventListener;
-import org.springframework.context.annotation.Lazy;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
@@ -11,7 +11,6 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.updatesreceivers.DefaultBotSession;
 
 @Component
-@Lazy(false)
 public class BotInitializer {
 
     private final BotShopTelegramBot bot;
@@ -23,6 +22,7 @@ public class BotInitializer {
     }
 
     @EventListener({ContextRefreshedEvent.class})
+    @Async
     public void init() {
         try {
             if (!botConfig.isWebhookEnabled()) {

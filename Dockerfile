@@ -10,4 +10,4 @@ FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 VOLUME /tmp
 COPY --from=builder /app/target/be-bot-tele-0.0.1-SNAPSHOT.jar app.jar
-ENTRYPOINT ["java", "-Xmx256m", "-Xms128m", "-Xss512k", "-XX:TieredStopAtLevel=1", "-noverify", "-Dspring.main.lazy-initialization=true", "-jar", "/app/app.jar"]
+ENTRYPOINT ["java", "-Xmx256m", "-Xms128m", "-XX:TieredStopAtLevel=1", "-jar", "/app/app.jar"]

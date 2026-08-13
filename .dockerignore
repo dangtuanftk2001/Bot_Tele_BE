@@ -1,0 +1,12 @@
+.git
+.idea
+.settings
+.classpath
+.factorypath
+.project
+target
+*.log
+
+# Local profiles may contain credentials and must not be baked into the image.
+src/main/resources/application-dev.yml
+src/main/resources/application-prod.yml

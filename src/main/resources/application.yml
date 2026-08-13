@@ -3,11 +3,6 @@ spring:
     active: ${SPRING_PROFILES_ACTIVE:dev}
   application:
     name: be-bot-tele
-  main:
-    # Render's small instances can time out before every controller/service is
-    # eagerly created. Initialize application beans when they are first used so
-    # the HTTP port becomes available sooner.
-    lazy-initialization: true
   datasource:
     hikari:
       # A small pool is enough for the current Render instance and avoids
@@ -18,13 +13,6 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: none
-  data:
-    jpa:
-      repositories:
-        # DEFERRED still blocks ContextRefreshedEvent while Hibernate finishes.
-        # LAZY lets Tomcat bind to PORT before repositories are first needed.
-        bootstrap-mode: lazy
-
 server:
   port: ${PORT:8080}
 

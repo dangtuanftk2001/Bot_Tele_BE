@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Collections;
 import java.util.Map;
+import com.botshop.notification.dto.AppNotificationDto;
 
 @RestController
 @RequestMapping("/api/v1/admin/notifications")
@@ -22,7 +23,7 @@ public class NotificationController {
     }
 
     @GetMapping
-    public ResponseEntity<PageResponse<AppNotification>> getNotifications(
+    public ResponseEntity<PageResponse<AppNotificationDto>> getNotifications(
             @RequestParam(defaultValue = "false") boolean unreadOnly,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size

@@ -8,6 +8,7 @@ import com.botshop.user.UserRepository;
 import com.botshop.user.dto.UserCreateRequest;
 import com.botshop.user.dto.UserDTO;
 import com.botshop.user.dto.UserUpdateRequest;
+import com.botshop.user.dto.UserProfileUpdateRequest;
 import com.botshop.user.dto.ChangePasswordRequest;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -57,20 +58,41 @@ public class UserService {
     }
 
     @Transactional
+    public UserDTO updateMe(UserProfileUpdateRequest request) {
+        Long currentUserId = SecurityUtil.getCurrentUserId();
+        User user = userRepository.findById(currentUserId)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản"));
+
+        user.setFullName(request.getFullName());
+        user.setEmail(request.getEmail());
+        if (request.getTelegramChatId() != null) {
+            String telegramChatId = request.getTelegramChatId().trim();
+            user.setTelegramChatId(telegramChatId.isEmpty() ? null : telegramChatId);
+        }
+
+        if (request.getNewPassword() != null && !request.getNewPassword().trim().isEmpty()) {
+            user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        }
+
+        return mapToDTO(userRepository.save(user));
+    }
+
+    @Transactional
     public UserDTO updateUser(Long id, UserUpdateRequest request) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản"));
 
         Long currentUserId = SecurityUtil.getCurrentUserId();
-        
+
         // Cập nhật thông tin cơ bản
         user.setFullName(request.getFullName());
         user.setEmail(request.getEmail());
         if (request.getTelegramChatId() != null) {
-            user.setTelegramChatId(request.getTelegramChatId());
+            String telegramChatId = request.getTelegramChatId().trim();
+            user.setTelegramChatId(telegramChatId.isEmpty() ? null : telegramChatId);
         }
 
-        // Xử lý quyền (Role & isActive) - Chỉ khi sửa người khác hoặc chính admin sửa mình nhưng không phải tự khóa mình
+        // Xử lý quyền (Role & isActive) - Chỉ khi sửa người khác
         if (!currentUserId.equals(id)) {
             // Sửa người khác
             if (id == 1L) {
@@ -81,11 +103,6 @@ public class UserService {
             }
             user.setRole(request.getRole());
             user.setIsActive(request.getIsActive());
-        } else {
-            // Sửa chính mình
-            if (request.getIsActive() != null && !request.getIsActive()) {
-                throw new RuntimeException("Bạn không thể tự khóa tài khoản của chính mình!");
-            }
         }
 
         // Đổi mật khẩu nếu có

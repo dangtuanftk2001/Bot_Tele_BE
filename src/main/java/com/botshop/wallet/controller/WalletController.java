@@ -1,7 +1,7 @@
 package com.botshop.wallet.controller;
 
-import com.botshop.wallet.repository.WalletRepository;
-import com.botshop.wallet.entity.Wallet;
+import com.botshop.wallet.service.WalletService;
+import com.botshop.wallet.dto.WalletDto;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
@@ -10,14 +10,14 @@ import java.util.List;
 @RequestMapping("/api/v1/admin/wallets")
 public class WalletController {
     
-    private final WalletRepository repository;
+    private final WalletService service;
 
-    public WalletController(WalletRepository repository) {
-        this.repository = repository;
+    public WalletController(WalletService service) {
+        this.service = service;
     }
 
     @GetMapping
-    public ResponseEntity<List<Wallet>> getAllWallets() {
-        return ResponseEntity.ok(repository.findAll());
+    public ResponseEntity<List<WalletDto>> getAllWallets() {
+        return ResponseEntity.ok(service.getAllWallets());
     }
 }

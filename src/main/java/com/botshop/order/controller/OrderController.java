@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.bind.annotation.*;
 import com.botshop.common.dto.PageResponse;
 import com.botshop.order.dto.OrderDetailDto;
+import com.botshop.order.dto.OrderListDto;
 
 @RestController
 @RequestMapping("/api/v1/admin/orders")
@@ -22,7 +23,7 @@ public class OrderController {
     }
 
     @GetMapping
-    public ResponseEntity<PageResponse<OrderTable>> getOrders(
+    public ResponseEntity<PageResponse<OrderListDto>> getOrders(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,

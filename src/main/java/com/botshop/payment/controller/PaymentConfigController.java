@@ -6,6 +6,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
+import com.botshop.payment.dto.PaymentConfigDto;
+
 @RestController
 @RequestMapping("/api/v1/admin/payment-configs")
 public class PaymentConfigController {
@@ -17,12 +19,12 @@ public class PaymentConfigController {
     }
 
     @GetMapping
-    public ResponseEntity<List<PaymentConfig>> getAllConfigs() {
+    public ResponseEntity<List<PaymentConfigDto>> getAllConfigs() {
         return ResponseEntity.ok(service.getAllConfigs());
     }
 
     @PostMapping
-    public ResponseEntity<PaymentConfig> createConfig(@RequestBody PaymentConfig config) {
+    public ResponseEntity<PaymentConfigDto> createConfig(@RequestBody PaymentConfig config) {
         return ResponseEntity.ok(service.createConfig(config));
     }
 }

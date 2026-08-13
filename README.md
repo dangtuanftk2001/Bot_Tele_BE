@@ -1,5 +1,7 @@
 # 🛒 BotShop Telegram (Backend)
 
+> Hướng dẫn production mới nhất: [Deploy lên Render](RENDER_DEPLOYMENT_GUIDE.md)
+
 Dự án này là backend cho một cửa hàng tự động trên Telegram (Telegram Shop Bot). Nó cho phép người dùng xem sản phẩm, mua hàng, tự động nhận tài khoản/key, và hỗ trợ nạp tiền vào ví điện tử thông qua tích hợp Webhook với ngân hàng.
 
 ## 🏗 Kiến trúc & Công nghệ

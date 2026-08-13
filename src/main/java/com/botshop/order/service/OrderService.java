@@ -23,6 +23,8 @@ import org.springframework.data.jpa.domain.Specification;
 import com.botshop.common.dto.PageResponse;
 import com.botshop.order.dto.OrderDetailDto;
 import com.botshop.order.dto.OrderItemDto;
+import com.botshop.order.dto.OrderListDto;
+import com.botshop.customer.dto.TelegramCustomerDto;
 import java.util.ArrayList;
 
 @Service
@@ -46,16 +48,19 @@ public class OrderService {
         this.messageSender = messageSender;
     }
 
-    public PageResponse<OrderTable> getOrders(String keyword, String status, int page, int size) {
+    @Transactional(readOnly = true)
+    public PageResponse<OrderListDto> getOrders(String keyword, String status, int page, int size) {
         Specification<OrderTable> spec = Specification.where(OrderSpecification.searchByKeyword(keyword))
                 .and(OrderSpecification.filterByStatus(status));
                 
         Pageable pageable = PageRequest.of(page, size);
         Page<OrderTable> orderPage = orderRepository.findAll(spec, pageable);
         
-        return PageResponse.of(orderPage);
+        Page<OrderListDto> dtoPage = orderPage.map(OrderListDto::fromEntity);
+        return PageResponse.of(dtoPage);
     }
 
+    @Transactional(readOnly = true)
     public OrderDetailDto getOrderById(Long id) {
         OrderTable order = orderRepository.findById(id).orElseThrow(() -> new RuntimeException("Order not found"));
         return convertToDetailDto(order);
@@ -84,7 +89,7 @@ public class OrderService {
         return OrderDetailDto.builder()
                 .id(order.getId())
                 .orderCode(order.getOrderCode())
-                .customer(order.getCustomer())
+                .customer(TelegramCustomerDto.fromEntity(order.getCustomer()))
                 .totalAmount(order.getTotalAmount())
                 .status(order.getStatus())
                 .deliveryMode(order.getDeliveryMode())

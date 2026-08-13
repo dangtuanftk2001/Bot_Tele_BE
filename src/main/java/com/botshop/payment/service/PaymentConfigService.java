@@ -4,6 +4,8 @@ import com.botshop.payment.entity.PaymentConfig;
 import com.botshop.payment.repository.PaymentConfigRepository;
 import org.springframework.stereotype.Service;
 import java.util.List;
+import java.util.stream.Collectors;
+import com.botshop.payment.dto.PaymentConfigDto;
 
 @Service
 public class PaymentConfigService {
@@ -13,11 +15,13 @@ public class PaymentConfigService {
         this.repository = repository;
     }
 
-    public List<PaymentConfig> getAllConfigs() {
-        return repository.findAll();
+    public List<PaymentConfigDto> getAllConfigs() {
+        return repository.findAll().stream()
+                .map(PaymentConfigDto::fromEntity)
+                .collect(Collectors.toList());
     }
 
-    public PaymentConfig createConfig(PaymentConfig config) {
+    public PaymentConfigDto createConfig(PaymentConfig config) {
         if (config.getIsActive() == null) config.setIsActive(true);
         if (config.getIsDefault() == null) config.setIsDefault(false);
         if (config.getPaymentTimeoutMinutes() == null) config.setPaymentTimeoutMinutes(15);
@@ -29,6 +33,6 @@ public class PaymentConfigService {
                 repository.save(c);
             });
         }
-        return repository.save(config);
+        return PaymentConfigDto.fromEntity(repository.save(config));
     }
 }

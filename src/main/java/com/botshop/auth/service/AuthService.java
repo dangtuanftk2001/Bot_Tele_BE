@@ -72,6 +72,9 @@ public class AuthService {
             message.setParseMode("Markdown");
             bot.execute(message);
         } catch (Exception e) {
+            if (e.getMessage() != null && e.getMessage().contains("chat not found")) {
+                throw new RuntimeException("Chưa thể gửi tin nhắn. Vui lòng vào Telegram, tìm bot của cửa hàng và nhấn /start trước khi lấy mã OTP.");
+            }
             throw new RuntimeException("Lỗi gửi tin nhắn Telegram: " + e.getMessage());
         }
     }

@@ -27,9 +27,10 @@ Không đưa giá trị thật của token, password hoặc secret vào Git.
 | `ADMIN_CHAT_ID` | Nên có | Telegram chat ID của admin |
 | `JWT_SECRET` | Có | Chuỗi Base64 ngẫu nhiên, tối thiểu 64 byte trước khi encode |
 | `JWT_EXPIRATION_MS` | Không | Mặc định `86400000` (24 giờ) |
-| `SPRING_DATASOURCE_URL` | Có | JDBC URL đầy đủ của TiDB/MySQL, gồm tùy chọn SSL theo nhà cung cấp |
-| `SPRING_DATASOURCE_USERNAME` | Có | Tài khoản database |
-| `SPRING_DATASOURCE_PASSWORD` | Có | Mật khẩu database |
+| `DB_HOST` | Có | Host của Database MySQL (VD: c.aivencloud.com) |
+| `DB_NAME` | Có | Tên Database (VD: defaultdb) |
+| `DB_USERNAME` | Có | Tài khoản đăng nhập database |
+| `DB_PASSWORD` | Có | Mật khẩu database |
 | `SPRING_JPA_HIBERNATE_DDL_AUTO` | Nên có | Đặt `none`; schema do Flyway quản lý |
 | `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE` | Không | Khuyên dùng `3` trên Render instance nhỏ |
 | `SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE` | Không | Khuyên dùng `1` |
@@ -119,7 +120,7 @@ Xóa các biến môi trường dư không làm mất cấu hình SePay, miễn 
 
 ## 7. Database và Flyway
 
-- Không xóa ba biến `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`.
+- Không xóa các biến `DB_HOST`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`.
 - Giữ `SPRING_JPA_HIBERNATE_DDL_AUTO=none` để tránh Hibernate quét/validate schema TiDB lần nữa khi startup.
 - Flyway chạy migration trong `src/main/resources/db/migration` khi ứng dụng khởi động.
 - Không chọn **Clear build cache** cho mọi deployment; chỉ dùng khi cache Docker thực sự có vấn đề.

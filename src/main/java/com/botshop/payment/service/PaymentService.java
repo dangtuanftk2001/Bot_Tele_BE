@@ -48,13 +48,13 @@ public class PaymentService {
             return;
         }
 
-        // Tự động tìm mã NAP_ hoặc ORD_ trong nội dung
+        // Tự động tìm mã NAP_ hoặc ORD_ trong nội dung (cho phép khách gõ thiếu dấu gạch dưới)
         String upperContent = content.toUpperCase();
         
-        // Match NAP_
-        Matcher napMatcher = Pattern.compile("(NAP_[A-Z0-9]+)").matcher(upperContent);
+        // Match NAP_ hoặc NAP
+        Matcher napMatcher = Pattern.compile("NAP_?([A-Z0-9]+)").matcher(upperContent);
         if (napMatcher.find()) {
-            String napCode = napMatcher.group(1);
+            String napCode = "NAP_" + napMatcher.group(1);
             WalletTransaction tx = walletTransactionRepository.findByReferenceCode(napCode).orElse(null);
             if (tx != null && "DEPOSIT_REQUEST".equals(tx.getType())) {
                 walletService.deposit(tx.getWallet().getCustomer().getTelegramId(), amount, napCode);
@@ -67,10 +67,10 @@ public class PaymentService {
             }
         }
         
-        // Match ORD_
-        Matcher ordMatcher = Pattern.compile("(ORD_[A-Z0-9]+)").matcher(upperContent);
+        // Match ORD_ hoặc ORD
+        Matcher ordMatcher = Pattern.compile("ORD_?([A-Z0-9]+)").matcher(upperContent);
         if (ordMatcher.find()) {
-            String ordCode = ordMatcher.group(1);
+            String ordCode = "ORD_" + ordMatcher.group(1);
             orderService.confirmPayment(ordCode);
         }
     }

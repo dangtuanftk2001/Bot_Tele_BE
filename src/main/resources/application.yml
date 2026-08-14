@@ -4,6 +4,10 @@ spring:
   application:
     name: be-bot-tele
   datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:3306/${DB_NAME:botshop}?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:123456789}
+    driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       # A small pool is enough for the current Render instance and avoids
       # opening unnecessary remote TiDB connections during startup.
@@ -12,9 +16,25 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: none
+      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:none}
+    show-sql: ${SPRING_JPA_SHOW_SQL:false}
+    properties:
+      hibernate:
+        format_sql: ${SPRING_JPA_FORMAT_SQL:false}
+        dialect: org.hibernate.dialect.MySQLDialect
+  flyway:
+    enabled: ${SPRING_FLYWAY_ENABLED:true}
+    baseline-on-migrate: ${SPRING_FLYWAY_BASELINE_ON_MIGRATE:true}
+    validate-on-migrate: ${SPRING_FLYWAY_VALIDATE_ON_MIGRATE:false}
+
 server:
   port: ${PORT:8080}
+
+logging:
+  level:
+    root: ${LOGGING_LEVEL_ROOT:INFO}
+    com.botshop: ${LOGGING_LEVEL_BOTSHOP:INFO}
+    org.springframework.security: ${LOGGING_LEVEL_SECURITY:INFO}
 
 app:
   seed-admin:
@@ -30,6 +50,8 @@ telegram:
     username: ${BOT_USERNAME}
     token: ${BOT_TOKEN}
     admin-chat-id: ${ADMIN_CHAT_ID:0}
+    contact-telegram: ${CONTACT_TELEGRAM:}
+    contact-phone: ${CONTACT_PHONE:}
     webhook-enabled: ${WEBHOOK_ENABLED:false}
     webhook-url: ${TELEGRAM_WEBHOOK_URL:}
 

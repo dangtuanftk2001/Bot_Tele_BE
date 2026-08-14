@@ -2,10 +2,14 @@ package com.botshop.notification.controller;
 
 import com.botshop.common.dto.PageResponse;
 import com.botshop.notification.service.NotificationService;
-import com.botshop.notification.entity.AppNotification;
+import com.botshop.notification.service.NotificationSseService;
+import com.botshop.security.SecurityUtil;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.Collections;
 import java.util.Map;
@@ -14,12 +18,16 @@ import com.botshop.notification.dto.AppNotificationDto;
 @RestController
 @RequestMapping("/api/v1/admin/notifications")
 @PreAuthorize("hasRole('ADMIN')")
+@RequiredArgsConstructor
 public class NotificationController {
 
     private final NotificationService notificationService;
+    private final NotificationSseService notificationSseService;
 
-    public NotificationController(NotificationService notificationService) {
-        this.notificationService = notificationService;
+    @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter streamNotifications() {
+        Long userId = SecurityUtil.getCurrentUserId();
+        return notificationSseService.subscribe(userId);
     }
 
     @GetMapping

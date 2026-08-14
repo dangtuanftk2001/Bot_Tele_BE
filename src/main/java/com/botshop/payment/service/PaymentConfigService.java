@@ -26,6 +26,8 @@ public class PaymentConfigService {
         if (config.getIsDefault() == null) config.setIsDefault(false);
         if (config.getPaymentTimeoutMinutes() == null) config.setPaymentTimeoutMinutes(15);
         if (config.getWebhookProvider() == null) config.setWebhookProvider("NONE");
+        if (config.getBankFeeType() == null || config.getBankFeeType().isEmpty()) config.setBankFeeType("FIXED");
+        if (config.getBankFeeAmount() == null) config.setBankFeeAmount(java.math.BigDecimal.ZERO);
 
         if (config.getIsDefault() && config.getIsActive()) {
             repository.findByIsDefaultTrue().ifPresent(c -> {

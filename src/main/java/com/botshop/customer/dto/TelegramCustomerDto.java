@@ -20,6 +20,8 @@ public class TelegramCustomerDto {
     private BigDecimal totalSpent;
     private LocalDateTime firstSeen;
     private LocalDateTime lastSeen;
+    private Boolean isDeleted;
+    private LocalDateTime deletedAt;
 
     public static TelegramCustomerDto fromEntity(TelegramCustomer entity) {
         if (entity == null) return null;
@@ -33,6 +35,8 @@ public class TelegramCustomerDto {
                 .totalSpent(entity.getTotalSpent())
                 .firstSeen(entity.getFirstSeen())
                 .lastSeen(entity.getLastSeen())
+                .isDeleted(entity.getIsDeleted())
+                .deletedAt(entity.getDeletedAt())
                 .build();
     }
 }

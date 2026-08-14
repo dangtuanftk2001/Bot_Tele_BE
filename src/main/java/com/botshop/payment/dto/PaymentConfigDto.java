@@ -22,6 +22,8 @@ public class PaymentConfigDto {
     private String webhookApiKey;
     private String providerBankAccId;
     private Integer paymentTimeoutMinutes;
+    private String bankFeeType;
+    private java.math.BigDecimal bankFeeAmount;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -40,6 +42,8 @@ public class PaymentConfigDto {
                 .webhookApiKey(entity.getWebhookApiKey())
                 .providerBankAccId(entity.getProviderBankAccId())
                 .paymentTimeoutMinutes(entity.getPaymentTimeoutMinutes())
+                .bankFeeType(entity.getBankFeeType())
+                .bankFeeAmount(entity.getBankFeeAmount())
                 .createdAt(entity.getCreatedAt())
                 .updatedAt(entity.getUpdatedAt())
                 .build();

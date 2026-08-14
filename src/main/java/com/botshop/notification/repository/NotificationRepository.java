@@ -16,10 +16,6 @@ public interface NotificationRepository extends JpaRepository<AppNotification, L
     
     Page<AppNotification> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
-    long countByIsReadFalse();
-
-    @Modifying
-    @Transactional
-    @Query("UPDATE AppNotification n SET n.isRead = true WHERE n.isRead = false")
-    int markAllAsRead();
+    @Query("SELECT n FROM AppNotification n WHERE n.id NOT IN (SELECT r.notification.id FROM UserNotificationRead r WHERE r.user.id = :userId) ORDER BY n.createdAt DESC")
+    Page<AppNotification> findUnreadByUserId(@org.springframework.data.repository.query.Param("userId") Long userId, Pageable pageable);
 }

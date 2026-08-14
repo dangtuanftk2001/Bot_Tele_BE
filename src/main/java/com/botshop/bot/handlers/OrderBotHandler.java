@@ -159,6 +159,22 @@ public class OrderBotHandler {
             return customerRepository.save(newCustomer);
         });
 
+        com.botshop.payment.entity.PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
+        String bankName = config != null ? config.getBankName() : "Chưa cấu hình";
+        String accNum = config != null ? config.getAccountNumber() : "Chưa cấu hình";
+        String accName = config != null ? config.getAccountHolder() : "Chưa cấu hình";
+
+        BigDecimal subtotal = product.getPrice().multiply(BigDecimal.valueOf(session.getQuantity()));
+        BigDecimal fee = BigDecimal.ZERO;
+        if (config != null && config.getBankFeeAmount() != null && config.getBankFeeAmount().compareTo(BigDecimal.ZERO) > 0) {
+            if ("PERCENT".equalsIgnoreCase(config.getBankFeeType())) {
+                fee = subtotal.multiply(config.getBankFeeAmount()).divide(BigDecimal.valueOf(100), 0, java.math.RoundingMode.HALF_UP);
+            } else {
+                fee = config.getBankFeeAmount();
+            }
+        }
+        BigDecimal total = subtotal.add(fee);
+
         product.setStockCount(product.getStockCount() - session.getQuantity());
         productRepository.save(product);
 
@@ -166,7 +182,9 @@ public class OrderBotHandler {
         String orderCode = "ORD_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         order.setOrderCode(orderCode);
         order.setCustomer(customer);
-        order.setTotalAmount(product.getPrice().multiply(BigDecimal.valueOf(session.getQuantity())));
+        order.setSubtotalAmount(subtotal);
+        order.setFeeAmount(fee);
+        order.setTotalAmount(total);
         order.setStatus("PENDING");
         order.setDeliveryMode(product.getDeliveryMode());
         order.setPaymentMethod("BANK_TRANSFER");
@@ -177,7 +195,7 @@ public class OrderBotHandler {
         orderItem.setProduct(product);
         orderItem.setQuantity(session.getQuantity());
         orderItem.setUnitPrice(product.getPrice());
-        orderItem.setSubtotal(order.getTotalAmount());
+        orderItem.setSubtotal(subtotal);
         orderItemRepository.save(orderItem);
 
         customer.setTotalOrders(customer.getTotalOrders() + 1);
@@ -185,16 +203,22 @@ public class OrderBotHandler {
 
         sessionService.clearSession(chatId);
 
-        com.botshop.payment.entity.PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
-        String bankName = config != null ? config.getBankName() : "Chưa cấu hình";
-        String accNum = config != null ? config.getAccountNumber() : "Chưa cấu hình";
-        String accName = config != null ? config.getAccountHolder() : "Chưa cấu hình";
-
-        String bankInfo = "🎉 **ĐẶT HÀNG THÀNH CÔNG!**\n\n" + "Mã đơn hàng: `" + orderCode + "`\n"
-                + "Tổng số tiền cần thanh toán: **" + order.getTotalAmount() + "đ**\n\n"
-                + "🏦 **THÔNG TIN CHUYỂN KHOẢN:**\n" + "- Ngân hàng: " + bankName + "\n" + "- Số TK: " + accNum + "\n"
-                + "- Chủ TK: " + accName + "\n" + "- Nội dung CK: `" + orderCode + "`\n\n"
-                + "_(Sau khi chuyển khoản thành công, hệ thống sẽ tự động xác nhận đơn hàng sau 1-3 phút)_";
+        String bankInfo;
+        if (fee.compareTo(BigDecimal.ZERO) > 0) {
+            bankInfo = "🎉 **ĐẶT HÀNG THÀNH CÔNG!**\n\n" + "Mã đơn hàng: `" + orderCode + "`\n"
+                    + "- Tiền hàng: " + String.format("%,d", subtotal.longValue()) + "đ\n"
+                    + "- Phí giao dịch (CK): +" + String.format("%,d", fee.longValue()) + "đ\n"
+                    + "👉 **Tổng cần thanh toán: " + String.format("%,d", total.longValue()) + "đ**\n\n"
+                    + "🏦 **THÔNG TIN CHUYỂN KHOẢN:**\n" + "- Ngân hàng: " + bankName + "\n" + "- Số TK: `" + accNum + "`\n"
+                    + "- Chủ TK: " + accName + "\n" + "- Số tiền: `" + total.longValue() + "`\n" + "- Nội dung CK: `" + orderCode + "`\n\n"
+                    + "_(Sau khi chuyển khoản thành công, hệ thống sẽ tự động xác nhận đơn hàng sau 1-3 phút)_";
+        } else {
+            bankInfo = "🎉 **ĐẶT HÀNG THÀNH CÔNG!**\n\n" + "Mã đơn hàng: `" + orderCode + "`\n"
+                    + "Tổng số tiền cần thanh toán: **" + String.format("%,d", total.longValue()) + "đ**\n\n"
+                    + "🏦 **THÔNG TIN CHUYỂN KHOẢN:**\n" + "- Ngân hàng: " + bankName + "\n" + "- Số TK: `" + accNum + "`\n"
+                    + "- Chủ TK: " + accName + "\n" + "- Số tiền: `" + total.longValue() + "`\n" + "- Nội dung CK: `" + orderCode + "`\n\n"
+                    + "_(Sau khi chuyển khoản thành công, hệ thống sẽ tự động xác nhận đơn hàng sau 1-3 phút)_";
+        }
 
         messageSender.editMessage(sender, chatId, messageId, "🔄 Đang tạo mã QR thanh toán...", null);
 
@@ -259,6 +283,8 @@ public class OrderBotHandler {
         String orderCode = "ORD_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         order.setOrderCode(orderCode);
         order.setCustomer(customer);
+        order.setSubtotalAmount(totalAmount);
+        order.setFeeAmount(BigDecimal.ZERO);
         order.setTotalAmount(totalAmount);
         order.setStatus("PENDING");
         order.setDeliveryMode(product.getDeliveryMode());

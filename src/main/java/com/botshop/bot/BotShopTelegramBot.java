@@ -8,6 +8,7 @@ import com.botshop.bot.handlers.MenuBotHandler;
 import com.botshop.bot.handlers.OrderBotHandler;
 import com.botshop.bot.handlers.ProductBotHandler;
 import com.botshop.bot.handlers.WalletBotHandler;
+import com.botshop.customer.service.CustomerService;
 
 @Component
 public class BotShopTelegramBot extends TelegramLongPollingBot {
@@ -18,10 +19,12 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
     private final ProductBotHandler productBotHandler;
     private final OrderBotHandler orderBotHandler;
     private final WalletBotHandler walletBotHandler;
+    private final CustomerService customerService;
 
     public BotShopTelegramBot(BotConfig botConfig, BotSessionService sessionService,
             MenuBotHandler menuBotHandler, ProductBotHandler productBotHandler,
-            OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler) {
+            OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
+            CustomerService customerService) {
         super(botConfig.getToken());
         this.botConfig = botConfig;
         this.sessionService = sessionService;
@@ -29,6 +32,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         this.productBotHandler = productBotHandler;
         this.orderBotHandler = orderBotHandler;
         this.walletBotHandler = walletBotHandler;
+        this.customerService = customerService;
     }
 
     @Override
@@ -38,6 +42,18 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
 
     @Override
     public void onUpdateReceived(Update update) {
+        try {
+            if (update.hasMessage() && update.getMessage().getFrom() != null) {
+                var from = update.getMessage().getFrom();
+                customerService.saveOrUpdateCustomer(from.getId(), from.getUserName(), from.getFirstName(), from.getLastName());
+            } else if (update.hasCallbackQuery() && update.getCallbackQuery().getFrom() != null) {
+                var from = update.getCallbackQuery().getFrom();
+                customerService.saveOrUpdateCustomer(from.getId(), from.getUserName(), from.getFirstName(), from.getLastName());
+            }
+        } catch (Exception e) {
+            // Không làm gián đoạn luồng xử lý chính của Bot nếu việc lưu log gặp ngoại lệ
+        }
+
         if (update.hasMessage() && update.getMessage().hasText()) {
             handleTextMessage(update);
         } else if (update.hasCallbackQuery()) {

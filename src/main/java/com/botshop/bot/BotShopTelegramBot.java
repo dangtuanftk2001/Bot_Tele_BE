@@ -104,6 +104,13 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
     }
 
     private void handleCallbackQuery(Update update) {
+        try {
+            org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery answer = 
+                new org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery();
+            answer.setCallbackQueryId(update.getCallbackQuery().getId());
+            this.execute(answer);
+        } catch (Exception ignored) {}
+
         String callData = update.getCallbackQuery().getData();
         long messageId = update.getCallbackQuery().getMessage().getMessageId();
         long chatId = update.getCallbackQuery().getMessage().getChatId();
@@ -120,12 +127,15 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             orderBotHandler.processWalletPayment(this, update);
         } else if (callData.equals("PAY_CANCEL")) {
             sessionService.clearSession(chatId);
-            menuBotHandler.handleUnknownCommand(this, chatId); // Actually just send a cancel message. But wait, I'll use BotMessageSender.
-            // Let's just create a small message
-            org.telegram.telegrambots.meta.api.methods.send.SendMessage message = new org.telegram.telegrambots.meta.api.methods.send.SendMessage();
-            message.setChatId(String.valueOf(chatId));
-            message.setText("Đã hủy đơn hàng.");
-            try { this.execute(message); } catch (Exception ignored) {}
+            try {
+                this.execute(new org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage(String.valueOf(chatId), (int) messageId));
+            } catch (Exception ignored) {}
+            try {
+                org.telegram.telegrambots.meta.api.methods.send.SendMessage message = new org.telegram.telegrambots.meta.api.methods.send.SendMessage();
+                message.setChatId(String.valueOf(chatId));
+                message.setText("❌ Đã hủy thao tác.");
+                this.execute(message);
+            } catch (Exception ignored) {}
         } else if (callData.equals("WALLET_DEPOSIT")) {
             walletBotHandler.handleDepositRequest(this, chatId);
         } else if (callData.startsWith("CONFIRM_ORD_")) {

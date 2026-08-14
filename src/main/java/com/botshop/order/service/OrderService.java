@@ -9,6 +9,8 @@ import com.botshop.order.entity.OrderTable;
 import com.botshop.order.entity.OrderItem;
 import com.botshop.order.repository.OrderItemRepository;
 import com.botshop.order.repository.OrderRepository;
+import com.botshop.product.entity.Product;
+import com.botshop.product.repository.ProductRepository;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,17 +35,20 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
     private final AccountRepository accountRepository;
+    private final ProductRepository productRepository;
     private final BotShopTelegramBot bot;
     private final BotMessageSender messageSender;
 
     public OrderService(OrderRepository orderRepository, 
                         OrderItemRepository orderItemRepository,
                         AccountRepository accountRepository, 
+                        ProductRepository productRepository,
                         @Lazy BotShopTelegramBot bot,
                         BotMessageSender messageSender) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.accountRepository = accountRepository;
+        this.productRepository = productRepository;
         this.bot = bot;
         this.messageSender = messageSender;
     }
@@ -110,12 +115,27 @@ public class OrderService {
         order.setStatus("PAID");
         orderRepository.save(order);
 
+        // Xóa nút "Hủy đơn" trên tin nhắn QR cũ nếu có
+        if (order.getTelegramMessageId() != null && order.getCustomer() != null) {
+            messageSender.editMessageReplyMarkup(bot, order.getCustomer().getTelegramId(), order.getTelegramMessageId(), null);
+        }
+
         deliverOrder(order);
     }
 
     private void deliverOrder(OrderTable order) {
+        List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
+        
+        // Trừ tồn kho thực tế của sản phẩm trong Database
+        for (OrderItem item : items) {
+            Product p = item.getProduct();
+            if (p != null) {
+                p.setStockCount(Math.max(0, p.getStockCount() - item.getQuantity()));
+                productRepository.save(p);
+            }
+        }
+
         if ("AUTO".equals(order.getDeliveryMode())) {
-            List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
             StringBuilder deliveryMsg = new StringBuilder();
             deliveryMsg.append("🎉 **ĐƠN HÀNG CỦA BẠN ĐÃ ĐƯỢC THANH TOÁN!**\n\n");
             deliveryMsg.append("Mã đơn: `").append(order.getOrderCode()).append("`\n");
@@ -174,6 +194,9 @@ public class OrderService {
 
         } else {
             // MANUAL DELIVERY
+            order.setStatus("COMPLETED");
+            orderRepository.save(order);
+            
             String msgToUser = "🎉 Đơn hàng `" + order.getOrderCode() + "` đã thanh toán thành công!\n" +
                                "Sản phẩm này cần giao thủ công. Admin sẽ liên hệ và gửi hàng cho bạn trong thời gian sớm nhất.";
             messageSender.sendMessageToUser(bot, order.getCustomer().getTelegramId(), msgToUser);

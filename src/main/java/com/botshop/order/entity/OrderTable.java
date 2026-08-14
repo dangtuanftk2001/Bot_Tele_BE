@@ -49,6 +49,9 @@ public class OrderTable {
 
     private String paymentMethod; // WALLET, BANK_TRANSFER
 
+    @Column(name = "telegram_message_id")
+    private Integer telegramMessageId;
+
     @Column(columnDefinition = "TEXT")
     private String adminNote;
 

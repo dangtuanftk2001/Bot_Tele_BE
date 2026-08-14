@@ -11,6 +11,7 @@ import java.util.Optional;
 public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpecificationExecutor<OrderTable> {
     Optional<OrderTable> findByOrderCode(String orderCode);
     java.util.List<OrderTable> findByStatus(String status);
+    java.util.List<OrderTable> findByStatusAndCreatedAtBefore(String status, java.time.LocalDateTime cutoffTime);
     java.util.List<OrderTable> findByCustomerTelegramIdOrderByCreatedAtDesc(Long telegramId);
     
     long countByStatus(String status);

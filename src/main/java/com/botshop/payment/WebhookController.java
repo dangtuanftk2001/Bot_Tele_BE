@@ -38,6 +38,8 @@ public class WebhookController {
             paymentService.processWebhook(request.getTransferAmount(), request.getContent());
         }
 
-        return ResponseEntity.ok("success");
+        return ResponseEntity.ok()
+                .header("Content-Type", "application/json")
+                .body("{\"success\": true}");
     }
 }

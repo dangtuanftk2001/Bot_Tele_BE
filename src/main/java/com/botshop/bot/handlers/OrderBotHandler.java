@@ -220,7 +220,11 @@ public class OrderBotHandler {
                     + "_(Sau khi chuyển khoản thành công, hệ thống sẽ tự động xác nhận đơn hàng sau 1-3 phút)_";
         }
 
-        messageSender.editMessage(sender, chatId, messageId, "🔄 Đang tạo mã QR thanh toán...", null);
+        try {
+            sender.execute(new org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage(String.valueOf(chatId), (int) messageId));
+        } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException e) {
+            e.printStackTrace();
+        }
 
         InlineKeyboardMarkup qrMarkup = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> qrRows = new ArrayList<>();

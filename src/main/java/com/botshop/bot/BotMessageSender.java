@@ -25,23 +25,26 @@ public class BotMessageSender {
         this.botConfig = botConfig;
     }
 
-    public void sendMessageToUser(AbsSender sender, long chatId, String textToSend) {
+    public Integer sendMessageToUser(AbsSender sender, long chatId, String textToSend) {
         SendMessage message = new SendMessage();
         message.setChatId(String.valueOf(chatId));
         message.setText(textToSend);
         message.setParseMode("Markdown");
 
         try {
-            sender.execute(message);
+            org.telegram.telegrambots.meta.api.objects.Message sent = sender.execute(message);
+            return sent != null ? sent.getMessageId() : null;
         } catch (TelegramApiException e) {
             // Fallback: thử gửi lại không có Markdown nếu parse fail
             try {
                 SendMessage fallback = new SendMessage();
                 fallback.setChatId(String.valueOf(chatId));
                 fallback.setText(textToSend.replaceAll("[*`_]", ""));
-                sender.execute(fallback);
+                org.telegram.telegrambots.meta.api.objects.Message fallbackSent = sender.execute(fallback);
+                return fallbackSent != null ? fallbackSent.getMessageId() : null;
             } catch (TelegramApiException ex) {
                 System.err.println("Lỗi khi gửi tin nhắn Telegram: " + ex.getMessage());
+                return null;
             }
         }
     }
@@ -63,8 +66,32 @@ public class BotMessageSender {
         }
     }
 
+    public void editMessageReplyMarkup(AbsSender sender, long chatId, int messageId, InlineKeyboardMarkup markup) {
+        org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup edit = 
+            new org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup();
+        edit.setChatId(String.valueOf(chatId));
+        edit.setMessageId(messageId);
+        edit.setReplyMarkup(markup);
+
+        try {
+            sender.execute(edit);
+        } catch (TelegramApiException e) {
+            System.err.println("Lỗi sửa reply markup tin nhắn: " + e.getMessage());
+        }
+    }
+
+    public void deleteMessage(AbsSender sender, long chatId, int messageId) {
+        org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage deleteMessage = 
+            new org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage(String.valueOf(chatId), messageId);
+        try {
+            sender.execute(deleteMessage);
+        } catch (TelegramApiException e) {
+            System.err.println("Lỗi xóa tin nhắn Telegram: " + e.getMessage());
+        }
+    }
+
     // Gửi ảnh QR Code (Sử dụng API miễn phí của vietqr.io)
-    public void sendVietQR(AbsSender sender, long chatId, String bankName, String accNum, String accName, BigDecimal amount,
+    public Integer sendVietQR(AbsSender sender, long chatId, String bankName, String accNum, String accName, BigDecimal amount,
             String content, String caption, InlineKeyboardMarkup markup) {
         try {
             String encodedContent = java.net.URLEncoder.encode(content,
@@ -83,10 +110,11 @@ public class BotMessageSender {
             if (markup != null) {
                 sendPhoto.setReplyMarkup(markup);
             }
-            sender.execute(sendPhoto);
+            org.telegram.telegrambots.meta.api.objects.Message sent = sender.execute(sendPhoto);
+            return sent != null ? sent.getMessageId() : null;
         } catch (Exception e) {
             System.err.println("Lỗi tạo/gửi ảnh QR, chuyển về gửi text: " + e.getMessage());
-            sendMessageToUser(sender, chatId, caption
+            return sendMessageToUser(sender, chatId, caption
                     + "\n\n_(⚠️ Không thể tải ảnh mã QR lúc này, bạn vui lòng copy thủ công số tài khoản ở trên nhé)_");
         }
     }

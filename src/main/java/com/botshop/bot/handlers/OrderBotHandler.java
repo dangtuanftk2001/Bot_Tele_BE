@@ -175,9 +175,6 @@ public class OrderBotHandler {
         }
         BigDecimal total = subtotal.add(fee);
 
-        product.setStockCount(product.getStockCount() - session.getQuantity());
-        productRepository.save(product);
-
         OrderTable order = new OrderTable();
         String orderCode = "ORD_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         order.setOrderCode(orderCode);
@@ -203,6 +200,10 @@ public class OrderBotHandler {
 
         sessionService.clearSession(chatId);
 
+        int timeout = (config != null && config.getPaymentTimeoutMinutes() != null && config.getPaymentTimeoutMinutes() > 0)
+                ? config.getPaymentTimeoutMinutes()
+                : 5;
+
         String bankInfo;
         if (fee.compareTo(BigDecimal.ZERO) > 0) {
             bankInfo = "🎉 **ĐẶT HÀNG THÀNH CÔNG!**\n\n" + "Mã đơn hàng: `" + orderCode + "`\n"
@@ -211,13 +212,13 @@ public class OrderBotHandler {
                     + "👉 **Tổng cần thanh toán: " + String.format("%,d", total.longValue()) + "đ**\n\n"
                     + "🏦 **THÔNG TIN CHUYỂN KHOẢN:**\n" + "- Ngân hàng: " + bankName + "\n" + "- Số TK: `" + accNum + "`\n"
                     + "- Chủ TK: " + accName + "\n" + "- Số tiền: `" + total.longValue() + "`\n" + "- Nội dung CK: `" + orderCode + "`\n\n"
-                    + "_(Sau khi chuyển khoản thành công, hệ thống sẽ tự động xác nhận đơn hàng sau 1-3 phút)_";
+                    + "_(⚠️ Vui lòng chuyển khoản trong vòng " + timeout + " phút. Sau " + timeout + " phút đơn sẽ tự động hủy và hoàn trả tồn kho)_";
         } else {
             bankInfo = "🎉 **ĐẶT HÀNG THÀNH CÔNG!**\n\n" + "Mã đơn hàng: `" + orderCode + "`\n"
                     + "Tổng số tiền cần thanh toán: **" + String.format("%,d", total.longValue()) + "đ**\n\n"
                     + "🏦 **THÔNG TIN CHUYỂN KHOẢN:**\n" + "- Ngân hàng: " + bankName + "\n" + "- Số TK: `" + accNum + "`\n"
                     + "- Chủ TK: " + accName + "\n" + "- Số tiền: `" + total.longValue() + "`\n" + "- Nội dung CK: `" + orderCode + "`\n\n"
-                    + "_(Sau khi chuyển khoản thành công, hệ thống sẽ tự động xác nhận đơn hàng sau 1-3 phút)_";
+                    + "_(⚠️ Vui lòng chuyển khoản trong vòng " + timeout + " phút. Sau " + timeout + " phút đơn sẽ tự động hủy và hoàn trả tồn kho)_";
         }
 
         try {
@@ -236,7 +237,11 @@ public class OrderBotHandler {
         qrRows.add(qrRow1);
         qrMarkup.setKeyboard(qrRows);
 
-        messageSender.sendVietQR(sender, chatId, bankName, accNum, accName, order.getTotalAmount(), orderCode, bankInfo, qrMarkup);
+        Integer qrMsgId = messageSender.sendVietQR(sender, chatId, bankName, accNum, accName, order.getTotalAmount(), orderCode, bankInfo, qrMarkup);
+        if (qrMsgId != null) {
+            order.setTelegramMessageId(qrMsgId);
+            orderRepository.save(order);
+        }
         
         notificationService.createNotification(
             "Đơn hàng mới", 
@@ -279,9 +284,6 @@ public class OrderBotHandler {
             newCustomer.setUsername(update.getCallbackQuery().getFrom().getUserName());
             return customerRepository.save(newCustomer);
         });
-
-        product.setStockCount(product.getStockCount() - session.getQuantity());
-        productRepository.save(product);
 
         OrderTable order = new OrderTable();
         String orderCode = "ORD_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
@@ -334,18 +336,18 @@ public class OrderBotHandler {
     public void handleOrderCancellation(AbsSender sender, long chatId, long messageId, String callData) {
         String orderCode = callData.substring("CANCEL_ORD_".length());
         OrderTable order = orderRepository.findByOrderCode(orderCode).orElse(null);
+        int targetMsgId = (order != null && order.getTelegramMessageId() != null) ? order.getTelegramMessageId() : (int) messageId;
+
         if (order != null && "PENDING".equals(order.getStatus())) {
             order.setStatus("CANCELLED");
             orderRepository.save(order);
-            List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
-            for (OrderItem item : items) {
-                Product p = item.getProduct();
-                p.setStockCount(p.getStockCount() + item.getQuantity());
-                productRepository.save(p);
-            }
-            messageSender.editMessage(sender, chatId, messageId, "❌ Đơn hàng `" + orderCode + "` đã được hủy. Tồn kho đã được hoàn lại.", null);
+            messageSender.deleteMessage(sender, chatId, targetMsgId);
+            messageSender.sendMessageToUser(sender, chatId, "❌ Đơn hàng `" + orderCode + "` đã được hủy thành công.");
+        } else if (order != null && "CANCELLED".equals(order.getStatus())) {
+            messageSender.deleteMessage(sender, chatId, targetMsgId);
+            messageSender.sendMessageToUser(sender, chatId, "❌ Đơn hàng `" + orderCode + "` đã được hủy trước đó.");
         } else {
-            messageSender.sendMessageToUser(sender, chatId, "Không thể hủy đơn hàng này (có thể đã được xử lý hoặc không tồn tại).");
+            messageSender.sendMessageToUser(sender, chatId, "⚠️ Không thể hủy đơn hàng này (đơn đã được thanh toán thành công hoặc không tồn tại).");
         }
     }
 }

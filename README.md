@@ -93,16 +93,13 @@ Khi bạn triển khai hệ thống lên các nền tảng Cloud (như Render) h
 
 Mặc định ở Local, Bot chạy bằng cơ chế **Long Polling**. Khi đưa lên Server thật (Production), bạn có thể bật cơ chế **Webhook** để tăng tốc độ phản hồi và giảm tải server. Cực kỳ đơn giản:
 
-1. Trong file `application.yml` (hoặc `.env`), hãy đổi thuộc tính:
+1. Trong file `application.yml` (hoặc cấu hình Environment Variables trên Render/VPS), bạn chỉ cần đặt 2 biến:
    ```yml
-   telegram.bot.webhook-enabled: true
+   WEBHOOK_ENABLED=true
+   TELEGRAM_WEBHOOK_URL=https://<TEN_MIEN_CUA_BAN>/api/webhook/telegram
    ```
-2. Gọi API của Telegram bằng trình duyệt để báo cho họ biết đường link Webhook của bạn:
-   ```
-   https://api.telegram.org/bot<TOKEN_CUA_BAN>/setWebhook?url=https://<TEN_MIEN_CUA_BAN>/api/webhook/telegram
-   ```
-   *(Yêu cầu domain của bạn bắt buộc phải có HTTPS hợp lệ)*
-3. Thế là xong! Khởi động lại ứng dụng, hệ thống sẽ tự chuyển sang lắng nghe cập nhật qua API Webhook mà không phải sửa thêm bất kỳ dòng code nào.
+2. **Khởi động lại Server:** Hệ thống sẽ **tự động** gọi API lên Telegram để thiết lập Webhook cho bạn (Không cần bạn phải tự gọi API bằng tay). 
+3. Thế là xong! Bot đã chuyển sang lắng nghe qua Webhook hoàn toàn tự động, song song với đó bạn vẫn có thể code ở Local bằng Polling bình thường (vì ở Local `WEBHOOK_ENABLED=false`).
 
 ## 📜 Danh sách các API (RESTful)
 

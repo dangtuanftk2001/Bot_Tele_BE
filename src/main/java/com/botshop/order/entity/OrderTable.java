@@ -32,6 +32,12 @@ public class OrderTable {
     @JoinColumn(name = "customer_id", nullable = false)
     private TelegramCustomer customer;
 
+    private BigDecimal subtotalAmount;
+
+    @Builder.Default
+    @Column(nullable = false, precision = 19, scale = 2)
+    private BigDecimal feeAmount = BigDecimal.ZERO;
+
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal totalAmount;
 

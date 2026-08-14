@@ -43,5 +43,11 @@ public class TelegramCustomer {
 
     @UpdateTimestamp
     private LocalDateTime lastSeen;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private Boolean isDeleted = false;
+
+    private LocalDateTime deletedAt;
 }
 

@@ -48,6 +48,14 @@ public class PaymentConfig {
     @Column(nullable = false)
     private Integer paymentTimeoutMinutes = 15;
 
+    @Builder.Default
+    @Column(nullable = false)
+    private String bankFeeType = "FIXED"; // FIXED, PERCENT
+
+    @Builder.Default
+    @Column(nullable = false, precision = 19, scale = 2)
+    private java.math.BigDecimal bankFeeAmount = java.math.BigDecimal.ZERO;
+
     @CreationTimestamp
     @Column(updatable = false)
     private LocalDateTime createdAt;

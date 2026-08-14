@@ -86,10 +86,22 @@ public class SecurityConfig {
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated()
                 )
-                .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt
-                        .decoder(jwtDecoder())
-                        .jwtAuthenticationConverter(jwtAuthenticationConverter())
-                ).authenticationEntryPoint(unauthorizedHandler));
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .bearerTokenResolver(request -> {
+                            String header = request.getHeader("Authorization");
+                            if (header != null && header.startsWith("Bearer ")) {
+                                return header.substring(7);
+                            }
+                            String tokenParam = request.getParameter("token");
+                            if (tokenParam != null && !tokenParam.isEmpty()) {
+                                return tokenParam;
+                            }
+                            return null;
+                        })
+                        .jwt(jwt -> jwt
+                                .decoder(jwtDecoder())
+                                .jwtAuthenticationConverter(jwtAuthenticationConverter())
+                        ).authenticationEntryPoint(unauthorizedHandler));
         
         http.authenticationProvider(authenticationProvider());
         return http.build();

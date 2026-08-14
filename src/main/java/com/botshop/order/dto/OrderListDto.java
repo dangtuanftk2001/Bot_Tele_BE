@@ -15,6 +15,8 @@ public class OrderListDto {
     private Long id;
     private String orderCode;
     private TelegramCustomerDto customer;
+    private BigDecimal subtotalAmount;
+    private BigDecimal feeAmount;
     private BigDecimal totalAmount;
     private String status;
     private String deliveryMode;
@@ -28,6 +30,8 @@ public class OrderListDto {
                 .id(entity.getId())
                 .orderCode(entity.getOrderCode())
                 .customer(TelegramCustomerDto.fromEntity(entity.getCustomer()))
+                .subtotalAmount(entity.getSubtotalAmount())
+                .feeAmount(entity.getFeeAmount())
                 .totalAmount(entity.getTotalAmount())
                 .status(entity.getStatus())
                 .deliveryMode(entity.getDeliveryMode())

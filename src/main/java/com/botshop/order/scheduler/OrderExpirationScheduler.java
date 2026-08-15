@@ -41,8 +41,7 @@ public class OrderExpirationScheduler {
                 ? config.getPaymentTimeoutMinutes()
                 : 5;
 
-        // Sử dụng giờ UTC đồng bộ với serverTimezone=UTC của MySQL/TiDB
-        LocalDateTime cutoffTime = LocalDateTime.now(ZoneOffset.UTC).minusMinutes(timeoutMinutes);
+        LocalDateTime cutoffTime = LocalDateTime.now().minusMinutes(timeoutMinutes);
         List<OrderTable> expiredOrders = orderRepository.findByStatusAndCreatedAtBefore("PENDING", cutoffTime);
 
         for (OrderTable order : expiredOrders) {

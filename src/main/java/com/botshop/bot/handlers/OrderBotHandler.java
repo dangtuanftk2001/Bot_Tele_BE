@@ -28,11 +28,13 @@ import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
 import com.botshop.wallet.service.WalletService;
 import com.botshop.payment.repository.PaymentConfigRepository;
+import com.botshop.product.service.ProductService;
 
 @Component
 public class OrderBotHandler {
 
     private final ProductRepository productRepository;
+    private final ProductService productService;
     private final BotSessionService sessionService;
     private final WalletService walletService;
     private final TelegramCustomerRepository customerRepository;
@@ -43,13 +45,15 @@ public class OrderBotHandler {
     private final NotificationService notificationService;
     private final BotMessageSender messageSender;
 
-    public OrderBotHandler(ProductRepository productRepository, BotSessionService sessionService,
-            WalletService walletService, TelegramCustomerRepository customerRepository,
-            OrderRepository orderRepository, OrderItemRepository orderItemRepository,
+    public OrderBotHandler(ProductRepository productRepository, ProductService productService,
+            BotSessionService sessionService, WalletService walletService,
+            TelegramCustomerRepository customerRepository, OrderRepository orderRepository,
+            OrderItemRepository orderItemRepository,
             @org.springframework.context.annotation.Lazy OrderService orderService,
             PaymentConfigRepository paymentConfigRepository, NotificationService notificationService,
             BotMessageSender messageSender) {
         this.productRepository = productRepository;
+        this.productService = productService;
         this.sessionService = sessionService;
         this.walletService = walletService;
         this.customerRepository = customerRepository;
@@ -70,15 +74,30 @@ public class OrderBotHandler {
             }
 
             Product product = productRepository.findById(session.getProductId()).orElse(null);
-            if (product == null) {
-                messageSender.sendMessageToUser(sender, chatId, "Sản phẩm không tồn tại.");
+            if (product == null || product.getStockCount() <= 0) {
+                messageSender.sendMessageToUser(sender, chatId, "❌ **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
                 sessionService.clearSession(chatId);
                 return;
             }
 
-            if (quantity > product.getStockCount()) {
-                messageSender.sendMessageToUser(sender, chatId, "Xin lỗi, sản phẩm này chỉ còn " + product.getStockCount()
-                        + " sản phẩm. Vui lòng nhập số lượng ít hơn.");
+            int availableStock = productService.getAvailableStock(product);
+            if (availableStock <= 0) {
+                String remainingTime = productService.getPendingRemainingTimeStr(product.getId());
+                messageSender.sendMessageToUser(sender, chatId, "⏳ **SẢN PHẨM ĐANG ĐƯỢC GIỮ CHỖ THANH TOÁN!**\n\n"
+                        + "Tất cả sản phẩm đang được khách hàng khác giữ chỗ thanh toán (còn khoảng **" + remainingTime + "**).\n"
+                        + "👉 Vui lòng quay lại kiểm tra sau **" + remainingTime + "** nhé!");
+                sessionService.clearSession(chatId);
+                return;
+            }
+
+            if (quantity > availableStock) {
+                int reserved = product.getStockCount() - availableStock;
+                String remainingTime = productService.getPendingRemainingTimeStr(product.getId());
+                messageSender.sendMessageToUser(sender, chatId, "⚠️ **SỐ LƯỢNG KHẢ DỤNG KHÔNG ĐỦ!**\n\n"
+                        + "- Số lượng bạn cần mua: " + quantity + "\n"
+                        + "- Số lượng còn có thể mua ngay: **" + availableStock + "**\n"
+                        + "- Số lượng đang bị giữ chỗ: " + reserved + " (còn khoảng " + remainingTime + ")\n\n"
+                        + "👉 Vui lòng nhập số lượng từ **1 đến " + availableStock + "** hoặc quay lại sau nhé!");
                 return;
             }
 
@@ -145,8 +164,9 @@ public class OrderBotHandler {
         }
 
         Product product = productRepository.findById(session.getProductId()).orElse(null);
-        if (product == null || product.getStockCount() < session.getQuantity()) {
-            messageSender.sendMessageToUser(sender, chatId, "Xin lỗi, sản phẩm đã hết hàng hoặc không đủ số lượng.");
+        int availableStock = productService.getAvailableStock(product);
+        if (product == null || availableStock < session.getQuantity()) {
+            messageSender.sendMessageToUser(sender, chatId, "Xin lỗi, sản phẩm hiện chỉ còn " + availableStock + " sản phẩm khả dụng. Vui lòng đặt lại đơn hàng.");
             return;
         }
 
@@ -262,8 +282,9 @@ public class OrderBotHandler {
         }
 
         Product product = productRepository.findById(session.getProductId()).orElse(null);
-        if (product == null || product.getStockCount() < session.getQuantity()) {
-            messageSender.sendMessageToUser(sender, chatId, "Xin lỗi, sản phẩm đã hết hàng hoặc không đủ số lượng.");
+        int availableStock = productService.getAvailableStock(product);
+        if (product == null || availableStock < session.getQuantity()) {
+            messageSender.sendMessageToUser(sender, chatId, "Xin lỗi, sản phẩm hiện chỉ còn " + availableStock + " sản phẩm khả dụng. Vui lòng đặt lại đơn hàng.");
             return;
         }
 

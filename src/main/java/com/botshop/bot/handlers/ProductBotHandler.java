@@ -17,19 +17,22 @@ import com.botshop.category.entity.Category;
 import com.botshop.category.repository.CategoryRepository;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
+import com.botshop.product.service.ProductService;
 
 @Component
 public class ProductBotHandler {
 
     private final CategoryRepository categoryRepository;
     private final ProductRepository productRepository;
+    private final ProductService productService;
     private final BotMessageSender messageSender;
     private final BotSessionService sessionService;
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
-            BotMessageSender messageSender, BotSessionService sessionService) {
+            ProductService productService, BotMessageSender messageSender, BotSessionService sessionService) {
         this.categoryRepository = categoryRepository;
         this.productRepository = productRepository;
+        this.productService = productService;
         this.messageSender = messageSender;
         this.sessionService = sessionService;
     }
@@ -88,8 +91,9 @@ public class ProductBotHandler {
             Long productId = Long.parseLong(callData.substring(2));
             Product product = productRepository.findById(productId).orElse(null);
             if (product != null) {
-                String text = "📦 **" + product.getName() + "**\n\n" + "💰 Giá: " + product.getPrice() + "đ\n"
-                        + "📦 Còn lại: " + product.getStockCount() + "\n\n" + "Chi tiết: "
+                int availableStock = productService.getAvailableStock(product);
+                String text = "📦 **" + product.getName() + "**\n\n" + "💰 Giá: " + String.format("%,d", product.getPrice().longValue()) + "đ\n"
+                        + "📦 Còn lại: " + availableStock + "\n\n" + "Chi tiết: "
                         + (product.getDescription() != null ? product.getDescription() : "Không có mô tả.");
 
                 InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
@@ -123,6 +127,25 @@ public class ProductBotHandler {
 
     public void handleBuyProduct(AbsSender sender, long chatId, String callData) {
         Long productId = Long.parseLong(callData.substring(4));
+        Product product = productRepository.findById(productId).orElse(null);
+
+        if (product == null || product.getStockCount() <= 0) {
+            messageSender.sendMessageToUser(sender, chatId, "❌ **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
+            return;
+        }
+
+        int availableStock = productService.getAvailableStock(product);
+        if (availableStock <= 0) {
+            String remainingTime = productService.getPendingRemainingTimeStr(productId);
+            int reservedCount = product.getStockCount();
+            String msg = "⏳ **SẢN PHẨM ĐANG ĐƯỢC GIỮ CHỖ THANH TOÁN!**\n\n"
+                    + "- Hiện tại **" + reservedCount + " sản phẩm** đang được khách hàng khác đặt mua và chờ quét mã chuyển khoản.\n"
+                    + "- Thời gian giữ chỗ còn lại: **" + remainingTime + "**.\n\n"
+                    + "👉 Nếu người mua không hoàn tất chuyển khoản trong thời gian trên, sản phẩm sẽ **tự động mở bán lại**. Bạn vui lòng quay lại kiểm tra sau **" + remainingTime + "** nhé!";
+            messageSender.sendMessageToUser(sender, chatId, msg);
+            return;
+        }
+
         UserSession session = sessionService.getSession(chatId);
         session.setState(SessionState.AWAITING_QUANTITY);
         session.setProductId(productId);

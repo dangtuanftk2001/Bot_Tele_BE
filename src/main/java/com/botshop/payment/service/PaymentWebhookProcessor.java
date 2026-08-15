@@ -214,11 +214,11 @@ public class PaymentWebhookProcessor {
                     : walletService.getBalance(customerTelegramId);
 
             String message = String.format(
-                    "🎉 <b>NẠP TIỀN VÀO VÍ THÀNH CÔNG!</b>\n\n"
-                            + "• <b>Mã giao dịch:</b> <code>%s</code>\n"
-                            + "• <b>Số tiền nạp:</b> +%,d đ\n"
-                            + "💰 <b>Số dư ví hiện tại:</b> %,d đ\n\n"
-                            + "<i>Cảm ơn bạn đã sử dụng dịch vụ! Bạn có thể dùng số dư ví để mua hàng bất kỳ lúc nào.</i>",
+                    "🎉 **NẠP TIỀN VÀO VÍ THÀNH CÔNG!**\n\n"
+                            + "• **Mã giao dịch:** `%s`\n"
+                            + "• **Số tiền nạp:** +%,d đ\n"
+                            + "💰 **Số dư ví hiện tại:** %,d đ\n\n"
+                            + "✨ _Cảm ơn bạn đã sử dụng dịch vụ! Bạn có thể dùng số dư ví để mua hàng bất kỳ lúc nào._",
                     depositCode,
                     amount.longValue(),
                     currentBalance.longValue()
@@ -244,13 +244,13 @@ public class PaymentWebhookProcessor {
                     : walletService.getBalance(customerTelegramId);
 
             String message = String.format(
-                    "⚠️ <b>ĐƠN HÀNG ĐÃ BỊ HỦY DO THANH TOÁN THIẾU TIỀN!</b>\n\n"
-                            + "• <b>Mã đơn hàng:</b> <code>%s</code>\n"
-                            + "• <b>Giá trị đơn hàng:</b> %,d đ\n"
-                            + "• <b>Số tiền nhận được:</b> %,d đ (Thiếu: %,d đ)\n\n"
-                            + "👉 Số tiền <b>%,d đ</b> đã được tự động cộng vào <b>Ví Bot</b> của bạn.\n"
-                            + "💰 <b>Số dư ví hiện tại:</b> %,d đ\n\n"
-                            + "<i>Bạn có thể nạp thêm cho đủ hoặc sử dụng số dư ví để đặt lại đơn hàng mới!</i>",
+                    "⚠️ **ĐƠN HÀNG ĐÃ BỊ HỦY DO THANH TOÁN THIẾU TIỀN!**\n\n"
+                            + "• **Mã đơn hàng:** `%s`\n"
+                            + "• **Giá trị đơn hàng:** %,d đ\n"
+                            + "• **Số tiền nhận được:** %,d đ (Thiếu: %,d đ)\n\n"
+                            + "👉 Số tiền **%,d đ** đã được tự động cộng vào **Ví Bot** của bạn.\n"
+                            + "💰 **Số dư ví hiện tại:** %,d đ\n\n"
+                            + "_Bạn có thể nạp thêm cho đủ hoặc sử dụng số dư ví để đặt lại đơn hàng mới!_",
                     orderCode,
                     totalAmount.longValue(),
                     receivedAmount.longValue(),

@@ -8,6 +8,7 @@ import com.botshop.common.exception.BusinessException;
 import com.botshop.common.exception.ResourceNotFoundException;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
+import com.botshop.order.repository.OrderItemRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -19,6 +20,9 @@ import com.botshop.common.dto.PageResponse;
 
 import java.util.stream.Collectors;
 
+import com.botshop.payment.entity.PaymentConfig;
+import com.botshop.payment.repository.PaymentConfigRepository;
+
 @Service
 public class ProductService {
 
@@ -27,6 +31,54 @@ public class ProductService {
 
     @Autowired
     private CategoryRepository categoryRepository;
+
+    @Autowired
+    private OrderItemRepository orderItemRepository;
+
+    @Autowired
+    private PaymentConfigRepository paymentConfigRepository;
+
+    public int getAvailableStock(Product product) {
+        if (product == null) return 0;
+        Integer reserved = orderItemRepository.countPendingReservedQuantity(product.getId());
+        int reservedCount = reserved != null ? reserved : 0;
+        return Math.max(0, product.getStockCount() - reservedCount);
+    }
+
+    public int getAvailableStock(Long productId) {
+        if (productId == null) return 0;
+        Product product = productRepository.findById(productId).orElse(null);
+        return getAvailableStock(product);
+    }
+
+    public String getPendingRemainingTimeStr(Long productId) {
+        if (productId == null) return "ít phút";
+        PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
+        int timeoutMinutes = (config != null && config.getPaymentTimeoutMinutes() != null && config.getPaymentTimeoutMinutes() > 0)
+                ? config.getPaymentTimeoutMinutes()
+                : 5;
+
+        java.time.LocalDateTime earliest = orderItemRepository.findEarliestPendingCreatedAt(productId);
+        if (earliest == null) {
+            return timeoutMinutes + " phút";
+        }
+
+        long elapsedSeconds = Math.max(0, java.time.Duration.between(earliest, java.time.LocalDateTime.now()).getSeconds());
+        long remainingSeconds = Math.max(0, (timeoutMinutes * 60L) - elapsedSeconds);
+
+        long remMin = remainingSeconds / 60;
+        long remSec = remainingSeconds % 60;
+
+        if (remMin > 0 && remSec > 0) {
+            return remMin + " phút " + remSec + "s";
+        } else if (remMin > 0) {
+            return remMin + " phút";
+        } else if (remSec > 0) {
+            return remSec + " giây";
+        } else {
+            return "ít giây";
+        }
+    }
 
     public PageResponse<ProductDto> getProducts(String keyword, Long categoryId, int page, int size) {
         Specification<Product> spec = Specification.where(ProductSpecification.searchByKeyword(keyword))

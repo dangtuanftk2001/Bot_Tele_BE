@@ -16,6 +16,11 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
 
     @Query("SELECT MIN(o.createdAt) FROM OrderItem oi JOIN oi.order o WHERE oi.product.id = :productId AND o.status = 'PENDING'")
     java.time.LocalDateTime findEarliestPendingCreatedAt(@Param("productId") Long productId);
+
+    @Query("SELECT COUNT(oi) > 0 FROM OrderItem oi JOIN oi.order o WHERE oi.product.id = :productId AND o.status IN :statuses")
+    boolean existsActiveOrdersByProductId(@Param("productId") Long productId, @Param("statuses") java.util.Collection<String> statuses);
+
+    boolean existsByProductId(Long productId);
 }
 
 

@@ -76,11 +76,34 @@ public class WalletService {
     }
 
     @Transactional
-    public void deposit(Long telegramId, BigDecimal amount, String referenceCode) {
+    public WalletTransaction deposit(Long telegramId, BigDecimal amount, String referenceCode) {
+        return deposit(telegramId, amount, referenceCode, null);
+    }
+
+    @Transactional
+    public WalletTransaction deposit(Long telegramId, BigDecimal amount, String referenceCode, String idempotencyKey) {
         if (amount == null || amount.signum() <= 0) {
             throw new IllegalArgumentException("Deposit amount must be positive");
         }
+
+        String normalizedKey = (idempotencyKey != null && !idempotencyKey.trim().isEmpty()) ? idempotencyKey.trim() : null;
+        if (normalizedKey != null) {
+            WalletTransaction existing = transactionRepository.findByIdempotencyKey(normalizedKey).orElse(null);
+            if (existing != null) {
+                log.info("Idempotent deposit request already processed: idempotencyKey={}", normalizedKey);
+                return existing;
+            }
+        }
+
         Wallet wallet = getOrCreateWalletLocked(telegramId);
+
+        if (normalizedKey != null) {
+            WalletTransaction existing = transactionRepository.findByIdempotencyKey(normalizedKey).orElse(null);
+            if (existing != null) {
+                log.info("Idempotent deposit request already processed after lock: idempotencyKey={}", normalizedKey);
+                return existing;
+            }
+        }
 
         BigDecimal balanceBefore = wallet.getBalance() != null ? wallet.getBalance() : BigDecimal.ZERO;
         BigDecimal balanceAfter = balanceBefore.add(amount);
@@ -88,15 +111,61 @@ public class WalletService {
         wallet.setBalance(balanceAfter);
         walletRepository.save(wallet);
 
-        WalletTransaction transaction = new WalletTransaction();
-        transaction.setWallet(wallet);
-        transaction.setType("DEPOSIT");
-        transaction.setAmount(amount);
-        transaction.setBalanceBefore(balanceBefore);
-        transaction.setBalanceAfter(balanceAfter);
-        transaction.setReferenceCode(referenceCode);
-        transaction.setDescription("Nạp tiền vào ví qua chuyển khoản: " + referenceCode);
-        transactionRepository.save(transaction);
+        WalletTransaction transaction = WalletTransaction.builder()
+                .wallet(wallet)
+                .type("DEPOSIT")
+                .amount(amount)
+                .balanceBefore(balanceBefore)
+                .balanceAfter(balanceAfter)
+                .referenceCode(referenceCode)
+                .idempotencyKey(normalizedKey)
+                .description("Nạp tiền vào ví: " + referenceCode)
+                .build();
+        return transactionRepository.save(transaction);
+    }
+
+    @Transactional
+    public WalletTransaction refundToWallet(Long telegramId, BigDecimal amount, OrderTable order, String idempotencyKey, String reason) {
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Refund amount must be positive");
+        }
+
+        String normalizedKey = (idempotencyKey != null && !idempotencyKey.trim().isEmpty()) ? idempotencyKey.trim() : null;
+        if (normalizedKey != null) {
+            WalletTransaction existing = transactionRepository.findByIdempotencyKey(normalizedKey).orElse(null);
+            if (existing != null) {
+                log.info("Idempotent refund request already processed: idempotencyKey={}", normalizedKey);
+                return existing;
+            }
+        }
+
+        Wallet wallet = getOrCreateWalletLocked(telegramId);
+
+        if (normalizedKey != null) {
+            WalletTransaction existing = transactionRepository.findByIdempotencyKey(normalizedKey).orElse(null);
+            if (existing != null) {
+                return existing;
+            }
+        }
+
+        BigDecimal balanceBefore = wallet.getBalance() != null ? wallet.getBalance() : BigDecimal.ZERO;
+        BigDecimal balanceAfter = balanceBefore.add(amount);
+
+        wallet.setBalance(balanceAfter);
+        walletRepository.save(wallet);
+
+        WalletTransaction transaction = WalletTransaction.builder()
+                .wallet(wallet)
+                .type("REFUND")
+                .amount(amount)
+                .balanceBefore(balanceBefore)
+                .balanceAfter(balanceAfter)
+                .referenceCode(order != null ? order.getOrderCode() : "REFUND")
+                .idempotencyKey(normalizedKey)
+                .order(order)
+                .description(reason != null && !reason.trim().isEmpty() ? reason : ("Hoàn tiền đơn hàng: " + (order != null ? order.getOrderCode() : "")))
+                .build();
+        return transactionRepository.save(transaction);
     }
 
     @Transactional

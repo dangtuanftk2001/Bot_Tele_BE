@@ -20,6 +20,7 @@ public interface AccountRepository extends JpaRepository<Account, Long>, JpaSpec
     List<Account> findTop10ByProductIdAndStatusOrderByIdAsc(Long productId, String status);
     List<Account> findByOrderItemId(Long orderItemId);
 
+    boolean existsByProductId(Long productId);
     boolean existsByProductIdAndCredentialFingerprint(Long productId, String credentialFingerprint);
     Optional<Account> findFirstByProductIdAndCredentialFingerprint(Long productId, String credentialFingerprint);
     List<Account> findTop500ByIdGreaterThanOrderByIdAsc(Long id);
@@ -34,6 +35,10 @@ public interface AccountRepository extends JpaRepository<Account, Long>, JpaSpec
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT a FROM Account a WHERE a.orderItem.id = :orderItemId AND a.status = :status ORDER BY a.id ASC")
     List<Account> findByOrderItemIdAndStatusForUpdate(@Param("orderItemId") Long orderItemId, @Param("status") String status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM Account a WHERE a.orderItem.id = :orderItemId ORDER BY a.id ASC")
+    List<Account> findByOrderItemIdForUpdate(@Param("orderItemId") Long orderItemId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT a FROM Account a WHERE a.product.id = :productId AND a.status = :status ORDER BY a.id ASC")

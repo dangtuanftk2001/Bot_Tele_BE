@@ -38,7 +38,7 @@ public class PaymentEventResolutionService {
         validateResolvable(event);
 
         event.setStatus("RESOLVING");
-        walletService.deposit(telegramId, event.getAmount(), "PAYMENT_EVENT_" + event.getId());
+        walletService.deposit(telegramId, event.getAmount(), "PAYMENT_EVENT_" + event.getId(), "PAYMENT_EVENT_CREDIT_" + event.getId());
 
         event.setStatus("RESOLVED_CREDITED");
         event.setResolvedBy(adminUsername != null ? adminUsername : "ADMIN");
@@ -90,6 +90,7 @@ public class PaymentEventResolutionService {
 
         if (surplus.signum() > 0) {
             walletService.deposit(order.getCustomerTelegramId(), surplus,
+                    "PAYMENT_EVENT_" + event.getId() + "_SURPLUS",
                     "PAYMENT_EVENT_" + event.getId() + "_SURPLUS");
         }
 

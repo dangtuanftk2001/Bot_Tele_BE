@@ -3,6 +3,7 @@ package com.botshop.order.controller;
 import com.botshop.common.dto.PageResponse;
 import com.botshop.order.dto.OrderDetailDto;
 import com.botshop.order.dto.OrderListDto;
+import com.botshop.order.entity.OrderTable;
 import com.botshop.order.repository.OrderRepository;
 import com.botshop.order.service.DeliveryOutboxTxService;
 import com.botshop.order.service.OrderService;
@@ -60,5 +61,19 @@ public class OrderController {
         String note = (body != null) ? body.getOrDefault("note", "Đã giao thủ công bởi Admin") : "Đã giao thủ công bởi Admin";
         outboxTxService.markManuallyDelivered(id, note);
         return ResponseEntity.ok(Collections.singletonMap("message", "Đã đánh dấu giao thủ công cho đơn hàng #" + id));
+    }
+
+    @PostMapping("/{id}/refund")
+    public ResponseEntity<Map<String, Object>> refundOrder(@PathVariable Long id,
+                                                           @RequestBody(required = false) Map<String, String> body,
+                                                           org.springframework.security.core.Authentication authentication) {
+        String reason = (body != null) ? body.get("reason") : null;
+        String adminUsername = (authentication != null) ? authentication.getName() : "ADMIN";
+        OrderTable order = orderService.refundPaidOrder(id, reason, adminUsername);
+        return ResponseEntity.ok(Map.of(
+                "message", "Đã hoàn tiền " + String.format("%,d", order.getTotalAmount().longValue()) + "đ vào ví của khách hàng thành công.",
+                "orderCode", order.getOrderCode(),
+                "status", order.getStatus()
+        ));
     }
 }

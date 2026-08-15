@@ -6,6 +6,7 @@ import com.botshop.category.entity.Category;
 import com.botshop.category.repository.CategoryRepository;
 import com.botshop.common.exception.BusinessException;
 import com.botshop.common.exception.ResourceNotFoundException;
+import com.botshop.product.repository.ProductRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -22,6 +23,9 @@ public class CategoryService {
 
     @Autowired
     private CategoryRepository categoryRepository;
+
+    @Autowired
+    private ProductRepository productRepository;
 
     public PageResponse<CategoryDto> getCategories(String keyword, int page, int size) {
         Specification<Category> spec = Specification.where(CategorySpecification.searchByKeyword(keyword));
@@ -77,6 +81,9 @@ public class CategoryService {
     public void deleteCategory(Long id) {
         if (!categoryRepository.existsById(id)) {
             throw new ResourceNotFoundException("Category not found with id: " + id);
+        }
+        if (productRepository.existsByCategoryId(id)) {
+            throw new BusinessException("Không thể xóa danh mục này vì đang có sản phẩm thuộc danh mục. Vui lòng chuyển hoặc xóa sản phẩm trước!");
         }
         categoryRepository.deleteById(id);
     }

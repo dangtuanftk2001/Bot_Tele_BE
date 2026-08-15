@@ -1,3 +1,0 @@
-ALTER TABLE `telegram_customer` 
-ADD COLUMN `is_deleted` BOOLEAN NOT NULL DEFAULT FALSE,
-ADD COLUMN `deleted_at` TIMESTAMP NULL;

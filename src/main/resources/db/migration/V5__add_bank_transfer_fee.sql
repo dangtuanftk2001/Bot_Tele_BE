@@ -1,7 +1,0 @@
-ALTER TABLE `payment_config` 
-ADD COLUMN `bank_fee_type` VARCHAR(20) NOT NULL DEFAULT 'FIXED',
-ADD COLUMN `bank_fee_amount` DECIMAL(19, 2) NOT NULL DEFAULT 0.00;
-
-ALTER TABLE `order_table`
-ADD COLUMN `subtotal_amount` DECIMAL(19, 2) NULL,
-ADD COLUMN `fee_amount` DECIMAL(19, 2) NOT NULL DEFAULT 0.00;

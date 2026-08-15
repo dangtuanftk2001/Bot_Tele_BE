@@ -3,6 +3,8 @@ package com.botshop.customer.controller;
 import com.botshop.common.dto.PageResponse;
 import com.botshop.customer.dto.TelegramCustomerDto;
 import com.botshop.customer.service.CustomerService;
+import com.botshop.order.dto.OrderListDto;
+import com.botshop.wallet.dto.WalletTransactionDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -31,6 +33,16 @@ public class CustomerController {
     @GetMapping("/{id}")
     public ResponseEntity<TelegramCustomerDto> getCustomerById(@PathVariable Long id) {
         return ResponseEntity.ok(customerService.getCustomerById(id));
+    }
+
+    @GetMapping("/{id}/wallet-transactions")
+    public ResponseEntity<List<WalletTransactionDto>> getCustomerWalletTransactions(@PathVariable Long id) {
+        return ResponseEntity.ok(customerService.getCustomerWalletTransactions(id));
+    }
+
+    @GetMapping("/{id}/orders")
+    public ResponseEntity<List<OrderListDto>> getCustomerOrders(@PathVariable Long id) {
+        return ResponseEntity.ok(customerService.getCustomerOrders(id));
     }
 
     @DeleteMapping("/{id}")

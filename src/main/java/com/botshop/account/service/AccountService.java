@@ -30,6 +30,7 @@ public class AccountService {
     @Autowired
     private ProductRepository productRepository;
 
+    @Transactional(readOnly = true)
     public PageResponse<AccountDto> getAccounts(String keyword, Long productId, String status, int page, int size) {
         Specification<Account> spec = Specification.where(AccountSpecification.searchByKeyword(keyword))
                 .and(AccountSpecification.filterByProduct(productId))
@@ -49,6 +50,7 @@ public class AccountService {
         return response;
     }
     
+    @Transactional(readOnly = true)
     public List<AccountDto> getAccountsByProductId(Long productId, String status) {
         return accountRepository.findByProductIdAndStatus(productId, status)
                 .stream().map(this::mapToDto).collect(Collectors.toList());
@@ -107,9 +109,12 @@ public class AccountService {
     }
 
     private AccountDto mapToDto(Account account) {
+        if (account == null) return null;
         AccountDto dto = new AccountDto();
         dto.setId(account.getId());
-        dto.setProductId(account.getProduct().getId());
+        if (account.getProduct() != null) {
+            dto.setProductId(account.getProduct().getId());
+        }
         dto.setAccountData(account.getAccountData());
         dto.setStatus(account.getStatus());
         dto.setImportSource(account.getImportSource());

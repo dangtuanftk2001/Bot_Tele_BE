@@ -42,8 +42,9 @@ public class WalletBotHandler {
 
     public void sendWalletInfo(AbsSender sender, long chatId) {
         BigDecimal balance = walletService.getBalance(chatId);
+        String formattedBalance = String.format("%,d", balance.longValue());
 
-        String text = "💳 **VÍ CỦA BẠN**\n\n" + "Số dư hiện tại: **" + balance + "đ**\n\n"
+        String text = "💳 **VÍ CỦA BẠN**\n\n" + "Số dư hiện tại: **" + formattedBalance + "đ**\n\n"
                 + "Bạn có thể nạp thêm tiền vào ví để mua hàng nhanh chóng hơn.";
 
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
@@ -103,17 +104,15 @@ public class WalletBotHandler {
             String accNum = config != null ? config.getAccountNumber() : "Chưa cấu hình";
             String accName = config != null ? config.getAccountHolder() : "Chưa cấu hình";
 
-            String bankInfo = "💳 **YÊU CẦU NẠP TIỀN VÀO VÍ**\n\n" + "Số tiền cần nạp: **" + amount + "đ**\n"
+            String formattedAmount = String.format("%,d", amount.longValue());
+
+            String bankInfo = "💳 **YÊU CẦU NẠP TIỀN VÀO VÍ**\n\n" + "Số tiền cần nạp: **" + formattedAmount + "đ**\n"
                     + "Mã nạp tiền: `" + depositCode + "`\n\n" + "🏦 **THÔNG TIN CHUYỂN KHOẢN:**\n" + "- Ngân hàng: "
                     + bankName + "\n" + "- Số TK: " + accNum + "\n" + "- Chủ TK: " + accName + "\n" + "- Nội dung CK: `"
                     + depositCode + "`\n\n" + "⚠️ **LƯU Ý:** Bạn BẮT BUỘC phải ghi đúng nội dung chuyển khoản là `"
                     + depositCode + "` để hệ thống tự động cộng tiền vào ví trong 1-3 phút.";
 
-            try {
-                sender.execute(new org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage(
-                        String.valueOf(chatId), update.getMessage().getMessageId() - 1));
-            } catch (Exception ignored) {
-            }
+            messageSender.deleteMessage(sender, chatId, update.getMessage().getMessageId() - 1);
 
             messageSender.sendVietQR(sender, chatId, bankName, accNum, accName, amount, depositCode, bankInfo, null);
 

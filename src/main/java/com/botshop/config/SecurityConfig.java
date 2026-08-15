@@ -79,11 +79,13 @@ public class SecurityConfig {
                 .exceptionHandling(exception -> exception.authenticationEntryPoint(unauthorizedHandler))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> 
-                    auth.requestMatchers("/api/v1/auth/**", "/api/webhook/**").permitAll()
+                    auth.requestMatchers("/api/v1/auth/login", "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password").permitAll()
+                        .requestMatchers("/api/webhook/**").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers(PathRequest.toStaticResources().atCommonLocations()).permitAll()
                         .requestMatchers("/error").permitAll()
+                        .requestMatchers("/api/v1/admin/**").hasAuthority("ADMIN")
                         .anyRequest().authenticated()
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2
@@ -92,9 +94,11 @@ public class SecurityConfig {
                             if (header != null && header.startsWith("Bearer ")) {
                                 return header.substring(7);
                             }
-                            String tokenParam = request.getParameter("token");
-                            if (tokenParam != null && !tokenParam.isEmpty()) {
-                                return tokenParam;
+                            if (request.getRequestURI() != null && request.getRequestURI().contains("/notifications/stream")) {
+                                String tokenParam = request.getParameter("token");
+                                if (tokenParam != null && !tokenParam.isEmpty()) {
+                                    return tokenParam;
+                                }
                             }
                             return null;
                         })

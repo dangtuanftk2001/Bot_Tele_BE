@@ -1,18 +1,24 @@
 package com.botshop.customer.service;
 
+import com.botshop.bot.BotConfig;
+import com.botshop.bot.BotMessageSender;
+import com.botshop.bot.BotShopTelegramBot;
 import com.botshop.common.dto.PageResponse;
+import com.botshop.customer.dto.AdjustWalletRequest;
 import com.botshop.customer.dto.TelegramCustomerDto;
 import com.botshop.customer.entity.TelegramCustomer;
 import com.botshop.customer.repository.TelegramCustomerRepository;
 import com.botshop.customer.specification.CustomerSpecification;
 import com.botshop.order.dto.OrderListDto;
+import com.botshop.order.entity.OrderTable;
 import com.botshop.order.repository.OrderRepository;
 import com.botshop.wallet.dto.WalletTransactionDto;
 import com.botshop.wallet.entity.Wallet;
 import com.botshop.wallet.repository.WalletRepository;
 import com.botshop.wallet.repository.WalletTransactionRepository;
-import lombok.RequiredArgsConstructor;
+import com.botshop.wallet.service.WalletService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -25,17 +31,55 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class CustomerService {
 
     private final TelegramCustomerRepository customerRepository;
     private final WalletRepository walletRepository;
     private final WalletTransactionRepository walletTransactionRepository;
+    private final WalletService walletService;
     private final OrderRepository orderRepository;
+    private final BotShopTelegramBot bot;
+    private final BotMessageSender messageSender;
+    private final BotConfig botConfig;
+
+    private static class OtpEntry {
+        String code;
+        LocalDateTime expiresAt;
+        int attempts;
+
+        OtpEntry(String code, LocalDateTime expiresAt) {
+            this.code = code;
+            this.expiresAt = expiresAt;
+            this.attempts = 0;
+        }
+    }
+
+    private final java.util.concurrent.ConcurrentMap<Long, OtpEntry> hardDeleteOtpCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public CustomerService(TelegramCustomerRepository customerRepository,
+                           WalletRepository walletRepository,
+                           WalletTransactionRepository walletTransactionRepository,
+                           WalletService walletService,
+                           OrderRepository orderRepository,
+                           @Lazy BotShopTelegramBot bot,
+                           BotMessageSender messageSender,
+                           BotConfig botConfig) {
+        this.customerRepository = customerRepository;
+        this.walletRepository = walletRepository;
+        this.walletTransactionRepository = walletTransactionRepository;
+        this.walletService = walletService;
+        this.orderRepository = orderRepository;
+        this.bot = bot;
+        this.messageSender = messageSender;
+        this.botConfig = botConfig;
+    }
 
     @Transactional
     public TelegramCustomer saveOrUpdateCustomer(Long telegramId, String username, String firstName, String lastName) {
@@ -67,7 +111,7 @@ public class CustomerService {
                             .firstName(firstName)
                             .lastName(lastName)
                             .totalOrders(0)
-                            .totalSpent(java.math.BigDecimal.ZERO)
+                            .totalSpent(BigDecimal.ZERO)
                             .isDeleted(false)
                             .build();
                     return customerRepository.save(newCustomer);
@@ -149,7 +193,7 @@ public class CustomerService {
         customer.setIsDeleted(false);
         customer.setDeletedAt(null);
         customerRepository.save(customer);
-        log.info("Restored telegram customer ID: {}", id);
+        log.info("Restored telegram customer ID: {}, TelegramID: {}", id, customer.getTelegramId());
     }
 
     @Transactional
@@ -166,15 +210,144 @@ public class CustomerService {
         log.info("Batch restored {} telegram customers", customers.size());
     }
 
+    public void requestHardDeleteOtp(Long customerId) {
+        TelegramCustomer customer = customerRepository.findById(customerId)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy khách hàng với ID: " + customerId));
+
+        Long adminChatId = botConfig.getAdminChatId();
+        if (adminChatId == null) {
+            throw new RuntimeException("Chưa cấu hình Telegram Admin Chat ID trong file application.yml (telegram.bot.admin-chat-id)");
+        }
+
+        String otp = String.format("%06d", new java.util.Random().nextInt(1000000));
+        hardDeleteOtpCache.put(customerId, new OtpEntry(otp, LocalDateTime.now().plusMinutes(5)));
+
+        BigDecimal walletBalance = walletRepository.findByCustomerId(customerId).map(Wallet::getBalance).orElse(BigDecimal.ZERO);
+        String customerName = Stream.of(customer.getFirstName(), customer.getLastName()).filter(Objects::nonNull).collect(Collectors.joining(" "));
+        if (customerName.isEmpty()) customerName = "N/A";
+        String usernameStr = customer.getUsername() != null ? "@" + customer.getUsername() : "Chưa có";
+
+        String message = "🚨 **CẢNH BÁO BẢO MẬT: YÊU CẦU ẨN DANH / XÓA KHÁCH HÀNG**\n\n"
+                + "👤 **Khách hàng:** " + customerName + " (" + usernameStr + " - ID: `" + customer.getTelegramId() + "`)\n"
+                + "💰 **Số dư ví hiện tại:** " + String.format("%,d", walletBalance.longValue()) + "đ\n"
+                + "📦 **Tổng đơn hàng:** " + customer.getTotalOrders() + " đơn\n\n"
+                + "🔑 **MÃ XÁC NHẬN (OTP):** `" + otp + "`\n"
+                + "⏱ **Hiệu lực:** 5 phút.\n\n"
+                + "⚠️ *Lưu ý: Hành động này sẽ ẩn danh thông tin cá nhân của khách. Dữ liệu kế toán sổ cái được bảo toàn.*";
+
+        try {
+            messageSender.sendMessageToUser(bot, adminChatId, message);
+        } catch (Exception e) {
+            log.error("Lỗi gửi mã OTP xóa vĩnh viễn đến Telegram Admin: {}", e.getMessage());
+            throw new RuntimeException("Không thể gửi tin nhắn OTP qua Telegram Bot: " + e.getMessage());
+        }
+    }
+
     @Transactional
-    public void hardDeleteCustomer(Long id) {
-        TelegramCustomer customer = customerRepository.findById(id)
+    public void hardDeleteCustomer(Long id, String otp) {
+        if (otp == null || otp.trim().isEmpty()) {
+            throw new RuntimeException("Vui lòng nhập mã OTP xác nhận được gửi về Telegram Admin");
+        }
+
+        OtpEntry entry = hardDeleteOtpCache.get(id);
+        if (entry == null || entry.expiresAt.isBefore(LocalDateTime.now())) {
+            hardDeleteOtpCache.remove(id);
+            throw new RuntimeException("Mã OTP đã hết hạn hoặc chưa được yêu cầu. Vui lòng bấm 'Gửi mã xác nhận qua Telegram' lại.");
+        }
+
+        if (!entry.code.equals(otp.trim())) {
+            entry.attempts++;
+            if (entry.attempts >= 5) {
+                hardDeleteOtpCache.remove(id);
+                throw new RuntimeException("Bạn đã nhập sai mã OTP quá 5 lần. Vui lòng yêu cầu mã mới.");
+            }
+            throw new RuntimeException("Mã OTP không chính xác. Vui lòng kiểm tra lại tin nhắn trên Telegram Admin.");
+        }
+
+        hardDeleteOtpCache.remove(id);
+
+        TelegramCustomer customer = customerRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy khách hàng với ID: " + id));
-        
-        // Xóa wallet nếu có liên kết
-        walletRepository.findByCustomerId(id).ifPresent(walletRepository::delete);
-        
-        customerRepository.delete(customer);
-        log.warn("Hard deleted telegram customer ID: {}, TelegramID: {}", id, customer.getTelegramId());
+
+        // 1. Kiểm tra số dư ví: Bắt buộc số dư = 0 mới cho phép ẩn danh
+        Wallet wallet = walletRepository.findByCustomerId(id).orElse(null);
+        if (wallet != null && wallet.getBalance() != null && wallet.getBalance().compareTo(BigDecimal.ZERO) > 0) {
+            throw new RuntimeException("Không thể ẩn danh khách hàng này do ví vẫn còn số dư ("
+                    + String.format("%,d", wallet.getBalance().longValue()) + "đ). Vui lòng hoàn tiền hoặc điều chỉnh ví về 0đ trước!");
+        }
+
+        // 2. Kiểm tra các đơn hàng đang xử lý
+        List<OrderTable> orders = orderRepository.findByCustomerTelegramIdOrderByCreatedAtDesc(customer.getTelegramId());
+        Set<String> activeStatuses = Set.of("PENDING", "DELIVERY_PENDING", "PAID_REVIEW_REQUIRED", "PAID_MANUAL_PENDING");
+        boolean hasActiveOrders = orders.stream().anyMatch(o -> activeStatuses.contains(o.getStatus()));
+        if (hasActiveOrders) {
+            throw new RuntimeException("Không thể ẩn danh khách hàng do vẫn còn đơn hàng đang trong tiến trình xử lý/chờ giao!");
+        }
+
+        // 3. Thực hiện Anonymization (Ẩn danh hóa) - Bảo toàn 100% ledger kế toán và Order
+        String originalName = Stream.of(customer.getFirstName(), customer.getLastName()).filter(Objects::nonNull).collect(Collectors.joining(" "));
+        Long originalTelegramId = customer.getTelegramId();
+
+        customer.setUsername("ANON_" + customer.getId());
+        customer.setFirstName("Anonymous");
+        customer.setLastName(null);
+        customer.setIsDeleted(true);
+        customer.setDeletedAt(LocalDateTime.now());
+        customerRepository.save(customer);
+
+        log.warn("Anonymized customer ID: {}, TelegramID: {}", id, originalTelegramId);
+
+        Long adminChatId = botConfig.getAdminChatId();
+        if (adminChatId != null) {
+            String notifyMsg = "✅ **ĐÃ ẨN DANH KHÁCH HÀNG THÀNH CÔNG**\n\n"
+                    + "Khách hàng cũ: **" + originalName + "** (ID: `" + originalTelegramId + "`)\n"
+                    + "Thông tin cá nhân đã được ẩn danh an toàn. Toàn bộ lịch sử tài chính & đơn hàng được bảo toàn phục vụ đối soát kế toán.";
+            try {
+                messageSender.sendMessageToUser(bot, adminChatId, notifyMsg);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @Transactional
+    public void adjustCustomerWallet(Long customerId, AdjustWalletRequest request) {
+        BigDecimal amount = request.getAmount();
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new RuntimeException("Số tiền điều chỉnh phải lớn hơn 0");
+        }
+
+        BigDecimal signedAmount;
+        String action = request.getAction();
+        if ("REFUND".equalsIgnoreCase(action) || "SUBTRACT".equalsIgnoreCase(action)) {
+            signedAmount = amount.negate();
+        } else if ("DEPOSIT".equalsIgnoreCase(action) || "ADD".equalsIgnoreCase(action)) {
+            signedAmount = amount;
+        } else {
+            throw new RuntimeException("Hành động không hợp lệ. Chỉ chấp nhận DEPOSIT (cộng) hoặc REFUND (trừ)");
+        }
+
+        var tx = walletService.adminAdjust(customerId, signedAmount, request.getReason(), request.getRequestId());
+
+        // Gửi tin nhắn Telegram cho khách hàng
+        TelegramCustomer customer = customerRepository.findById(customerId).orElse(null);
+        if (customer != null && customer.getTelegramId() != null) {
+            String botMessage;
+            if (signedAmount.signum() < 0) {
+                botMessage = "💸 **THÔNG BÁO ĐIỀU CHỈNH GIẢM VÍ**\n\n" +
+                        "Admin đã thực hiện trừ số tiền: **-" + String.format("%,d", amount.longValue()) + "đ**\n" +
+                        "📝 Lý do: *" + request.getReason() + "*\n" +
+                        "💰 Số dư ví hiện tại: **" + String.format("%,d", tx.getBalanceAfter().longValue()) + "đ**";
+            } else {
+                botMessage = "🎁 **THÔNG BÁO CỘNG TIỀN VÍ**\n\n" +
+                        "Admin đã cộng số tiền: **+" + String.format("%,d", amount.longValue()) + "đ** vào ví của bạn.\n" +
+                        "📝 Lý do: *" + request.getReason() + "*\n" +
+                        "💰 Số dư ví hiện tại: **" + String.format("%,d", tx.getBalanceAfter().longValue()) + "đ**";
+            }
+            try {
+                messageSender.sendMessageToUser(bot, customer.getTelegramId(), botMessage);
+            } catch (Exception e) {
+                log.error("Không thể gửi tin nhắn Telegram cho khách hàng {}: {}", customer.getTelegramId(), e.getMessage());
+            }
+        }
     }
 }

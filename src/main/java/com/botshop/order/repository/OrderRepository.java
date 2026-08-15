@@ -1,28 +1,43 @@
 package com.botshop.order.repository;
 
 import com.botshop.order.entity.OrderTable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
 public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpecificationExecutor<OrderTable> {
     Optional<OrderTable> findByOrderCode(String orderCode);
-    java.util.List<OrderTable> findByStatus(String status);
-    java.util.List<OrderTable> findByStatusAndCreatedAtBefore(String status, java.time.LocalDateTime cutoffTime);
-    java.util.List<OrderTable> findByCustomerTelegramIdOrderByCreatedAtDesc(Long telegramId);
+    Optional<OrderTable> findByCheckoutRequestId(String checkoutRequestId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM OrderTable o WHERE o.orderCode = :orderCode")
+    Optional<OrderTable> findByOrderCodeForUpdate(@Param("orderCode") String orderCode);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM OrderTable o WHERE o.id = :id")
+    Optional<OrderTable> findByIdForUpdate(@Param("id") Long id);
+
+    List<OrderTable> findByStatus(String status);
+    List<OrderTable> findByStatusAndCreatedAtBefore(String status, LocalDateTime cutoffTime);
+    List<OrderTable> findByCustomerTelegramIdOrderByCreatedAtDesc(Long telegramId);
     
     long countByStatus(String status);
     
-    @org.springframework.data.jpa.repository.Query("SELECT COALESCE(SUM(o.totalAmount),0) FROM OrderTable o WHERE o.status = 'COMPLETED'") 
-    java.math.BigDecimal sumTotalRevenue();
+    @Query("SELECT COALESCE(SUM(o.totalAmount),0) FROM OrderTable o WHERE o.status = 'COMPLETED'")
+    BigDecimal sumTotalRevenue();
     
-    long countByCreatedAtAfter(java.time.LocalDateTime dateTime);
+    long countByCreatedAtAfter(LocalDateTime dateTime);
     
-    @org.springframework.data.jpa.repository.Query("SELECT COALESCE(SUM(o.totalAmount),0) FROM OrderTable o WHERE o.status = 'COMPLETED' AND o.createdAt >= :since") 
-    java.math.BigDecimal sumRevenueAfter(@org.springframework.data.repository.query.Param("since") java.time.LocalDateTime since);
+    @Query("SELECT COALESCE(SUM(o.totalAmount),0) FROM OrderTable o WHERE o.status = 'COMPLETED' AND o.createdAt >= :since")
+    BigDecimal sumRevenueAfter(@Param("since") LocalDateTime since);
 }
-
-

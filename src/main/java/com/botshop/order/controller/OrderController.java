@@ -1,25 +1,31 @@
 package com.botshop.order.controller;
 
-import com.botshop.order.repository.OrderRepository;
-import com.botshop.order.service.OrderService;
-import com.botshop.order.entity.OrderTable;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.bind.annotation.*;
 import com.botshop.common.dto.PageResponse;
 import com.botshop.order.dto.OrderDetailDto;
 import com.botshop.order.dto.OrderListDto;
+import com.botshop.order.repository.OrderRepository;
+import com.botshop.order.service.DeliveryOutboxTxService;
+import com.botshop.order.service.OrderService;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Collections;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/admin/orders")
+@PreAuthorize("hasAuthority('ADMIN') or hasRole('ADMIN')")
 public class OrderController {
 
     private final OrderRepository orderRepository;
     private final OrderService orderService;
+    private final DeliveryOutboxTxService outboxTxService;
 
-    public OrderController(OrderRepository orderRepository, OrderService orderService) {
+    public OrderController(OrderRepository orderRepository, OrderService orderService, DeliveryOutboxTxService outboxTxService) {
         this.orderRepository = orderRepository;
         this.orderService = orderService;
+        this.outboxTxService = outboxTxService;
     }
 
     @GetMapping
@@ -38,8 +44,21 @@ public class OrderController {
     }
 
     @PutMapping("/{orderCode}/confirm")
-    public ResponseEntity<java.util.Map<String, String>> confirmOrder(@PathVariable String orderCode) {
+    public ResponseEntity<Map<String, String>> confirmOrder(@PathVariable String orderCode) {
         orderService.confirmPayment(orderCode);
-        return ResponseEntity.ok(java.util.Collections.singletonMap("message", "Order confirmed and delivered (if auto)"));
+        return ResponseEntity.ok(Collections.singletonMap("message", "Order confirmed and delivered (if auto)"));
+    }
+
+    @PostMapping("/{id}/retry-delivery")
+    public ResponseEntity<Map<String, String>> retryDelivery(@PathVariable Long id) {
+        outboxTxService.retryDelivery(id);
+        return ResponseEntity.ok(Collections.singletonMap("message", "Đã lên lịch gửi lại đơn hàng #" + id));
+    }
+
+    @PostMapping("/{id}/mark-manually-delivered")
+    public ResponseEntity<Map<String, String>> markManuallyDelivered(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
+        String note = (body != null) ? body.getOrDefault("note", "Đã giao thủ công bởi Admin") : "Đã giao thủ công bởi Admin";
+        outboxTxService.markManuallyDelivered(id, note);
+        return ResponseEntity.ok(Collections.singletonMap("message", "Đã đánh dấu giao thủ công cho đơn hàng #" + id));
     }
 }

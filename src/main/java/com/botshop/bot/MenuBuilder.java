@@ -7,6 +7,7 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ToIntFunction;
 
 public class MenuBuilder {
 
@@ -35,14 +36,16 @@ public class MenuBuilder {
         return markupInline;
     }
 
-    public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId) {
+    public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId,
+            ToIntFunction<Product> stockResolver) {
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
 
         for (Product product : products) {
             List<InlineKeyboardButton> rowInline = new ArrayList<>();
             InlineKeyboardButton button = new InlineKeyboardButton();
-            button.setText("📦 " + product.getName() + " (Còn: " + product.getStockCount() + ") - " + product.getPrice() + "đ");
+            String formattedPrice = product.getPrice() != null ? String.format("%,d", product.getPrice().longValue()) : "0";
+            button.setText("📦 " + product.getName() + " (Còn: " + stockResolver.applyAsInt(product) + ") - " + formattedPrice + "đ");
             button.setCallbackData("P_" + product.getId());
             rowInline.add(button);
             rowsInline.add(rowInline);

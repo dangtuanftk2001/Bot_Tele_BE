@@ -13,7 +13,9 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(name = "account")
+@Table(name = "account", uniqueConstraints = {
+    @UniqueConstraint(name = "uk_account_product_fingerprint", columnNames = {"product_id", "credential_fingerprint"})
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -33,8 +35,11 @@ public class Account {
     @Column(nullable = false, columnDefinition = "json")
     private List<String> accountData;
 
+    @Column(name = "credential_fingerprint", length = 64)
+    private String credentialFingerprint;
+
     @Column(nullable = false)
-    private String status = "AVAILABLE"; // AVAILABLE, SOLD, RESERVED
+    private String status = "AVAILABLE"; // AVAILABLE, SOLD, RESERVED, QUARANTINED
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "order_item_id")
@@ -52,4 +57,3 @@ public class Account {
 
     private LocalDateTime soldAt;
 }
-

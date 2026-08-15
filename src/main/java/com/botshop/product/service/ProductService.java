@@ -8,6 +8,7 @@ import com.botshop.common.exception.BusinessException;
 import com.botshop.common.exception.ResourceNotFoundException;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
+import com.botshop.account.repository.AccountRepository;
 import com.botshop.order.repository.OrderItemRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -36,13 +37,22 @@ public class ProductService {
     private OrderItemRepository orderItemRepository;
 
     @Autowired
+    private AccountRepository accountRepository;
+
+    @Autowired
     private PaymentConfigRepository paymentConfigRepository;
 
     public int getAvailableStock(Product product) {
         if (product == null) return 0;
-        Integer reserved = orderItemRepository.countPendingReservedQuantity(product.getId());
-        int reservedCount = reserved != null ? reserved : 0;
-        return Math.max(0, product.getStockCount() - reservedCount);
+        if ("AUTO".equalsIgnoreCase(product.getDeliveryMode())) {
+            return Math.toIntExact(accountRepository.countByProductIdAndStatus(product.getId(), "AVAILABLE"));
+        }
+        return Math.max(0, product.getStockCount() != null ? product.getStockCount() : 0);
+    }
+
+    public int getReservedStock(Product product) {
+        if (product == null || !"AUTO".equalsIgnoreCase(product.getDeliveryMode())) return 0;
+        return Math.toIntExact(accountRepository.countByProductIdAndStatus(product.getId(), "RESERVED"));
     }
 
     public int getAvailableStock(Long productId) {
@@ -137,6 +147,9 @@ public class ProductService {
         
         if (productDto.getIsActive() != null) product.setIsActive(productDto.getIsActive());
         if (productDto.getDeliveryMode() != null) product.setDeliveryMode(productDto.getDeliveryMode());
+        if ("MANUAL".equalsIgnoreCase(product.getDeliveryMode()) && productDto.getStockCount() != null) {
+            product.setStockCount(productDto.getStockCount());
+        }
         if (productDto.getAccountFormat() != null) product.setAccountFormat(productDto.getAccountFormat());
         if (productDto.getDisplayType() != null) product.setDisplayType(productDto.getDisplayType());
         if (productDto.getAttributes() != null) product.setAttributes(productDto.getAttributes());
@@ -163,7 +176,7 @@ public class ProductService {
         dto.setImageUrl(product.getImageUrl());
         dto.setIsActive(product.getIsActive());
         dto.setDeliveryMode(product.getDeliveryMode());
-        dto.setStockCount(product.getStockCount());
+        dto.setStockCount(getAvailableStock(product));
         dto.setAccountFormat(product.getAccountFormat());
         dto.setDisplayType(product.getDisplayType());
         dto.setAttributes(product.getAttributes());
@@ -184,9 +197,9 @@ public class ProductService {
                 .accountFormat(dto.getAccountFormat() != null ? dto.getAccountFormat() : "Tài khoản|Mật khẩu")
                 .displayType(dto.getDisplayType() != null ? dto.getDisplayType() : "MULTI_LINE")
                 .attributes(dto.getAttributes() != null ? dto.getAttributes() : new java.util.HashMap<>())
-                .stockCount(0) // Mặc định = 0, update khi nhập Account
+                .stockCount("MANUAL".equalsIgnoreCase(dto.getDeliveryMode()) && dto.getStockCount() != null
+                        ? dto.getStockCount()
+                        : 0)
                 .build();
     }
 }
-
-

@@ -8,12 +8,15 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import org.springframework.security.access.prepost.PreAuthorize;
+
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/admin/payment-configs")
+@PreAuthorize("hasAuthority('ADMIN') or hasRole('ADMIN')")
 public class PaymentConfigController {
     
     private final PaymentConfigService service;

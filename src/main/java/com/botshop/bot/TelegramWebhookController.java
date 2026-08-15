@@ -17,13 +17,25 @@ public class TelegramWebhookController {
     }
 
     @PostMapping
-    public ResponseEntity<String> onUpdateReceived(@RequestBody Update update) {
+    public ResponseEntity<String> onUpdateReceived(
+            @RequestHeader(value = "X-Telegram-Bot-Api-Secret-Token", required = false) String secretToken,
+            @RequestBody Update update) {
         if (!botConfig.isWebhookEnabled()) {
             return ResponseEntity.badRequest().body("Webhook is currently disabled in configuration");
         }
+
+        String expectedSecret = botConfig.getWebhookSecretToken();
+        if (expectedSecret == null || expectedSecret.trim().isEmpty()) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE)
+                    .body("Webhook secret token is not configured on server");
+        }
+
+        if (secretToken == null || !secretToken.equals(expectedSecret.trim())) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
+                    .body("Invalid Telegram Webhook Secret Token");
+        }
         
         try {
-            // Chuyển tiếp gói tin update sang hàm xử lý chính của Bot
             bot.onUpdateReceived(update);
             return ResponseEntity.ok("OK");
         } catch (Exception e) {

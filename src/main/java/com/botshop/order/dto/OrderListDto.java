@@ -26,10 +26,22 @@ public class OrderListDto {
     
     public static OrderListDto fromEntity(OrderTable entity) {
         if (entity == null) return null;
+        TelegramCustomerDto customerDto = null;
+        if (entity.getCustomer() != null) {
+            customerDto = TelegramCustomerDto.fromEntity(entity.getCustomer());
+        } else if (entity.getCustomerTelegramId() != null || entity.getCustomerUsername() != null || entity.getCustomerFullName() != null) {
+            customerDto = TelegramCustomerDto.builder()
+                    .telegramId(entity.getCustomerTelegramId())
+                    .username(entity.getCustomerUsername())
+                    .firstName(entity.getCustomerFullName())
+                    .isDeleted(true)
+                    .build();
+        }
+
         return OrderListDto.builder()
                 .id(entity.getId())
                 .orderCode(entity.getOrderCode())
-                .customer(TelegramCustomerDto.fromEntity(entity.getCustomer()))
+                .customer(customerDto)
                 .subtotalAmount(entity.getSubtotalAmount())
                 .feeAmount(entity.getFeeAmount())
                 .totalAmount(entity.getTotalAmount())

@@ -74,23 +74,8 @@ public class AuthController {
 
     @PostMapping("/register")
     public ResponseEntity<?> registerUser(@Valid @RequestBody RegisterRequest registerRequest) {
-        if (userRepository.existsByUsername(registerRequest.getUsername())) {
-            return ResponseEntity.badRequest().body("Error: Username is already taken!");
-        }
-
-        // Creating user's account (Default role STAFF for new accounts created this way, ADMINs can change it)
-        User user = User.builder()
-                .username(registerRequest.getUsername())
-                .password(passwordEncoder.encode(registerRequest.getPassword()))
-                .fullName(registerRequest.getFullName())
-                .email(registerRequest.getEmail())
-                .role(com.botshop.user.Role.STAFF)
-                .isActive(true)
-                .build();
-
-        userRepository.save(user);
-
-        return ResponseEntity.ok("User registered successfully!");
+        return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN)
+                .body("Chức năng đăng ký tài khoản công khai đã bị khóa vì lý do an ninh. Vui lòng liên hệ Admin.");
     }
 
     @PostMapping("/forgot-password")

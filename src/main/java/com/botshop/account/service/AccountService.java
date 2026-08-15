@@ -1,44 +1,68 @@
 package com.botshop.account.service;
 
-import com.botshop.account.specification.AccountSpecification;
 import com.botshop.account.dto.AccountBulkImportRequest;
 import com.botshop.account.dto.AccountDto;
 import com.botshop.account.entity.Account;
-import com.botshop.product.entity.Product;
 import com.botshop.account.repository.AccountRepository;
-import com.botshop.product.repository.ProductRepository;
+import com.botshop.account.specification.AccountSpecification;
+import com.botshop.common.dto.PageResponse;
 import com.botshop.common.exception.ResourceNotFoundException;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
+import com.botshop.product.entity.Product;
+import com.botshop.product.repository.ProductRepository;
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
-import com.botshop.common.dto.PageResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
+@RequiredArgsConstructor
 public class AccountService {
 
-    @Autowired
-    private AccountRepository accountRepository;
+    private final AccountRepository accountRepository;
+    private final ProductRepository productRepository;
 
-    @Autowired
-    private ProductRepository productRepository;
+    public static String calculateFingerprint(List<String> data) {
+        if (data == null || data.isEmpty()) return null;
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            // Length-prefix every normalized field so values containing separators cannot collide.
+            for (String value : data) {
+                byte[] bytes = (value != null ? value.trim() : "").getBytes(StandardCharsets.UTF_8);
+                md.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+                md.update(bytes);
+            }
+            byte[] hash = md.digest();
+            StringBuilder sb = new StringBuilder();
+            for (byte b : hash) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            throw new RuntimeException("Lỗi tính mã băm tài khoản", e);
+        }
+    }
 
     @Transactional(readOnly = true)
-    public PageResponse<AccountDto> getAccounts(String keyword, Long productId, String status, int page, int size) {
-        Specification<Account> spec = Specification.where(AccountSpecification.searchByKeyword(keyword))
-                .and(AccountSpecification.filterByProduct(productId))
-                .and(AccountSpecification.filterByStatus(status));
-                
-        Pageable pageable = PageRequest.of(page, size);
+    public PageResponse<AccountDto> getAccounts(Long productId, String status, String keyword, int page, int size) {
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Specification<Account> spec = Specification.where(AccountSpecification.hasProductId(productId))
+                .and(AccountSpecification.hasStatus(status))
+                .and(AccountSpecification.searchKeyword(keyword));
+
         Page<Account> accountPage = accountRepository.findAll(spec, pageable);
-        
         PageResponse<AccountDto> response = new PageResponse<>();
         response.setContent(accountPage.getContent().stream().map(this::mapToDto).collect(Collectors.toList()));
         response.setPageNumber(accountPage.getNumber());
@@ -46,8 +70,12 @@ public class AccountService {
         response.setTotalElements(accountPage.getTotalElements());
         response.setTotalPages(accountPage.getTotalPages());
         response.setLast(accountPage.isLast());
-        
         return response;
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<AccountDto> getAccounts(String keyword, Long productId, String status, int page, int size) {
+        return getAccounts(productId, status, keyword, page, size);
     }
     
     @Transactional(readOnly = true)
@@ -61,9 +89,15 @@ public class AccountService {
         Product product = productRepository.findById(accountDto.getProductId())
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
 
+        String fingerprint = calculateFingerprint(accountDto.getAccountData());
+        if (fingerprint != null && accountRepository.existsByProductIdAndCredentialFingerprint(product.getId(), fingerprint)) {
+            throw new IllegalArgumentException("Tài khoản này đã tồn tại trong kho của sản phẩm!");
+        }
+
         Account account = Account.builder()
                 .product(product)
                 .accountData(accountDto.getAccountData())
+                .credentialFingerprint(fingerprint)
                 .status("AVAILABLE")
                 .importSource("MANUAL")
                 .build();
@@ -78,18 +112,31 @@ public class AccountService {
         Product product = productRepository.findById(request.getProductId())
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
 
-        List<Account> accounts = request.getAccountDataList().stream()
-                .filter(data -> data != null && !data.isEmpty())
-                .map(data -> Account.builder()
-                        .product(product)
-                        .accountData(data)
-                        .status("AVAILABLE")
-                        .importSource("TEXT")
-                        .build())
-                .collect(Collectors.toList());
+        Set<String> batchFingerprints = new HashSet<>();
+        List<Account> accounts = new ArrayList<>();
 
-        accountRepository.saveAll(accounts);
-        updateProductStock(product);
+        for (List<String> data : request.getAccountDataList()) {
+            if (data == null || data.isEmpty()) continue;
+            String fingerprint = calculateFingerprint(data);
+            if (fingerprint != null) {
+                if (batchFingerprints.contains(fingerprint) || accountRepository.existsByProductIdAndCredentialFingerprint(product.getId(), fingerprint)) {
+                    continue; // Bỏ qua bản ghi trùng
+                }
+                batchFingerprints.add(fingerprint);
+            }
+            accounts.add(Account.builder()
+                    .product(product)
+                    .accountData(data)
+                    .credentialFingerprint(fingerprint)
+                    .status("AVAILABLE")
+                    .importSource("TEXT")
+                    .build());
+        }
+
+        if (!accounts.isEmpty()) {
+            accountRepository.saveAll(accounts);
+            updateProductStock(product);
+        }
         return accounts.size();
     }
 
@@ -97,12 +144,20 @@ public class AccountService {
     public void deleteAccount(Long id) {
         Account account = accountRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
+
+        if (!"AVAILABLE".equals(account.getStatus())) {
+            throw new IllegalStateException("Chỉ được xóa tài khoản chưa bán và chưa giữ chỗ (AVAILABLE)");
+        }
+
         Product product = account.getProduct();
         accountRepository.delete(account);
         updateProductStock(product);
     }
     
     public void updateProductStock(Product product) {
+        if (!"AUTO".equalsIgnoreCase(product.getDeliveryMode())) {
+            return;
+        }
         int count = accountRepository.findByProductIdAndStatus(product.getId(), "AVAILABLE").size();
         product.setStockCount(count);
         productRepository.save(product);
@@ -114,16 +169,13 @@ public class AccountService {
         dto.setId(account.getId());
         if (account.getProduct() != null) {
             dto.setProductId(account.getProduct().getId());
+            dto.setProductName(account.getProduct().getName());
         }
         dto.setAccountData(account.getAccountData());
         dto.setStatus(account.getStatus());
         dto.setImportSource(account.getImportSource());
-        if (account.getOrderItem() != null && account.getOrderItem().getOrder() != null) {
-            dto.setOrderCode(account.getOrderItem().getOrder().getOrderCode());
-        }
+        dto.setCreatedAt(account.getCreatedAt());
         dto.setSoldAt(account.getSoldAt());
         return dto;
     }
 }
-
-

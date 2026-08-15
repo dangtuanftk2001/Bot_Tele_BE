@@ -33,6 +33,9 @@ public class BotInitializer {
                 System.out.println("====== TELEGRAM BOT ĐANG CHẠY CHẾ ĐỘ WEBHOOK ======");
                 if (botConfig.getWebhookUrl() != null && !botConfig.getWebhookUrl().isEmpty()) {
                     String setWebhookUrl = "https://api.telegram.org/bot" + botConfig.getToken() + "/setWebhook?url=" + botConfig.getWebhookUrl();
+                    if (botConfig.getWebhookSecretToken() != null && !botConfig.getWebhookSecretToken().trim().isEmpty()) {
+                        setWebhookUrl += "&secret_token=" + botConfig.getWebhookSecretToken().trim();
+                    }
                     RestTemplate restTemplate = new RestTemplate();
                     ResponseEntity<String> response = restTemplate.getForEntity(setWebhookUrl, String.class);
                     System.out.println("====== ĐÃ TỰ ĐỘNG ĐĂNG KÝ WEBHOOK THÀNH CÔNG: " + response.getBody() + " ======");

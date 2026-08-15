@@ -66,9 +66,9 @@ public class ProductBotHandler {
             List<Product> products = productRepository.findByIsActiveTrue();
             if (products.isEmpty()) {
                 messageSender.editMessage(sender, chatId, messageId, "Cửa hàng hiện chưa có sản phẩm nào.",
-                        MenuBuilder.buildProductMenu(products, null));
+                        MenuBuilder.buildProductMenu(products, null, productService::getAvailableStock));
             } else {
-                InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, null);
+                InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, null, productService::getAvailableStock);
                 messageSender.editMessage(sender, chatId, messageId, "Dưới đây là tất cả các sản phẩm đang bán:",
                         markup);
             }
@@ -77,9 +77,9 @@ public class ProductBotHandler {
             List<Product> products = productRepository.findByCategoryIdAndIsActiveTrue(categoryId);
             if (products.isEmpty()) {
                 messageSender.editMessage(sender, chatId, messageId, "Danh mục này hiện chưa có sản phẩm nào.",
-                        MenuBuilder.buildProductMenu(products, categoryId));
+                        MenuBuilder.buildProductMenu(products, categoryId, productService::getAvailableStock));
             } else {
-                InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, categoryId);
+                InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, categoryId, productService::getAvailableStock);
                 messageSender.editMessage(sender, chatId, messageId, "Dưới đây là các sản phẩm thuộc danh mục này:",
                         markup);
             }
@@ -129,7 +129,7 @@ public class ProductBotHandler {
         Long productId = Long.parseLong(callData.substring(4));
         Product product = productRepository.findById(productId).orElse(null);
 
-        if (product == null || product.getStockCount() <= 0) {
+        if (product == null || productService.getAvailableStock(product) <= 0) {
             messageSender.sendMessageToUser(sender, chatId, "❌ **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
             return;
         }
@@ -137,7 +137,7 @@ public class ProductBotHandler {
         int availableStock = productService.getAvailableStock(product);
         if (availableStock <= 0) {
             String remainingTime = productService.getPendingRemainingTimeStr(productId);
-            int reservedCount = product.getStockCount();
+            int reservedCount = productService.getReservedStock(product);
             String msg = "⏳ **SẢN PHẨM ĐANG ĐƯỢC GIỮ CHỖ THANH TOÁN!**\n\n"
                     + "- Hiện tại **" + reservedCount + " sản phẩm** đang được khách hàng khác đặt mua và chờ quét mã chuyển khoản.\n"
                     + "- Thời gian giữ chỗ còn lại: **" + remainingTime + "**.\n\n"

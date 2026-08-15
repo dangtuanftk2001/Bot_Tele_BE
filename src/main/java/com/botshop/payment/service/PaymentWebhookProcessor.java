@@ -34,6 +34,7 @@ public class PaymentWebhookProcessor {
     private final OrderCancellationService cancellationService;
     private final BotMessageSender messageSender;
     private final BotShopTelegramBot bot;
+    private final com.botshop.notification.service.NotificationService notificationService;
 
     private static final Pattern PAYMENT_CODE_PATTERN =
             Pattern.compile("(?<![A-Z0-9])(NAP|ORD)_?([A-F0-9]{8})(?![A-Z0-9])");
@@ -45,7 +46,8 @@ public class PaymentWebhookProcessor {
                                    OrderRepository orderRepository,
                                    OrderCancellationService cancellationService,
                                    BotMessageSender messageSender,
-                                   @Lazy BotShopTelegramBot bot) {
+                                   @Lazy BotShopTelegramBot bot,
+                                   com.botshop.notification.service.NotificationService notificationService) {
         this.webhookEventRepository = webhookEventRepository;
         this.walletService = walletService;
         this.walletTransactionRepository = walletTransactionRepository;
@@ -54,6 +56,7 @@ public class PaymentWebhookProcessor {
         this.cancellationService = cancellationService;
         this.messageSender = messageSender;
         this.bot = bot;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -90,10 +93,25 @@ public class PaymentWebhookProcessor {
                     .findFirstByReferenceCodeAndTypeOrderByIdAsc(matchedCode, "DEPOSIT_REQUEST")
                     .orElse(null);
             if (tx != null) {
-                walletService.deposit(tx.getWallet().getCustomer().getTelegramId(), amount, matchedCode, "SEPAY_DEP_" + cleanTxId);
+                Long customerTelegramId = tx.getWallet().getCustomer().getTelegramId();
+                String customerUsername = tx.getWallet().getCustomer().getUsername();
+
+                WalletTransaction depositTx = walletService.deposit(customerTelegramId, amount, matchedCode, "SEPAY_DEP_" + cleanTxId);
                 event.setStatus("COMPLETED");
                 event.setReferenceCode(matchedCode);
                 webhookEventRepository.save(event);
+
+                // 1. Tạo thông báo cho Admin trên Web (bắn SSE real-time)
+                String usernameDisplay = customerUsername != null ? "@" + customerUsername : "ID: " + customerTelegramId;
+                notificationService.createNotification(
+                        "Nạp tiền thành công",
+                        "Khách hàng " + usernameDisplay + " vừa nạp thành công " + String.format("%,d", amount.longValue()) + "đ vào ví.",
+                        "DEPOSIT",
+                        matchedCode
+                );
+
+                // 2. Gửi tin nhắn Telegram cho khách hàng
+                sendDepositSuccessTelegramNotification(customerTelegramId, matchedCode, amount, depositTx);
             } else {
                 event.setStatus("REVIEW_REQUIRED");
                 event.setErrorCode("DEPOSIT_REQUEST_NOT_FOUND");
@@ -181,6 +199,34 @@ public class PaymentWebhookProcessor {
         }
 
         return PaymentWebhookFacade.WebhookResult.SUCCESS;
+    }
+
+    private void sendDepositSuccessTelegramNotification(Long customerTelegramId,
+                                                        String depositCode,
+                                                        BigDecimal amount,
+                                                        WalletTransaction depositTx) {
+        if (customerTelegramId == null || bot == null || messageSender == null) {
+            return;
+        }
+        try {
+            BigDecimal currentBalance = (depositTx != null && depositTx.getBalanceAfter() != null)
+                    ? depositTx.getBalanceAfter()
+                    : walletService.getBalance(customerTelegramId);
+
+            String message = String.format(
+                    "🎉 <b>NẠP TIỀN VÀO VÍ THÀNH CÔNG!</b>\n\n"
+                            + "• <b>Mã giao dịch:</b> <code>%s</code>\n"
+                            + "• <b>Số tiền nạp:</b> +%,d đ\n"
+                            + "💰 <b>Số dư ví hiện tại:</b> %,d đ\n\n"
+                            + "<i>Cảm ơn bạn đã sử dụng dịch vụ! Bạn có thể dùng số dư ví để mua hàng bất kỳ lúc nào.</i>",
+                    depositCode,
+                    amount.longValue(),
+                    currentBalance.longValue()
+            );
+            messageSender.sendMessageToUser(bot, customerTelegramId, message);
+        } catch (Exception ex) {
+            log.error("Không thể gửi tin nhắn Telegram thông báo nạp tiền cho customer {}: {}", customerTelegramId, ex.getMessage());
+        }
     }
 
     private void sendUnderpaidTelegramNotification(Long customerTelegramId,

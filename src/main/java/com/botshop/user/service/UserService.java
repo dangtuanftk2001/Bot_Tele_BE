@@ -70,10 +70,6 @@ public class UserService {
             user.setTelegramChatId(telegramChatId.isEmpty() ? null : telegramChatId);
         }
 
-        if (request.getNewPassword() != null && !request.getNewPassword().trim().isEmpty()) {
-            user.setPassword(passwordEncoder.encode(request.getNewPassword()));
-        }
-
         return mapToDTO(userRepository.save(user));
     }
 

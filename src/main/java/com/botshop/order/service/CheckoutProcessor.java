@@ -1,0 +1,154 @@
+package com.botshop.order.service;
+
+import com.botshop.account.entity.Account;
+import com.botshop.account.repository.AccountRepository;
+import com.botshop.customer.entity.TelegramCustomer;
+import com.botshop.customer.repository.TelegramCustomerRepository;
+import com.botshop.order.entity.OrderItem;
+import com.botshop.order.entity.OrderTable;
+import com.botshop.order.repository.OrderItemRepository;
+import com.botshop.order.repository.OrderRepository;
+import com.botshop.payment.entity.PaymentConfig;
+import com.botshop.payment.repository.PaymentConfigRepository;
+import com.botshop.product.entity.Product;
+import com.botshop.product.repository.ProductRepository;
+import com.botshop.wallet.service.WalletService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class CheckoutProcessor {
+
+    private static final Set<String> ALLOWED_METHODS = Set.of("BANK_TRANSFER", "WALLET");
+
+    private final ProductRepository productRepository;
+    private final TelegramCustomerRepository customerRepository;
+    private final OrderRepository orderRepository;
+    private final OrderItemRepository orderItemRepository;
+    private final OrderService orderService;
+    private final WalletService walletService;
+    private final PaymentConfigRepository paymentConfigRepository;
+    private final AccountRepository accountRepository;
+
+    @Transactional
+    public OrderTable processCheckoutInTransaction(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId) {
+        if (quantity <= 0) {
+            throw new IllegalArgumentException("Số lượng phải lớn hơn 0");
+        }
+        if (checkoutRequestId == null || checkoutRequestId.trim().isEmpty()) {
+            throw new IllegalArgumentException("Missing checkoutRequestId");
+        }
+        String method = paymentMethod != null ? paymentMethod.toUpperCase() : "BANK_TRANSFER";
+        if (!ALLOWED_METHODS.contains(method)) {
+            throw new IllegalArgumentException("Phương thức thanh toán không hợp lệ: " + paymentMethod);
+        }
+
+        Product product = productRepository.findById(productId)
+                .orElseThrow(() -> new RuntimeException("Sản phẩm không tồn tại"));
+        if (!Boolean.TRUE.equals(product.getIsActive())) {
+            throw new RuntimeException("Sản phẩm đã ngừng bán");
+        }
+        if (product.getPrice() == null || product.getPrice().signum() <= 0) {
+            throw new RuntimeException("Giá sản phẩm phải lớn hơn 0");
+        }
+
+        TelegramCustomer customer = customerRepository.findByTelegramIdForUpdate(telegramId)
+                .orElseGet(() -> {
+                    TelegramCustomer newCustomer = TelegramCustomer.builder()
+                            .telegramId(telegramId)
+                            .isDeleted(false)
+                            .totalOrders(0)
+                            .totalSpent(BigDecimal.ZERO)
+                            .build();
+                    return customerRepository.save(newCustomer);
+                });
+
+        BigDecimal unitPrice = product.getPrice();
+        BigDecimal subtotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
+        BigDecimal fee = BigDecimal.ZERO;
+
+        if ("BANK_TRANSFER".equalsIgnoreCase(method)) {
+            PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
+            if (config != null && config.getBankFeeAmount() != null && config.getBankFeeAmount().signum() > 0) {
+                if ("FIXED".equalsIgnoreCase(config.getBankFeeType())) {
+                    fee = config.getBankFeeAmount();
+                } else if ("PERCENT".equalsIgnoreCase(config.getBankFeeType())) {
+                    fee = subtotal.multiply(config.getBankFeeAmount()).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+                }
+            }
+        }
+
+        BigDecimal total = subtotal.add(fee);
+
+        OrderTable order = new OrderTable();
+        order.setOrderCode("ORD_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        order.setCheckoutRequestId(checkoutRequestId.trim());
+        order.setCustomer(customer);
+        order.setCustomerTelegramId(telegramId);
+        order.setCustomerUsername(customer.getUsername());
+        order.setCustomerFullName(customer.getFirstName());
+        order.setSubtotalAmount(subtotal);
+        order.setFeeAmount(fee);
+        order.setTotalAmount(total);
+        order.setPaymentMethod(method);
+        order.setDeliveryMode(product.getDeliveryMode());
+        order.setStatus("PENDING");
+
+        order = orderRepository.saveAndFlush(order);
+
+        // Keep this metric in the order transaction so duplicate checkout retries
+        // cannot increment it twice.
+        customer.setTotalOrders((customer.getTotalOrders() != null ? customer.getTotalOrders() : 0) + 1);
+        customerRepository.save(customer);
+
+        OrderItem item = new OrderItem();
+        item.setOrder(order);
+        item.setProduct(product);
+        item.setQuantity(quantity);
+        item.setUnitPrice(unitPrice);
+        item.setSubtotal(subtotal);
+        item = orderItemRepository.save(item);
+        order.setItems(Collections.singletonList(item));
+
+        // Quản lý tồn kho & Reservation
+        if ("AUTO".equalsIgnoreCase(product.getDeliveryMode())) {
+            List<Account> availableAccounts = accountRepository.findByProductIdAndStatusOrderByIdAscForUpdate(
+                    productId, "AVAILABLE", PageRequest.of(0, quantity));
+            if (availableAccounts.size() < quantity) {
+                throw new RuntimeException("Sản phẩm không đủ tài khoản khả dụng");
+            }
+            for (Account acc : availableAccounts) {
+                acc.setStatus("RESERVED");
+                acc.setOrderItem(item);
+                accountRepository.save(acc);
+            }
+        } else if ("MANUAL".equalsIgnoreCase(product.getDeliveryMode())) {
+            int updated = productRepository.reserveManualStock(productId, quantity);
+            if (updated <= 0) {
+                throw new RuntimeException("Sản phẩm không đủ tồn kho khả dụng");
+            }
+        }
+
+        if ("WALLET".equalsIgnoreCase(method)) {
+            boolean success = walletService.purchase(telegramId, total, order);
+            if (!success) {
+                throw new RuntimeException("Số dư ví không đủ để thanh toán");
+            }
+            orderService.confirmPayment(order.getOrderCode());
+        }
+
+        return order;
+    }
+}

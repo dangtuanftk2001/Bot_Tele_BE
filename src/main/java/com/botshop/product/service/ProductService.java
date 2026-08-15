@@ -8,6 +8,7 @@ import com.botshop.common.exception.BusinessException;
 import com.botshop.common.exception.ResourceNotFoundException;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
+import com.botshop.account.repository.AccountRepository;
 import com.botshop.order.repository.OrderItemRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -36,13 +37,22 @@ public class ProductService {
     private OrderItemRepository orderItemRepository;
 
     @Autowired
+    private AccountRepository accountRepository;
+
+    @Autowired
     private PaymentConfigRepository paymentConfigRepository;
 
     public int getAvailableStock(Product product) {
         if (product == null) return 0;
-        Integer reserved = orderItemRepository.countPendingReservedQuantity(product.getId());
-        int reservedCount = reserved != null ? reserved : 0;
-        return Math.max(0, product.getStockCount() - reservedCount);
+        if ("AUTO".equalsIgnoreCase(product.getDeliveryMode())) {
+            return Math.toIntExact(accountRepository.countByProductIdAndStatus(product.getId(), "AVAILABLE"));
+        }
+        return Math.max(0, product.getStockCount() != null ? product.getStockCount() : 0);
+    }
+
+    public int getReservedStock(Product product) {
+        if (product == null || !"AUTO".equalsIgnoreCase(product.getDeliveryMode())) return 0;
+        return Math.toIntExact(accountRepository.countByProductIdAndStatus(product.getId(), "RESERVED"));
     }
 
     public int getAvailableStock(Long productId) {
@@ -104,6 +114,7 @@ public class ProductService {
         return mapToDto(product);
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public ProductDto createProduct(ProductDto productDto) {
         if (productRepository.existsBySlug(productDto.getSlug())) {
             throw new BusinessException("Slug already exists");
@@ -117,6 +128,7 @@ public class ProductService {
         return mapToDto(product);
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public ProductDto updateProduct(Long id, ProductDto productDto) {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id));
@@ -136,7 +148,39 @@ public class ProductService {
         product.setImageUrl(productDto.getImageUrl());
         
         if (productDto.getIsActive() != null) product.setIsActive(productDto.getIsActive());
-        if (productDto.getDeliveryMode() != null) product.setDeliveryMode(productDto.getDeliveryMode());
+
+        String oldMode = product.getDeliveryMode();
+        String newMode = productDto.getDeliveryMode();
+
+        if (newMode != null && !newMode.equalsIgnoreCase(oldMode)) {
+            // 1. Kiểm tra đơn hàng dở dang
+            java.util.List<String> activeStatuses = java.util.List.of(
+                    "PENDING", "DELIVERY_PENDING", "PAID_MANUAL_PENDING", "PAID_REVIEW_REQUIRED", "DELIVERY_REVIEW_REQUIRED"
+            );
+            if (orderItemRepository.existsActiveOrdersByProductId(id, activeStatuses)) {
+                throw new BusinessException("Không thể đổi chế độ giao hàng khi đang có đơn hàng chưa hoàn tất cho sản phẩm này!");
+            }
+
+            // 2. Chuyển AUTO -> MANUAL
+            if ("MANUAL".equalsIgnoreCase(newMode)) {
+                int reservedCount = getReservedStock(product);
+                if (reservedCount > 0) {
+                    throw new BusinessException("Không thể chuyển sang MANUAL vì còn " + reservedCount + " tài khoản đang được giữ chỗ (RESERVED)!");
+                }
+                product.setDeliveryMode("MANUAL");
+                product.setStockCount(productDto.getStockCount() != null ? Math.max(0, productDto.getStockCount()) : 0);
+            }
+            // 3. Chuyển MANUAL -> AUTO
+            else if ("AUTO".equalsIgnoreCase(newMode)) {
+                product.setDeliveryMode("AUTO");
+                product.setStockCount(0); // Quản lý hoàn toàn theo bảng account AVAILABLE
+            }
+        } else {
+            if ("MANUAL".equalsIgnoreCase(product.getDeliveryMode()) && productDto.getStockCount() != null) {
+                product.setStockCount(Math.max(0, productDto.getStockCount()));
+            }
+        }
+
         if (productDto.getAccountFormat() != null) product.setAccountFormat(productDto.getAccountFormat());
         if (productDto.getDisplayType() != null) product.setDisplayType(productDto.getDisplayType());
         if (productDto.getAttributes() != null) product.setAttributes(productDto.getAttributes());
@@ -145,9 +189,16 @@ public class ProductService {
         return mapToDto(product);
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public void deleteProduct(Long id) {
         if (!productRepository.existsById(id)) {
             throw new ResourceNotFoundException("Product not found");
+        }
+        if (accountRepository.existsByProductId(id)) {
+            throw new BusinessException("Không thể xóa sản phẩm này vì vẫn còn dữ liệu tài khoản trong kho. Bạn có thể chuyển sang trạng thái Ngừng bán (Tắt hoạt động)!");
+        }
+        if (orderItemRepository.existsByProductId(id)) {
+            throw new BusinessException("Không thể xóa sản phẩm này vì đã từng phát sinh đơn hàng trong hệ thống. Bạn có thể chuyển sang trạng thái Ngừng bán (Tắt hoạt động)!");
         }
         productRepository.deleteById(id);
     }
@@ -163,7 +214,7 @@ public class ProductService {
         dto.setImageUrl(product.getImageUrl());
         dto.setIsActive(product.getIsActive());
         dto.setDeliveryMode(product.getDeliveryMode());
-        dto.setStockCount(product.getStockCount());
+        dto.setStockCount(getAvailableStock(product));
         dto.setAccountFormat(product.getAccountFormat());
         dto.setDisplayType(product.getDisplayType());
         dto.setAttributes(product.getAttributes());
@@ -184,9 +235,9 @@ public class ProductService {
                 .accountFormat(dto.getAccountFormat() != null ? dto.getAccountFormat() : "Tài khoản|Mật khẩu")
                 .displayType(dto.getDisplayType() != null ? dto.getDisplayType() : "MULTI_LINE")
                 .attributes(dto.getAttributes() != null ? dto.getAttributes() : new java.util.HashMap<>())
-                .stockCount(0) // Mặc định = 0, update khi nhập Account
+                .stockCount("MANUAL".equalsIgnoreCase(dto.getDeliveryMode()) && dto.getStockCount() != null
+                        ? dto.getStockCount()
+                        : 0)
                 .build();
     }
 }
-
-

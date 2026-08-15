@@ -139,9 +139,9 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         } else if (callData.equals("WALLET_DEPOSIT")) {
             walletBotHandler.handleDepositRequest(this, chatId);
         } else if (callData.startsWith("CONFIRM_ORD_")) {
-            orderBotHandler.handleOrderConfirmation(this, chatId, messageId, callData);
+            orderBotHandler.handleOrderConfirmation(this, update, callData);
         } else if (callData.startsWith("CANCEL_ORD_")) {
-            orderBotHandler.handleOrderCancellation(this, chatId, messageId, callData);
+            orderBotHandler.handleOrderCancellation(this, update, callData);
         }
     }
 }

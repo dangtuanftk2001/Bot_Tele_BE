@@ -16,7 +16,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/v1/accounts")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAuthority('ADMIN') or hasRole('ADMIN')")
 public class AccountController {
 
     @Autowired
@@ -66,5 +66,3 @@ public class AccountController {
         return ResponseEntity.ok(java.util.Collections.singletonMap("message", "Account deleted successfully"));
     }
 }
-
-

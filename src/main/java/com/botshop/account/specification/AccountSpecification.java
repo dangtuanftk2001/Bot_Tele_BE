@@ -11,7 +11,7 @@ public class AccountSpecification {
                 return cb.conjunction();
             }
             String pattern = "%" + keyword.trim().toLowerCase() + "%";
-            return cb.like(cb.lower(root.get("accountData")), pattern);
+            return cb.like(cb.lower(root.get("accountData").as(String.class)), pattern);
         };
     }
 
@@ -31,5 +31,18 @@ public class AccountSpecification {
             }
             return cb.equal(root.get("product").get("id"), productId);
         };
+    }
+
+    // Aliases
+    public static Specification<Account> hasProductId(Long productId) {
+        return filterByProduct(productId);
+    }
+
+    public static Specification<Account> hasStatus(String status) {
+        return filterByStatus(status);
+    }
+
+    public static Specification<Account> searchKeyword(String keyword) {
+        return searchByKeyword(keyword);
     }
 }

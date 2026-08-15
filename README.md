@@ -43,16 +43,16 @@ mvn clean package -DskipTests
 2. Tạo một file `.env` cùng thư mục với `docker-compose.yml` để chứa biến môi trường. Lưu ý: **KHÔNG** đẩy file này lên Git vì nó chứa toàn bộ mật khẩu hệ thống!
 ```env
 # Database
-DB_PASSWORD=mat_khau_database_sieu_bao_mat
+DB_PASSWORD=your_db_password_here
 
 # Bảo mật (Chữ ký điện tử)
-JWT_SECRET=mot_chuoi_cuc_ky_dai_va_kho_doan_de_bao_mat_token
+JWT_SECRET=your_super_secret_jwt_key_at_least_64_characters_long_here
 
 # Telegram Bot
-BOT_TOKEN=123456789:ABCdefGHIjklMNOpqrSTUvwxYZ
-BOT_USERNAME=bot_cua_ban
-ADMIN_CHAT_ID=987654321
-WEBHOOK_ENABLED=true # Đổi thành false nếu muốn chạy Long Polling
+BOT_TOKEN=your_telegram_bot_token_here
+BOT_USERNAME=your_bot_username
+ADMIN_CHAT_ID=your_admin_chat_id
+WEBHOOK_ENABLED=false
 ```
 
 3. Chạy Docker Compose:

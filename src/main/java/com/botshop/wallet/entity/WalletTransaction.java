@@ -22,6 +22,9 @@ public class WalletTransaction {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "idempotency_key", length = 100)
+    private String idempotencyKey;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "wallet_id", nullable = false)
     private Wallet wallet;
@@ -51,4 +54,3 @@ public class WalletTransaction {
     @Column(updatable = false)
     private LocalDateTime createdAt;
 }
-

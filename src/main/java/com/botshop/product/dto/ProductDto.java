@@ -1,7 +1,10 @@
 package com.botshop.product.dto;
 
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -26,7 +29,9 @@ public class ProductDto {
 
     private String description;
 
-    @NotNull
+    @NotNull(message = "Giá bán không được để trống")
+    @Positive(message = "Giá bán phải lớn hơn 0")
+    @Digits(integer = 17, fraction = 2, message = "Giá bán vượt giới hạn cho phép")
     private BigDecimal price;
 
     private String imageUrl;
@@ -35,6 +40,7 @@ public class ProductDto {
 
     private String deliveryMode = "AUTO";
 
+    @PositiveOrZero(message = "Tồn kho không được là số âm")
     private Integer stockCount = 0;
 
     private String accountFormat = "Tài khoản|Mật khẩu";

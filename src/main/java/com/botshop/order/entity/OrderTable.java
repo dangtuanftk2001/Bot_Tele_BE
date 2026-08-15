@@ -28,9 +28,16 @@ public class OrderTable {
     @Column(nullable = false, unique = true)
     private String orderCode;
 
+    @Column(name = "checkout_request_id", unique = true)
+    private String checkoutRequestId;
+
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "customer_id", nullable = false)
+    @JoinColumn(name = "customer_id", nullable = true)
     private TelegramCustomer customer;
+
+    private Long customerTelegramId;
+    private String customerUsername;
+    private String customerFullName;
 
     private BigDecimal subtotalAmount;
 

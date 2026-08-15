@@ -3,14 +3,27 @@ package com.botshop.product.repository;
 import com.botshop.product.entity.Product;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
 public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpecificationExecutor<Product> {
     Optional<Product> findBySlug(String slug);
     boolean existsBySlug(String slug);
-    java.util.List<Product> findByCategoryIdAndIsActiveTrue(Long categoryId);
-    java.util.List<Product> findByIsActiveTrue();
+    boolean existsByCategoryId(Long categoryId);
+    List<Product> findByCategoryIdAndIsActiveTrue(Long categoryId);
+    List<Product> findByIsActiveTrue();
+
+    @Modifying
+    @Query("UPDATE Product p SET p.stockCount = p.stockCount - :quantity WHERE p.id = :productId AND p.stockCount >= :quantity")
+    int reserveManualStock(@Param("productId") Long productId, @Param("quantity") int quantity);
+
+    @Modifying
+    @Query("UPDATE Product p SET p.stockCount = p.stockCount + :quantity WHERE p.id = :productId")
+    int releaseManualStock(@Param("productId") Long productId, @Param("quantity") int quantity);
 }

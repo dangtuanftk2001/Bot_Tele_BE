@@ -2,65 +2,93 @@ package com.botshop.order.service;
 
 import com.botshop.account.entity.Account;
 import com.botshop.account.repository.AccountRepository;
-import com.botshop.bot.BotShopTelegramBot;
-import com.botshop.bot.BotMessageSender;
-import com.botshop.order.specification.OrderSpecification;
-import com.botshop.order.entity.OrderTable;
+import com.botshop.common.dto.PageResponse;
+import com.botshop.customer.repository.TelegramCustomerRepository;
+import com.botshop.customer.entity.TelegramCustomer;
+import com.botshop.customer.dto.TelegramCustomerDto;
+import com.botshop.order.dto.OrderDetailDto;
+import com.botshop.order.dto.OrderItemDto;
+import com.botshop.order.dto.OrderListDto;
+import com.botshop.order.entity.DeliveryOutbox;
 import com.botshop.order.entity.OrderItem;
+import com.botshop.order.entity.OrderTable;
+import com.botshop.order.repository.DeliveryOutboxRepository;
 import com.botshop.order.repository.OrderItemRepository;
 import com.botshop.order.repository.OrderRepository;
+import com.botshop.order.specification.OrderSpecification;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
+import com.botshop.bot.BotMessageSender;
+import com.botshop.bot.BotShopTelegramBot;
+import com.botshop.notification.service.NotificationService;
+import com.botshop.wallet.entity.WalletTransaction;
+import com.botshop.wallet.service.WalletService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
-import java.time.LocalDateTime;
-import java.util.List;
-
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
-import com.botshop.common.dto.PageResponse;
-import com.botshop.order.dto.OrderDetailDto;
-import com.botshop.order.dto.OrderItemDto;
-import com.botshop.order.dto.OrderListDto;
-import com.botshop.customer.dto.TelegramCustomerDto;
-import java.util.ArrayList;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+@Slf4j
 @Service
 public class OrderService {
+
+    public enum ConfirmPaymentResult {
+        DELIVERY_PENDING,
+        MANUAL_PENDING,
+        REVIEW_REQUIRED,
+        ALREADY_PROCESSED
+    }
 
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
     private final AccountRepository accountRepository;
     private final ProductRepository productRepository;
-    private final BotShopTelegramBot bot;
+    private final DeliveryOutboxRepository deliveryOutboxRepository;
+    private final WalletService walletService;
+    private final NotificationService notificationService;
     private final BotMessageSender messageSender;
+    private final BotShopTelegramBot bot;
+    private final TelegramCustomerRepository customerRepository;
 
-    public OrderService(OrderRepository orderRepository, 
+    public OrderService(OrderRepository orderRepository,
                         OrderItemRepository orderItemRepository,
-                        AccountRepository accountRepository, 
+                        AccountRepository accountRepository,
                         ProductRepository productRepository,
+                        DeliveryOutboxRepository deliveryOutboxRepository,
+                        WalletService walletService,
+                        NotificationService notificationService,
+                        BotMessageSender messageSender,
                         @Lazy BotShopTelegramBot bot,
-                        BotMessageSender messageSender) {
+                        TelegramCustomerRepository customerRepository) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.accountRepository = accountRepository;
         this.productRepository = productRepository;
-        this.bot = bot;
+        this.deliveryOutboxRepository = deliveryOutboxRepository;
+        this.walletService = walletService;
+        this.notificationService = notificationService;
         this.messageSender = messageSender;
+        this.bot = bot;
+        this.customerRepository = customerRepository;
     }
 
     @Transactional(readOnly = true)
     public PageResponse<OrderListDto> getOrders(String keyword, String status, int page, int size) {
         Specification<OrderTable> spec = Specification.where(OrderSpecification.searchByKeyword(keyword))
                 .and(OrderSpecification.filterByStatus(status));
-                
+
         Pageable pageable = PageRequest.of(page, size);
         Page<OrderTable> orderPage = orderRepository.findAll(spec, pageable);
-        
+
         Page<OrderListDto> dtoPage = orderPage.map(OrderListDto::fromEntity);
         return PageResponse.of(dtoPage);
     }
@@ -91,10 +119,24 @@ public class OrderService {
                     .build());
         }
 
+        TelegramCustomerDto customerDto = null;
+        if (order.getCustomer() != null) {
+            customerDto = TelegramCustomerDto.fromEntity(order.getCustomer());
+        } else if (order.getCustomerTelegramId() != null || order.getCustomerUsername() != null || order.getCustomerFullName() != null) {
+            customerDto = TelegramCustomerDto.builder()
+                    .telegramId(order.getCustomerTelegramId())
+                    .username(order.getCustomerUsername())
+                    .firstName(order.getCustomerFullName())
+                    .isDeleted(true)
+                    .build();
+        }
+
         return OrderDetailDto.builder()
                 .id(order.getId())
                 .orderCode(order.getOrderCode())
-                .customer(TelegramCustomerDto.fromEntity(order.getCustomer()))
+                .customer(customerDto)
+                .subtotalAmount(order.getSubtotalAmount())
+                .feeAmount(order.getFeeAmount())
                 .totalAmount(order.getTotalAmount())
                 .status(order.getStatus())
                 .deliveryMode(order.getDeliveryMode())
@@ -105,104 +147,273 @@ public class OrderService {
                 .build();
     }
 
-    @Transactional
-    public void confirmPayment(String orderCode) {
-        OrderTable order = orderRepository.findByOrderCode(orderCode).orElse(null);
-        if (order == null || !"PENDING".equals(order.getStatus())) {
-            return;
-        }
-
-        order.setStatus("PAID");
-        orderRepository.save(order);
-
-        // Xóa nút "Hủy đơn" trên tin nhắn QR cũ nếu có
-        if (order.getTelegramMessageId() != null && order.getCustomer() != null) {
-            messageSender.editMessageReplyMarkup(bot, order.getCustomer().getTelegramId(), order.getTelegramMessageId(), null);
-        }
-
-        deliverOrder(order);
+    private String escapeTelegramHtml(String value) {
+        if (value == null) return "";
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
-    private void deliverOrder(OrderTable order) {
-        List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
-        
-        // Trừ tồn kho thực tế của sản phẩm trong Database
-        for (OrderItem item : items) {
-            Product p = item.getProduct();
-            if (p != null) {
-                p.setStockCount(Math.max(0, p.getStockCount() - item.getQuantity()));
-                productRepository.save(p);
-            }
+    @Transactional
+    public ConfirmPaymentResult confirmPayment(String orderCode) {
+        OrderTable order = orderRepository.findByOrderCodeForUpdate(orderCode)
+                .orElseThrow(() -> new RuntimeException("Order not found: " + orderCode));
+
+        if (!"PENDING".equals(order.getStatus())) {
+            return ConfirmPaymentResult.ALREADY_PROCESSED;
         }
 
-        if ("AUTO".equals(order.getDeliveryMode())) {
-            StringBuilder deliveryMsg = new StringBuilder();
-            deliveryMsg.append("🎉 **ĐƠN HÀNG CỦA BẠN ĐÃ ĐƯỢC THANH TOÁN!**\n\n");
-            deliveryMsg.append("Mã đơn: `").append(order.getOrderCode()).append("`\n");
-            deliveryMsg.append("Dưới đây là thông tin tài khoản của bạn:\n\n");
+        List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
+        boolean isAuto = "AUTO".equalsIgnoreCase(order.getDeliveryMode());
 
-            boolean hasMissingStock = false;
-
+        if (isAuto) {
+            StringBuilder credentialBuilder = new StringBuilder();
             for (OrderItem item : items) {
-                int quantity = item.getQuantity();
-                Long productId = item.getProduct().getId();
+                // Lấy CHÍNH XÁC các account đã được RESERVED cho orderItem này khi checkout
+                List<Account> reservedAccounts = accountRepository.findReservedByOrderItemIdForUpdate(item.getId());
 
-                List<Account> accounts = accountRepository.findByProductIdAndStatusOrderByIdAsc(productId, "AVAILABLE", quantity);
-                
-                if (accounts.size() < quantity) {
-                    hasMissingStock = true;
-                    deliveryMsg.append("⚠️ Sản phẩm ").append(item.getProduct().getName())
-                               .append(" đang tạm thiếu tài khoản. Vui lòng liên hệ Admin để nhận đủ.\n\n");
-                } else {
-                    deliveryMsg.append("📦 **").append(item.getProduct().getName()).append("** (x").append(quantity).append("):\n");
-                    for (int i = 0; i < quantity; i++) {
-                        Account acc = accounts.get(i);
-                        acc.setStatus("SOLD");
-                        acc.setOrderItem(item);
-                        acc.setSoldAt(LocalDateTime.now());
-                        accountRepository.save(acc);
-                        
-                        List<String> dataList = acc.getAccountData();
-                        String formatString = item.getProduct().getAccountFormat();
-                        String displayType = item.getProduct().getDisplayType();
-                        
-                        if ("MULTI_LINE".equalsIgnoreCase(displayType) && formatString != null) {
-                            String[] schema = formatString.split("\\|");
-                            StringBuilder formattedAcc = new StringBuilder();
-                            for (int j = 0; j < Math.max(schema.length, dataList.size()); j++) {
-                                String label = j < schema.length ? schema[j] : ("Trường " + (j + 1));
-                                String val = j < dataList.size() ? dataList.get(j) : "";
-                                formattedAcc.append(label).append(": ").append(val).append("\n");
-                            }
-                            deliveryMsg.append(formattedAcc.toString()).append("\n");
-                        } else {
-                            // RAW
-                            deliveryMsg.append("`").append(String.join("|", dataList)).append("`\n");
-                        }
+                if (reservedAccounts.size() != item.getQuantity()) {
+                    log.error("Order {}: reserved accounts count ({}) does not match quantity ({})",
+                            orderCode, reservedAccounts.size(), item.getQuantity());
+                    order.setStatus("PAID_REVIEW_REQUIRED");
+                    orderRepository.save(order);
+                    return ConfirmPaymentResult.REVIEW_REQUIRED;
+                }
+
+                String formatString = item.getProduct().getAccountFormat();
+                String[] schema = (formatString != null && !formatString.trim().isEmpty())
+                        ? formatString.split("\\|")
+                        : new String[]{"Tài khoản", "Mật khẩu"};
+
+                credentialBuilder.append("📦 <b>").append(escapeTelegramHtml(item.getProduct().getName()))
+                        .append("</b> (x").append(item.getQuantity()).append("):\n");
+
+                for (Account acc : reservedAccounts) {
+                    acc.setStatus("SOLD");
+                    acc.setSoldAt(LocalDateTime.now());
+                    accountRepository.save(acc);
+
+                    List<String> dataList = acc.getAccountData() != null ? acc.getAccountData() : List.of();
+                    for (int j = 0; j < dataList.size(); j++) {
+                        String label = j < schema.length ? schema[j] : ("Trường " + (j + 1));
+                        String val = dataList.get(j);
+                        credentialBuilder.append("• <b>").append(escapeTelegramHtml(label)).append(":</b> <code>")
+                                .append(escapeTelegramHtml(val)).append("</code>\n");
                     }
-                    deliveryMsg.append("\n");
+                    credentialBuilder.append("\n");
                 }
             }
 
-            if (!hasMissingStock) {
-                order.setStatus("COMPLETED");
-                orderRepository.save(order);
+            order.setStatus("DELIVERY_PENDING");
+            orderRepository.save(order);
+
+            Long customerTelegramId = order.getCustomerTelegramId();
+            if (customerTelegramId == null && order.getCustomer() != null) {
+                customerTelegramId = order.getCustomer().getTelegramId();
             }
 
-            deliveryMsg.append("Cảm ơn bạn đã mua hàng tại BotShop!");
-            messageSender.sendMessageToUser(bot, order.getCustomer().getTelegramId(), deliveryMsg.toString());
+            if (customerTelegramId != null) {
+                DeliveryOutbox outbox = deliveryOutboxRepository.findByOrderId(order.getId())
+                        .orElseGet(() -> DeliveryOutbox.builder()
+                                .orderId(order.getId())
+                                .customerTelegramId(order.getCustomerTelegramId() != null ? order.getCustomerTelegramId() : order.getCustomer().getTelegramId())
+                                .credentialContent(credentialBuilder.toString())
+                                .status("PENDING")
+                                .build());
+                outbox.setCredentialContent(credentialBuilder.toString());
+                outbox.setStatus("PENDING");
+                deliveryOutboxRepository.save(outbox);
 
+                updateCustomerTotalSpent(customerTelegramId, order.getTotalAmount(), false);
+                return ConfirmPaymentResult.DELIVERY_PENDING;
+            } else {
+                order.setStatus("DELIVERY_REVIEW_REQUIRED");
+                orderRepository.save(order);
+                return ConfirmPaymentResult.REVIEW_REQUIRED;
+            }
         } else {
-            // MANUAL DELIVERY
-            order.setStatus("COMPLETED");
+            order.setStatus("PAID_MANUAL_PENDING");
             orderRepository.save(order);
-            
-            String msgToUser = "🎉 Đơn hàng `" + order.getOrderCode() + "` đã thanh toán thành công!\n" +
-                               "Sản phẩm này cần giao thủ công. Admin sẽ liên hệ và gửi hàng cho bạn trong thời gian sớm nhất.";
-            messageSender.sendMessageToUser(bot, order.getCustomer().getTelegramId(), msgToUser);
-            
-            // Send to Admin
-            messageSender.notifyAdminNewOrder(bot, order);
+
+            Long customerTelegramId = order.getCustomerTelegramId();
+            if (customerTelegramId == null && order.getCustomer() != null) {
+                customerTelegramId = order.getCustomer().getTelegramId();
+            }
+            if (customerTelegramId != null) {
+                updateCustomerTotalSpent(customerTelegramId, order.getTotalAmount(), false);
+            }
+            return ConfirmPaymentResult.MANUAL_PENDING;
+        }
+    }
+
+    @Transactional
+    public OrderTable refundPaidOrder(Long orderId, String reason, String adminUsername) {
+        // 1. Lock DeliveryOutbox FIRST (matching lock ordering of worker and other services)
+        DeliveryOutbox outbox = deliveryOutboxRepository.findByOrderIdForUpdate(orderId).orElse(null);
+
+        // 2. Lock OrderTable SECOND
+        OrderTable order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng với ID: " + orderId));
+
+        String currentStatus = order.getStatus();
+        if ("REFUNDED".equals(currentStatus)) {
+            throw new IllegalStateException("Đơn hàng này đã được hoàn tiền trước đó");
+        }
+
+        // 3. Reject refund if Outbox is in active or delivered state
+        if (outbox != null) {
+            String outboxStatus = outbox.getStatus();
+            if ("PENDING".equals(outboxStatus) || "PROCESSING".equals(outboxStatus) || "SENT".equals(outboxStatus) || "SENT_REVIEW_REQUIRED".equals(outboxStatus)) {
+                throw new IllegalStateException("Không thể hoàn tiền khi giao dịch gửi hàng đang ở trạng thái: " + outboxStatus + ". Vui lòng chờ hoàn tất hoặc kiểm tra lại!");
+            }
+        }
+
+        // 4. Validate refundable order statuses (DELIVERY_PENDING is strictly excluded)
+        List<String> refundableStatuses = List.of(
+                "PAID_REVIEW_REQUIRED",
+                "DELIVERY_FAILED",
+                "PAID_MANUAL_PENDING",
+                "DELIVERY_REVIEW_REQUIRED"
+        );
+
+        if (!refundableStatuses.contains(currentStatus)) {
+            throw new IllegalStateException("Không thể hoàn tiền đơn hàng đang ở trạng thái: " + currentStatus);
+        }
+
+        // 5. Additional check for AUTO mode
+        boolean isAuto = "AUTO".equalsIgnoreCase(order.getDeliveryMode());
+        if (isAuto) {
+            boolean isOutboxFailed = (outbox != null && "FAILED".equals(outbox.getStatus()));
+            boolean isReviewWithoutOutbox = (outbox == null && ("PAID_REVIEW_REQUIRED".equals(currentStatus) || "DELIVERY_REVIEW_REQUIRED".equals(currentStatus)));
+            if (!isOutboxFailed && !isReviewWithoutOutbox) {
+                throw new IllegalStateException("Đơn hàng AUTO chỉ được hoàn tiền khi gửi hàng thất bại (FAILED) hoặc đơn ở diện kiểm tra chưa khởi tạo gửi");
+            }
+        }
+
+        Long customerTelegramId = order.getCustomerTelegramId();
+        if (customerTelegramId == null && order.getCustomer() != null) {
+            customerTelegramId = order.getCustomer().getTelegramId();
+        }
+
+        if (customerTelegramId == null) {
+            throw new IllegalStateException("Không tìm thấy Telegram ID của khách hàng để hoàn tiền vào ví");
+        }
+
+        // 6. Disable Delivery Outbox if present
+        if (outbox != null) {
+            outbox.setStatus("CANCELLED_REFUNDED");
+            outbox.setLockToken(null);
+            outbox.setLockedUntil(null);
+            deliveryOutboxRepository.save(outbox);
+        }
+
+        // 7. Reconcile Stock / Credentials
+        List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
+        if (items != null) {
+            for (OrderItem item : items) {
+                if (isAuto) {
+                    List<Account> accounts = accountRepository.findByOrderItemIdForUpdate(item.getId());
+                    for (Account acc : accounts) {
+                        if ("SOLD".equals(acc.getStatus())) {
+                            // Credential đã từng kích hoạt luồng gửi nhưng outbox thất bại => chuyển QUARANTINED để đảm bảo an toàn
+                            acc.setStatus("QUARANTINED");
+                            accountRepository.save(acc);
+                        } else if ("RESERVED".equals(acc.getStatus())) {
+                            // Chưa từng kích hoạt gửi hàng => an toàn để trả về AVAILABLE
+                            acc.setStatus("AVAILABLE");
+                            acc.setOrderItem(null);
+                            accountRepository.save(acc);
+                        }
+                    }
+                } else if ("MANUAL".equalsIgnoreCase(order.getDeliveryMode())) {
+                    if (item.getProduct() != null) {
+                        productRepository.releaseManualStock(item.getProduct().getId(), item.getQuantity());
+                    }
+                }
+            }
+        }
+
+        // 8. Hoàn trả 100% số tiền đơn hàng vào ví của khách
+        BigDecimal refundAmount = order.getTotalAmount();
+        String idempotencyKey = "REFUND_ORDER_" + order.getId();
+        String refundReason = "Hoàn tiền đơn " + order.getOrderCode() + (reason != null && !reason.trim().isEmpty() ? (": " + reason.trim()) : " (Bởi Admin " + (adminUsername != null ? adminUsername : "") + ")");
+
+        WalletTransaction refundTx = walletService.refundToWallet(
+                customerTelegramId,
+                refundAmount,
+                order,
+                idempotencyKey,
+                refundReason
+        );
+
+        order.setStatus("REFUNDED");
+        order.setAdminNote(reason != null && !reason.trim().isEmpty() ? reason.trim() : "Đã hoàn tiền vào ví bởi " + (adminUsername != null ? adminUsername : "Admin"));
+        order = orderRepository.save(order);
+
+        // Giảm lại metric tổng chi tiêu khi đơn hàng bị hoàn tiền
+        updateCustomerTotalSpent(customerTelegramId, refundAmount, true);
+
+        // 9. Tạo thông báo nội bộ
+        notificationService.createNotification(
+                "Hoàn tiền đơn hàng",
+                "Đơn hàng " + order.getOrderCode() + " đã được hoàn " + String.format("%,d", refundAmount.longValue()) + "đ vào ví khách hàng.",
+                "REFUND",
+                order.getOrderCode()
+        );
+
+        // 10. Gửi thông báo Telegram cho khách
+        sendRefundTelegramNotification(customerTelegramId, order.getOrderCode(), refundAmount, reason, refundTx);
+
+        return order;
+    }
+
+    private void updateCustomerTotalSpent(Long customerTelegramId, BigDecimal amount, boolean isRefund) {
+        if (customerTelegramId == null || amount == null || amount.signum() <= 0) {
+            return;
+        }
+        try {
+            customerRepository.findByTelegramId(customerTelegramId).ifPresent(c -> {
+                BigDecimal currentSpent = c.getTotalSpent() != null ? c.getTotalSpent() : BigDecimal.ZERO;
+                BigDecimal updatedSpent = isRefund ? currentSpent.subtract(amount) : currentSpent.add(amount);
+                c.setTotalSpent(updatedSpent.compareTo(BigDecimal.ZERO) >= 0 ? updatedSpent : BigDecimal.ZERO);
+                customerRepository.save(c);
+            });
+        } catch (Exception ex) {
+            log.error("Không thể cập nhật totalSpent cho customer {}: {}", customerTelegramId, ex.getMessage());
+        }
+    }
+
+    private void sendRefundTelegramNotification(Long customerTelegramId,
+                                                String orderCode,
+                                                BigDecimal refundAmount,
+                                                String reason,
+                                                WalletTransaction refundTx) {
+        if (customerTelegramId == null || bot == null || messageSender == null) {
+            return;
+        }
+        try {
+            BigDecimal currentBalance = (refundTx != null && refundTx.getBalanceAfter() != null)
+                    ? refundTx.getBalanceAfter()
+                    : walletService.getBalance(customerTelegramId);
+
+            String reasonBlock = (reason != null && !reason.trim().isEmpty())
+                    ? ("• <b>Lý do:</b> " + escapeTelegramHtml(reason.trim()) + "\n")
+                    : "";
+
+            String message = String.format(
+                    "💰 <b>HOÀN TIỀN ĐƠN HÀNG THÀNH CÔNG!</b>\n\n"
+                            + "• <b>Mã đơn hàng:</b> <code>%s</code>\n"
+                            + "• <b>Số tiền hoàn:</b> <b>%,d đ</b>\n"
+                            + "%s\n"
+                            + "👉 Số tiền đã được hoàn trả trực tiếp vào <b>Ví Bot</b> của bạn.\n"
+                            + "💵 <b>Số dư ví hiện tại:</b> %,d đ\n\n"
+                            + "<i>Bạn có thể sử dụng số dư ví để mua các sản phẩm khác trên Shop!</i>",
+                    orderCode,
+                    refundAmount.longValue(),
+                    reasonBlock,
+                    currentBalance.longValue()
+            );
+            messageSender.sendMessageToUser(bot, customerTelegramId, message);
+        } catch (Exception ex) {
+            log.error("Không thể gửi tin nhắn Telegram thông báo Refund cho customer {}: {}", customerTelegramId, ex.getMessage());
         }
     }
 }

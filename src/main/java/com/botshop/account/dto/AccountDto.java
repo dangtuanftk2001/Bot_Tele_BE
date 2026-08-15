@@ -13,16 +13,21 @@ public class AccountDto {
     
     @NotNull
     private Long productId;
+
+    private String productName;
     
     @NotNull
     private List<String> accountData;
     
+    private String credentialFingerprint;
+
     private String status = "AVAILABLE";
     
     private String importSource = "MANUAL";
     
     private String orderCode;
+
+    private LocalDateTime createdAt;
     
     private LocalDateTime soldAt;
 }
-

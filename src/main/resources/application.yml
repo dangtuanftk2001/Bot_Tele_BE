@@ -54,6 +54,7 @@ telegram:
     contact-phone: ${CONTACT_PHONE:}
     webhook-enabled: ${WEBHOOK_ENABLED:false}
     webhook-url: ${TELEGRAM_WEBHOOK_URL:}
+    webhook-secret-token: ${TELEGRAM_WEBHOOK_SECRET:}
 
 springdoc:
   api-docs:

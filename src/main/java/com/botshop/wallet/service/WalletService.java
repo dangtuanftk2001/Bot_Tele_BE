@@ -4,44 +4,44 @@ import com.botshop.customer.entity.TelegramCustomer;
 import com.botshop.customer.repository.TelegramCustomerRepository;
 import com.botshop.notification.service.NotificationService;
 import com.botshop.order.entity.OrderTable;
-import com.botshop.order.service.OrderService;
-import com.botshop.wallet.entity.WalletTransaction;
-import com.botshop.wallet.repository.WalletTransactionRepository;
+import com.botshop.wallet.dto.WalletDto;
 import com.botshop.wallet.entity.Wallet;
+import com.botshop.wallet.entity.WalletTransaction;
 import com.botshop.wallet.repository.WalletRepository;
-import org.springframework.context.annotation.Lazy;
+import com.botshop.wallet.repository.WalletTransactionRepository;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.stream.Collectors;
-import com.botshop.wallet.dto.WalletDto;
 
+@Slf4j
 @Service
 public class WalletService {
 
     private final WalletRepository walletRepository;
     private final WalletTransactionRepository transactionRepository;
     private final TelegramCustomerRepository customerRepository;
-    private final OrderService orderService;
     private final NotificationService notificationService;
 
     public WalletService(WalletRepository walletRepository,
                          WalletTransactionRepository transactionRepository,
                          TelegramCustomerRepository customerRepository,
-                         @Lazy OrderService orderService,
                          NotificationService notificationService) {
         this.walletRepository = walletRepository;
         this.transactionRepository = transactionRepository;
         this.customerRepository = customerRepository;
-        this.orderService = orderService;
         this.notificationService = notificationService;
     }
 
     @Transactional
-    public Wallet getOrCreateWallet(TelegramCustomer customer) {
-        return walletRepository.findByCustomerId(customer.getId())
+    public Wallet getOrCreateWalletLocked(Long telegramId) {
+        TelegramCustomer customer = customerRepository.findByTelegramIdForUpdate(telegramId)
+                .orElseThrow(() -> new RuntimeException("Customer not found with telegramId: " + telegramId));
+
+        return walletRepository.findByCustomerIdForUpdate(customer.getId())
                 .orElseGet(() -> {
                     Wallet wallet = new Wallet();
                     wallet.setCustomer(customer);
@@ -52,11 +52,11 @@ public class WalletService {
 
     @Transactional
     public void createDepositRequest(Long telegramId, BigDecimal amount, String referenceCode) {
-        TelegramCustomer customer = customerRepository.findByTelegramId(telegramId)
-                .orElseThrow(() -> new RuntimeException("Customer not found"));
-        
-        Wallet wallet = getOrCreateWallet(customer);
-        
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Deposit amount must be positive");
+        }
+        Wallet wallet = getOrCreateWalletLocked(telegramId);
+
         WalletTransaction transaction = new WalletTransaction();
         transaction.setWallet(wallet);
         transaction.setType("DEPOSIT_REQUEST");
@@ -66,56 +66,124 @@ public class WalletService {
         transaction.setReferenceCode(referenceCode);
         transaction.setDescription("Yêu cầu nạp tiền: " + referenceCode);
         transactionRepository.save(transaction);
-        
+
         notificationService.createNotification(
             "Yêu cầu nạp tiền",
-            "Khách hàng @" + customer.getUsername() + " yêu cầu nạp " + amount + "đ.",
+            "Khách hàng @" + wallet.getCustomer().getUsername() + " yêu cầu nạp " + amount + "đ.",
             "DEPOSIT",
             referenceCode
         );
     }
 
     @Transactional
-    public void deposit(Long telegramId, BigDecimal amount, String referenceCode) {
-        TelegramCustomer customer = customerRepository.findByTelegramId(telegramId)
-                .orElseThrow(() -> new RuntimeException("Customer not found"));
-        
-        Wallet wallet = getOrCreateWallet(customer);
-        
-        BigDecimal balanceBefore = wallet.getBalance();
+    public WalletTransaction deposit(Long telegramId, BigDecimal amount, String referenceCode) {
+        return deposit(telegramId, amount, referenceCode, null);
+    }
+
+    @Transactional
+    public WalletTransaction deposit(Long telegramId, BigDecimal amount, String referenceCode, String idempotencyKey) {
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Deposit amount must be positive");
+        }
+
+        String normalizedKey = (idempotencyKey != null && !idempotencyKey.trim().isEmpty()) ? idempotencyKey.trim() : null;
+        if (normalizedKey != null) {
+            WalletTransaction existing = transactionRepository.findByIdempotencyKey(normalizedKey).orElse(null);
+            if (existing != null) {
+                log.info("Idempotent deposit request already processed: idempotencyKey={}", normalizedKey);
+                return existing;
+            }
+        }
+
+        Wallet wallet = getOrCreateWalletLocked(telegramId);
+
+        if (normalizedKey != null) {
+            WalletTransaction existing = transactionRepository.findByIdempotencyKey(normalizedKey).orElse(null);
+            if (existing != null) {
+                log.info("Idempotent deposit request already processed after lock: idempotencyKey={}", normalizedKey);
+                return existing;
+            }
+        }
+
+        BigDecimal balanceBefore = wallet.getBalance() != null ? wallet.getBalance() : BigDecimal.ZERO;
         BigDecimal balanceAfter = balanceBefore.add(amount);
-        
+
         wallet.setBalance(balanceAfter);
         walletRepository.save(wallet);
-        
-        WalletTransaction transaction = new WalletTransaction();
-        transaction.setWallet(wallet);
-        transaction.setType("DEPOSIT");
-        transaction.setAmount(amount);
-        transaction.setBalanceBefore(balanceBefore);
-        transaction.setBalanceAfter(balanceAfter);
-        transaction.setReferenceCode(referenceCode);
-        transaction.setDescription("Nạp tiền vào ví qua chuyển khoản: " + referenceCode);
-        transactionRepository.save(transaction);
+
+        WalletTransaction transaction = WalletTransaction.builder()
+                .wallet(wallet)
+                .type("DEPOSIT")
+                .amount(amount)
+                .balanceBefore(balanceBefore)
+                .balanceAfter(balanceAfter)
+                .referenceCode(referenceCode)
+                .idempotencyKey(normalizedKey)
+                .description("Nạp tiền vào ví: " + referenceCode)
+                .build();
+        return transactionRepository.save(transaction);
+    }
+
+    @Transactional
+    public WalletTransaction refundToWallet(Long telegramId, BigDecimal amount, OrderTable order, String idempotencyKey, String reason) {
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Refund amount must be positive");
+        }
+
+        String normalizedKey = (idempotencyKey != null && !idempotencyKey.trim().isEmpty()) ? idempotencyKey.trim() : null;
+        if (normalizedKey != null) {
+            WalletTransaction existing = transactionRepository.findByIdempotencyKey(normalizedKey).orElse(null);
+            if (existing != null) {
+                log.info("Idempotent refund request already processed: idempotencyKey={}", normalizedKey);
+                return existing;
+            }
+        }
+
+        Wallet wallet = getOrCreateWalletLocked(telegramId);
+
+        if (normalizedKey != null) {
+            WalletTransaction existing = transactionRepository.findByIdempotencyKey(normalizedKey).orElse(null);
+            if (existing != null) {
+                return existing;
+            }
+        }
+
+        BigDecimal balanceBefore = wallet.getBalance() != null ? wallet.getBalance() : BigDecimal.ZERO;
+        BigDecimal balanceAfter = balanceBefore.add(amount);
+
+        wallet.setBalance(balanceAfter);
+        walletRepository.save(wallet);
+
+        WalletTransaction transaction = WalletTransaction.builder()
+                .wallet(wallet)
+                .type("REFUND")
+                .amount(amount)
+                .balanceBefore(balanceBefore)
+                .balanceAfter(balanceAfter)
+                .referenceCode(order != null ? order.getOrderCode() : "REFUND")
+                .idempotencyKey(normalizedKey)
+                .order(order)
+                .description(reason != null && !reason.trim().isEmpty() ? reason : ("Hoàn tiền đơn hàng: " + (order != null ? order.getOrderCode() : "")))
+                .build();
+        return transactionRepository.save(transaction);
     }
 
     @Transactional
     public boolean purchase(Long telegramId, BigDecimal amount, OrderTable order) {
-        TelegramCustomer customer = customerRepository.findByTelegramId(telegramId)
-                .orElseThrow(() -> new RuntimeException("Customer not found"));
-        
-        Wallet wallet = getOrCreateWallet(customer);
-        
-        if (wallet.getBalance().compareTo(amount) < 0) {
-            return false; // Not enough balance
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Purchase amount must be positive");
         }
-        
-        BigDecimal balanceBefore = wallet.getBalance();
+        Wallet wallet = getOrCreateWalletLocked(telegramId);
+
+        BigDecimal balanceBefore = wallet.getBalance() != null ? wallet.getBalance() : BigDecimal.ZERO;
+        if (balanceBefore.compareTo(amount) < 0) {
+            return false;
+        }
+
         BigDecimal balanceAfter = balanceBefore.subtract(amount);
-        
         wallet.setBalance(balanceAfter);
         walletRepository.save(wallet);
-        
+
         WalletTransaction transaction = new WalletTransaction();
         transaction.setWallet(wallet);
         transaction.setType("PURCHASE");
@@ -125,11 +193,88 @@ public class WalletService {
         transaction.setOrder(order);
         transaction.setDescription("Thanh toán đơn hàng: " + order.getOrderCode());
         transactionRepository.save(transaction);
-        
-        // Kích hoạt giao hàng
-        orderService.confirmPayment(order.getOrderCode());
-        
+
         return true;
+    }
+
+    @Transactional
+    public WalletTransaction adminAdjust(Long customerId, BigDecimal signedAmount, String reason, String requestId) {
+        if (signedAmount == null || signedAmount.signum() == 0) {
+            throw new IllegalArgumentException("Số tiền điều chỉnh không được bằng 0");
+        }
+
+        if (requestId == null || requestId.trim().isEmpty()) {
+            throw new IllegalArgumentException("requestId là bắt buộc để chống điều chỉnh ví trùng lặp");
+        }
+        String normalizedRequestId = requestId.trim();
+        if (normalizedRequestId.length() > 100) {
+            throw new IllegalArgumentException("requestId không được vượt quá 100 ký tự");
+        }
+
+        String expectedType = signedAmount.signum() > 0 ? "ADMIN_ADJUST_ADD" : "ADMIN_ADJUST_SUB";
+        WalletTransaction existing = transactionRepository.findByIdempotencyKey(normalizedRequestId).orElse(null);
+        if (existing != null) {
+            validateExistingAdminAdjustment(existing, customerId, signedAmount, reason, expectedType);
+            return existing;
+        }
+
+        TelegramCustomer customer = customerRepository.findByIdForUpdate(customerId)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy khách hàng với ID: " + customerId));
+
+        Wallet wallet = walletRepository.findByCustomerIdForUpdate(customerId)
+                .orElseGet(() -> {
+                    Wallet newWallet = new Wallet();
+                    newWallet.setCustomer(customer);
+                    newWallet.setBalance(BigDecimal.ZERO);
+                    return walletRepository.save(newWallet);
+                });
+
+        // A retry for the same customer waits on the lock above. Re-check after acquiring it.
+        existing = transactionRepository.findByIdempotencyKey(normalizedRequestId).orElse(null);
+        if (existing != null) {
+            validateExistingAdminAdjustment(existing, customerId, signedAmount, reason, expectedType);
+            return existing;
+        }
+
+        BigDecimal balanceBefore = wallet.getBalance() != null ? wallet.getBalance() : BigDecimal.ZERO;
+        BigDecimal balanceAfter = balanceBefore.add(signedAmount);
+        if (balanceAfter.signum() < 0) {
+            throw new RuntimeException("Số dư ví hiện tại (" + String.format("%,d", balanceBefore.longValue())
+                    + "đ) không đủ để thực hiện trừ " + String.format("%,d", signedAmount.abs().longValue()) + "đ");
+        }
+
+        wallet.setBalance(balanceAfter);
+        walletRepository.save(wallet);
+
+        WalletTransaction tx = WalletTransaction.builder()
+                .wallet(wallet)
+                .type(expectedType)
+                .amount(signedAmount)
+                .balanceBefore(balanceBefore)
+                .balanceAfter(balanceAfter)
+                .referenceCode("ADMIN_ADJUST")
+                .idempotencyKey(normalizedRequestId)
+                .description(reason)
+                .build();
+        return transactionRepository.saveAndFlush(tx);
+    }
+
+    private void validateExistingAdminAdjustment(WalletTransaction existing,
+                                                 Long customerId,
+                                                 BigDecimal signedAmount,
+                                                 String reason,
+                                                 String expectedType) {
+        Long existingCustomerId = existing.getWallet() != null && existing.getWallet().getCustomer() != null
+                ? existing.getWallet().getCustomer().getId()
+                : null;
+        boolean sameOperation = customerId.equals(existingCustomerId)
+                && expectedType.equals(existing.getType())
+                && existing.getAmount() != null
+                && existing.getAmount().compareTo(signedAmount) == 0
+                && java.util.Objects.equals(existing.getDescription(), reason);
+        if (!sameOperation) {
+            throw new IllegalStateException("requestId đã được sử dụng cho một thao tác điều chỉnh ví khác");
+        }
     }
 
     public BigDecimal getBalance(Long telegramId) {

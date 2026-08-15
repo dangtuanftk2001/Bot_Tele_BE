@@ -4,17 +4,19 @@ import com.botshop.bot.BotMessageSender;
 import com.botshop.bot.BotShopTelegramBot;
 import com.botshop.order.entity.OrderTable;
 import com.botshop.order.repository.OrderRepository;
+import com.botshop.order.service.OrderCancellationService;
 import com.botshop.payment.entity.PaymentConfig;
 import com.botshop.payment.repository.PaymentConfigRepository;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 
+@Slf4j
 @Component
 public class OrderExpirationScheduler {
 
@@ -22,19 +24,21 @@ public class OrderExpirationScheduler {
     private final PaymentConfigRepository paymentConfigRepository;
     private final BotMessageSender messageSender;
     private final BotShopTelegramBot bot;
+    private final OrderCancellationService cancellationService;
 
     public OrderExpirationScheduler(OrderRepository orderRepository,
                                     PaymentConfigRepository paymentConfigRepository,
                                     BotMessageSender messageSender,
-                                    @Lazy BotShopTelegramBot bot) {
+                                    @Lazy BotShopTelegramBot bot,
+                                    OrderCancellationService cancellationService) {
         this.orderRepository = orderRepository;
         this.paymentConfigRepository = paymentConfigRepository;
         this.messageSender = messageSender;
         this.bot = bot;
+        this.cancellationService = cancellationService;
     }
 
     @Scheduled(fixedRate = 30000) // Quét mỗi 30 giây
-    @Transactional
     public void scanAndCancelExpiredOrders() {
         PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
         int timeoutMinutes = (config != null && config.getPaymentTimeoutMinutes() != null && config.getPaymentTimeoutMinutes() > 0)
@@ -43,14 +47,24 @@ public class OrderExpirationScheduler {
 
         LocalDateTime cutoffTime = LocalDateTime.now().minusMinutes(timeoutMinutes);
         List<OrderTable> expiredOrders = orderRepository.findByStatusAndCreatedAtBefore("PENDING", cutoffTime);
+        if (expiredOrders.isEmpty()) return;
+
+        List<OrderTable> cancelledOrdersToNotify = new ArrayList<>();
 
         for (OrderTable order : expiredOrders) {
-            order.setStatus("CANCELLED");
-            orderRepository.save(order);
+            OrderCancellationService.CancelResult res = cancellationService.cancelPendingOrder(order.getOrderCode(), "EXPIRED");
+            if (res == OrderCancellationService.CancelResult.CANCELLED) {
+                cancelledOrdersToNotify.add(order);
+            }
+        }
 
-            // Xóa tin nhắn ảnh QR trên Telegram và thông báo hết hạn
-            if (order.getCustomer() != null && order.getCustomer().getTelegramId() != null) {
-                long chatId = order.getCustomer().getTelegramId();
+        // Gửi Telegram ngoài Transaction
+        for (OrderTable order : cancelledOrdersToNotify) {
+            Long chatId = order.getCustomerTelegramId();
+            if (chatId == null && order.getCustomer() != null) {
+                chatId = order.getCustomer().getTelegramId();
+            }
+            if (chatId != null) {
                 if (order.getTelegramMessageId() != null) {
                     messageSender.deleteMessage(bot, chatId, order.getTelegramMessageId());
                 }

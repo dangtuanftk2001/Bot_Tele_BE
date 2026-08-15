@@ -3,8 +3,8 @@ package com.botshop.bot.handlers;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
@@ -12,6 +12,7 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMa
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.bots.AbsSender;
 
+import com.botshop.bot.BotConfig;
 import com.botshop.bot.BotMessageSender;
 import com.botshop.bot.BotSessionService;
 import com.botshop.bot.SessionState;
@@ -19,16 +20,18 @@ import com.botshop.bot.UserSession;
 import com.botshop.customer.entity.TelegramCustomer;
 import com.botshop.customer.repository.TelegramCustomerRepository;
 import com.botshop.notification.service.NotificationService;
-import com.botshop.order.entity.OrderItem;
 import com.botshop.order.entity.OrderTable;
 import com.botshop.order.repository.OrderItemRepository;
 import com.botshop.order.repository.OrderRepository;
+import com.botshop.order.service.CheckoutFacade;
+import com.botshop.order.service.OrderCancellationService;
 import com.botshop.order.service.OrderService;
+import com.botshop.payment.entity.PaymentConfig;
+import com.botshop.payment.repository.PaymentConfigRepository;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
-import com.botshop.wallet.service.WalletService;
-import com.botshop.payment.repository.PaymentConfigRepository;
 import com.botshop.product.service.ProductService;
+import com.botshop.wallet.service.WalletService;
 
 @Component
 public class OrderBotHandler {
@@ -44,14 +47,24 @@ public class OrderBotHandler {
     private final PaymentConfigRepository paymentConfigRepository;
     private final NotificationService notificationService;
     private final BotMessageSender messageSender;
+    private final BotConfig botConfig;
+    private final CheckoutFacade checkoutFacade;
+    private final OrderCancellationService cancellationService;
 
-    public OrderBotHandler(ProductRepository productRepository, ProductService productService,
-            BotSessionService sessionService, WalletService walletService,
-            TelegramCustomerRepository customerRepository, OrderRepository orderRepository,
-            OrderItemRepository orderItemRepository,
-            @org.springframework.context.annotation.Lazy OrderService orderService,
-            PaymentConfigRepository paymentConfigRepository, NotificationService notificationService,
-            BotMessageSender messageSender) {
+    public OrderBotHandler(ProductRepository productRepository,
+                           ProductService productService,
+                           BotSessionService sessionService,
+                           WalletService walletService,
+                           TelegramCustomerRepository customerRepository,
+                           OrderRepository orderRepository,
+                           OrderItemRepository orderItemRepository,
+                           @Lazy OrderService orderService,
+                           PaymentConfigRepository paymentConfigRepository,
+                           NotificationService notificationService,
+                           BotMessageSender messageSender,
+                           BotConfig botConfig,
+                           CheckoutFacade checkoutFacade,
+                           OrderCancellationService cancellationService) {
         this.productRepository = productRepository;
         this.productService = productService;
         this.sessionService = sessionService;
@@ -63,6 +76,9 @@ public class OrderBotHandler {
         this.paymentConfigRepository = paymentConfigRepository;
         this.notificationService = notificationService;
         this.messageSender = messageSender;
+        this.botConfig = botConfig;
+        this.checkoutFacade = checkoutFacade;
+        this.cancellationService = cancellationService;
     }
 
     public void handleQuantityInput(AbsSender sender, long chatId, String messageText, UserSession session, Update update) {
@@ -74,7 +90,7 @@ public class OrderBotHandler {
             }
 
             Product product = productRepository.findById(session.getProductId()).orElse(null);
-            if (product == null || product.getStockCount() <= 0) {
+            if (product == null || productService.getAvailableStock(product) <= 0) {
                 messageSender.sendMessageToUser(sender, chatId, "❌ **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
                 sessionService.clearSession(chatId);
                 return;
@@ -91,7 +107,7 @@ public class OrderBotHandler {
             }
 
             if (quantity > availableStock) {
-                int reserved = product.getStockCount() - availableStock;
+                int reserved = productService.getReservedStock(product);
                 String remainingTime = productService.getPendingRemainingTimeStr(product.getId());
                 messageSender.sendMessageToUser(sender, chatId, "⚠️ **SỐ LƯỢNG KHẢ DỤNG KHÔNG ĐỦ!**\n\n"
                         + "- Số lượng bạn cần mua: " + quantity + "\n"
@@ -141,7 +157,7 @@ public class OrderBotHandler {
             message.setText(text);
             message.setParseMode("Markdown");
             message.setReplyMarkup(markupInline);
-            
+
             try {
                 sender.execute(message);
             } catch (Exception e) {
@@ -179,73 +195,51 @@ public class OrderBotHandler {
             return customerRepository.save(newCustomer);
         });
 
-        com.botshop.payment.entity.PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
+        String checkoutRequestId = update.getCallbackQuery().getId();
+        OrderTable order;
+        try {
+            order = checkoutFacade.checkout(chatId, product.getId(), session.getQuantity(), "BANK_TRANSFER", checkoutRequestId);
+        } catch (Exception e) {
+            messageSender.sendMessageToUser(sender, chatId, "❌ Lỗi tạo đơn hàng: " + e.getMessage());
+            return;
+        }
+
+        String orderCode = order.getOrderCode();
+        BigDecimal subtotal = order.getSubtotalAmount();
+        BigDecimal fee = order.getFeeAmount();
+        BigDecimal total = order.getTotalAmount();
+
+        sessionService.clearSession(chatId);
+
+        PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
         String bankName = config != null ? config.getBankName() : "Chưa cấu hình";
         String accNum = config != null ? config.getAccountNumber() : "Chưa cấu hình";
         String accName = config != null ? config.getAccountHolder() : "Chưa cấu hình";
-
-        BigDecimal subtotal = product.getPrice().multiply(BigDecimal.valueOf(session.getQuantity()));
-        BigDecimal fee = BigDecimal.ZERO;
-        if (config != null && config.getBankFeeAmount() != null && config.getBankFeeAmount().compareTo(BigDecimal.ZERO) > 0) {
-            if ("PERCENT".equalsIgnoreCase(config.getBankFeeType())) {
-                fee = subtotal.multiply(config.getBankFeeAmount()).divide(BigDecimal.valueOf(100), 0, java.math.RoundingMode.HALF_UP);
-            } else {
-                fee = config.getBankFeeAmount();
-            }
-        }
-        BigDecimal total = subtotal.add(fee);
-
-        OrderTable order = new OrderTable();
-        String orderCode = "ORD_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-        order.setOrderCode(orderCode);
-        order.setCustomer(customer);
-        order.setSubtotalAmount(subtotal);
-        order.setFeeAmount(fee);
-        order.setTotalAmount(total);
-        order.setStatus("PENDING");
-        order.setDeliveryMode(product.getDeliveryMode());
-        order.setPaymentMethod("BANK_TRANSFER");
-        orderRepository.save(order);
-
-        OrderItem orderItem = new OrderItem();
-        orderItem.setOrder(order);
-        orderItem.setProduct(product);
-        orderItem.setQuantity(session.getQuantity());
-        orderItem.setUnitPrice(product.getPrice());
-        orderItem.setSubtotal(subtotal);
-        orderItemRepository.save(orderItem);
-
-        customer.setTotalOrders(customer.getTotalOrders() + 1);
-        customerRepository.save(customer);
-
-        sessionService.clearSession(chatId);
 
         int timeout = (config != null && config.getPaymentTimeoutMinutes() != null && config.getPaymentTimeoutMinutes() > 0)
                 ? config.getPaymentTimeoutMinutes()
                 : 5;
 
         String bankInfo;
-        if (fee.compareTo(BigDecimal.ZERO) > 0) {
-            bankInfo = "🎉 **ĐẶT HÀNG THÀNH CÔNG!**\n\n" + "Mã đơn hàng: `" + orderCode + "`\n"
-                    + "- Tiền hàng: " + String.format("%,d", subtotal.longValue()) + "đ\n"
-                    + "- Phí giao dịch (CK): +" + String.format("%,d", fee.longValue()) + "đ\n"
-                    + "👉 **Tổng cần thanh toán: " + String.format("%,d", total.longValue()) + "đ**\n\n"
+        if (fee != null && fee.compareTo(BigDecimal.ZERO) > 0) {
+            bankInfo = "💳 **HƯỚNG DẪN THANH TOÁN ĐƠN HÀNG**\n\n"
+                    + "Mã đơn hàng: `" + orderCode + "`\n"
+                    + "Tiền hàng: **" + String.format("%,d", subtotal.longValue()) + "đ**\n"
+                    + "Phí giao dịch: **" + String.format("%,d", fee.longValue()) + "đ**\n"
+                    + "Tổng thanh toán: **" + String.format("%,d", total.longValue()) + "đ**\n\n"
                     + "🏦 **THÔNG TIN CHUYỂN KHOẢN:**\n" + "- Ngân hàng: " + bankName + "\n" + "- Số TK: `" + accNum + "`\n"
                     + "- Chủ TK: " + accName + "\n" + "- Số tiền: `" + total.longValue() + "`\n" + "- Nội dung CK: `" + orderCode + "`\n\n"
-                    + "_(⚠️ Vui lòng chuyển khoản trong vòng " + timeout + " phút. Sau " + timeout + " phút đơn sẽ tự động hủy và hoàn trả tồn kho)_";
+                    + "_(⚠️ Vui lòng chuyển khoản đúng số tiền và nội dung trong vòng " + timeout + " phút)_";
         } else {
-            bankInfo = "🎉 **ĐẶT HÀNG THÀNH CÔNG!**\n\n" + "Mã đơn hàng: `" + orderCode + "`\n"
+            bankInfo = "💳 **HƯỚNG DẪN THANH TOÁN ĐƠN HÀNG**\n\n"
+                    + "Mã đơn hàng: `" + orderCode + "`\n"
                     + "Tổng số tiền cần thanh toán: **" + String.format("%,d", total.longValue()) + "đ**\n\n"
                     + "🏦 **THÔNG TIN CHUYỂN KHOẢN:**\n" + "- Ngân hàng: " + bankName + "\n" + "- Số TK: `" + accNum + "`\n"
                     + "- Chủ TK: " + accName + "\n" + "- Số tiền: `" + total.longValue() + "`\n" + "- Nội dung CK: `" + orderCode + "`\n\n"
                     + "_(⚠️ Vui lòng chuyển khoản trong vòng " + timeout + " phút. Sau " + timeout + " phút đơn sẽ tự động hủy và hoàn trả tồn kho)_";
         }
 
-        try {
-            sender.execute(new org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage(String.valueOf(chatId), (int) messageId));
-        } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException e) {
-            e.printStackTrace();
-        }
+        messageSender.deleteMessage(sender, chatId, (int) messageId);
 
         InlineKeyboardMarkup qrMarkup = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> qrRows = new ArrayList<>();
@@ -262,11 +256,11 @@ public class OrderBotHandler {
             order.setTelegramMessageId(qrMsgId);
             orderRepository.save(order);
         }
-        
+
         notificationService.createNotification(
-            "Đơn hàng mới", 
-            "Đơn hàng " + orderCode + " vừa được đặt qua Ngân hàng.", 
-            "ORDER", 
+            "Đơn hàng mới",
+            "Đơn hàng " + orderCode + " vừa được đặt qua Ngân hàng.",
+            "ORDER",
             orderCode
         );
     }
@@ -288,15 +282,6 @@ public class OrderBotHandler {
             return;
         }
 
-        BigDecimal totalAmount = product.getPrice().multiply(BigDecimal.valueOf(session.getQuantity()));
-        BigDecimal currentBalance = walletService.getBalance(chatId);
-
-        if (currentBalance.compareTo(totalAmount) < 0) {
-            messageSender.sendMessageToUser(sender, chatId, "❌ Số dư ví của bạn (" + currentBalance + "đ) không đủ để thanh toán đơn hàng ("
-                    + totalAmount + "đ).\nVui lòng nạp thêm tiền hoặc chọn thanh toán Ngân hàng.");
-            return;
-        }
-
         TelegramCustomer customer = customerRepository.findByTelegramId(chatId).orElseGet(() -> {
             TelegramCustomer newCustomer = new TelegramCustomer();
             newCustomer.setTelegramId(chatId);
@@ -306,69 +291,75 @@ public class OrderBotHandler {
             return customerRepository.save(newCustomer);
         });
 
-        OrderTable order = new OrderTable();
-        String orderCode = "ORD_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-        order.setOrderCode(orderCode);
-        order.setCustomer(customer);
-        order.setSubtotalAmount(totalAmount);
-        order.setFeeAmount(BigDecimal.ZERO);
-        order.setTotalAmount(totalAmount);
-        order.setStatus("PENDING");
-        order.setDeliveryMode(product.getDeliveryMode());
-        order.setPaymentMethod("WALLET");
-        orderRepository.save(order);
-
-        OrderItem orderItem = new OrderItem();
-        orderItem.setOrder(order);
-        orderItem.setProduct(product);
-        orderItem.setQuantity(session.getQuantity());
-        orderItem.setUnitPrice(product.getPrice());
-        orderItem.setSubtotal(totalAmount);
-        orderItemRepository.save(orderItem);
-
-        customer.setTotalOrders(customer.getTotalOrders() + 1);
-        customerRepository.save(customer);
+        String checkoutRequestId = update.getCallbackQuery().getId();
+        OrderTable order;
+        try {
+            order = checkoutFacade.checkout(chatId, product.getId(), session.getQuantity(), "WALLET", checkoutRequestId);
+        } catch (Exception e) {
+            messageSender.sendMessageToUser(sender, chatId, "❌ Thanh toán Ví thất bại: " + e.getMessage());
+            return;
+        }
 
         sessionService.clearSession(chatId);
 
-        boolean success = walletService.purchase(chatId, totalAmount, order);
+        messageSender.editMessage(sender, chatId, messageId, "✅ Đã thanh toán " + order.getTotalAmount() + "đ từ Ví cho đơn hàng `" + order.getOrderCode() + "` thành công!\nHệ thống đang tự động gửi hàng cho bạn...", null);
+        notificationService.createNotification(
+            "Đơn hàng mới (Ví)",
+            "Đơn hàng " + order.getOrderCode() + " vừa được thanh toán bằng Ví Bot.",
+            "ORDER",
+            order.getOrderCode()
+        );
+    }
 
-        if (success) {
-            messageSender.editMessage(sender, chatId, messageId, "✅ Đã thanh toán " + totalAmount + "đ từ Ví cho đơn hàng `" + orderCode + "` thành công!\nHệ thống đang xử lý gửi hàng cho bạn...", null);
-            notificationService.createNotification(
-                "Đơn hàng mới (Ví)", 
-                "Đơn hàng " + orderCode + " vừa được thanh toán bằng Ví Bot.", 
-                "ORDER", 
-                orderCode
-            );
-        } else {
-            product.setStockCount(product.getStockCount() + session.getQuantity());
-            productRepository.save(product);
-            messageSender.editMessage(sender, chatId, messageId, "❌ Lỗi thanh toán ví. Vui lòng liên hệ Admin.", null);
+    public void handleOrderConfirmation(AbsSender sender, Update update, String callData) {
+        Long clickerId = update.getCallbackQuery().getFrom().getId();
+        if (!botConfig.isAdminUser(clickerId)) {
+            messageSender.sendMessageToUser(sender, clickerId, "⛔ Bạn không có quyền Admin để duyệt đơn hàng này!");
+            return;
         }
-    }
 
-    public void handleOrderConfirmation(AbsSender sender, long chatId, long messageId, String callData) {
         String orderCode = callData.substring("CONFIRM_ORD_".length());
-        orderService.confirmPayment(orderCode);
-        messageSender.editMessage(sender, chatId, messageId, "✅ Đã xác nhận thanh toán đơn " + orderCode + " và giao hàng.", null);
+        OrderService.ConfirmPaymentResult result = orderService.confirmPayment(orderCode);
+        long chatId = update.getCallbackQuery().getMessage().getChatId();
+        long messageId = update.getCallbackQuery().getMessage().getMessageId();
+
+        String statusMessage = switch (result) {
+            case DELIVERY_PENDING -> "✅ Đã xác nhận thanh toán đơn " + orderCode + ". Hệ thống đang tự động giao hàng!";
+            case MANUAL_PENDING -> "✅ Đã xác nhận thanh toán đơn " + orderCode + " (Chế độ thủ công). Vui lòng gửi hàng cho khách!";
+            case REVIEW_REQUIRED -> "⚠️ Đơn " + orderCode + " thanh toán thành công nhưng thiếu tài khoản khả dụng. Vui lòng kiểm tra mục Sự kiện thanh toán!";
+            case ALREADY_PROCESSED -> "ℹ️ Đơn hàng " + orderCode + " đã được xử lý trước đó.";
+        };
+
+        messageSender.editMessage(sender, chatId, messageId, statusMessage, null);
     }
 
-    public void handleOrderCancellation(AbsSender sender, long chatId, long messageId, String callData) {
+    public void handleOrderCancellation(AbsSender sender, Update update, String callData) {
+        Long clickerId = update.getCallbackQuery().getFrom().getId();
         String orderCode = callData.substring("CANCEL_ORD_".length());
         OrderTable order = orderRepository.findByOrderCode(orderCode).orElse(null);
-        int targetMsgId = (order != null && order.getTelegramMessageId() != null) ? order.getTelegramMessageId() : (int) messageId;
+        if (order == null) return;
 
-        if (order != null && "PENDING".equals(order.getStatus())) {
-            order.setStatus("CANCELLED");
-            orderRepository.save(order);
+        boolean isOwner = order.getCustomerTelegramId() != null && order.getCustomerTelegramId().equals(clickerId);
+        boolean isAdmin = botConfig.isAdminUser(clickerId);
+
+        if (!isOwner && !isAdmin) {
+            messageSender.sendMessageToUser(sender, clickerId, "⛔ Bạn không có quyền hủy đơn hàng này!");
+            return;
+        }
+
+        long chatId = update.getCallbackQuery().getMessage().getChatId();
+        long messageId = update.getCallbackQuery().getMessage().getMessageId();
+        int targetMsgId = (order.getTelegramMessageId() != null) ? order.getTelegramMessageId() : (int) messageId;
+
+        OrderCancellationService.CancelResult res = cancellationService.cancelPendingOrder(orderCode, "CANCELLED");
+        if (res == OrderCancellationService.CancelResult.CANCELLED) {
             messageSender.deleteMessage(sender, chatId, targetMsgId);
             messageSender.sendMessageToUser(sender, chatId, "❌ Đơn hàng `" + orderCode + "` đã được hủy thành công.");
-        } else if (order != null && "CANCELLED".equals(order.getStatus())) {
+        } else if (res == OrderCancellationService.CancelResult.ALREADY_CANCELLED) {
             messageSender.deleteMessage(sender, chatId, targetMsgId);
             messageSender.sendMessageToUser(sender, chatId, "❌ Đơn hàng `" + orderCode + "` đã được hủy trước đó.");
         } else {
-            messageSender.sendMessageToUser(sender, chatId, "⚠️ Không thể hủy đơn hàng này (đơn đã được thanh toán thành công hoặc không tồn tại).");
+            messageSender.sendMessageToUser(sender, chatId, "⚠️ Không thể hủy đơn hàng này (đơn đã được thanh toán hoặc không ở trạng thái chờ).");
         }
     }
 }

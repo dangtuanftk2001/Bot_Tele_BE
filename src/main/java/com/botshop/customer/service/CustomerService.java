@@ -5,7 +5,12 @@ import com.botshop.customer.dto.TelegramCustomerDto;
 import com.botshop.customer.entity.TelegramCustomer;
 import com.botshop.customer.repository.TelegramCustomerRepository;
 import com.botshop.customer.specification.CustomerSpecification;
+import com.botshop.order.dto.OrderListDto;
+import com.botshop.order.repository.OrderRepository;
+import com.botshop.wallet.dto.WalletTransactionDto;
+import com.botshop.wallet.entity.Wallet;
 import com.botshop.wallet.repository.WalletRepository;
+import com.botshop.wallet.repository.WalletTransactionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -16,8 +21,11 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -26,6 +34,8 @@ public class CustomerService {
 
     private final TelegramCustomerRepository customerRepository;
     private final WalletRepository walletRepository;
+    private final WalletTransactionRepository walletTransactionRepository;
+    private final OrderRepository orderRepository;
 
     @Transactional
     public TelegramCustomer saveOrUpdateCustomer(Long telegramId, String username, String firstName, String lastName) {
@@ -72,7 +82,10 @@ public class CustomerService {
                 .and(CustomerSpecification.filterByDeleted(isDeleted));
 
         Page<TelegramCustomer> customerPage = customerRepository.findAll(spec, pageable);
-        Page<TelegramCustomerDto> dtoPage = customerPage.map(TelegramCustomerDto::fromEntity);
+        Page<TelegramCustomerDto> dtoPage = customerPage.map(c -> {
+            BigDecimal balance = walletRepository.findByCustomerId(c.getId()).map(Wallet::getBalance).orElse(BigDecimal.ZERO);
+            return TelegramCustomerDto.fromEntity(c, balance);
+        });
         return PageResponse.of(dtoPage);
     }
 
@@ -80,7 +93,28 @@ public class CustomerService {
     public TelegramCustomerDto getCustomerById(Long id) {
         TelegramCustomer customer = customerRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy khách hàng với ID: " + id));
-        return TelegramCustomerDto.fromEntity(customer);
+        BigDecimal balance = walletRepository.findByCustomerId(id).map(Wallet::getBalance).orElse(BigDecimal.ZERO);
+        return TelegramCustomerDto.fromEntity(customer, balance);
+    }
+
+    @Transactional(readOnly = true)
+    public List<WalletTransactionDto> getCustomerWalletTransactions(Long customerId) {
+        return walletRepository.findByCustomerId(customerId)
+                .map(wallet -> walletTransactionRepository.findByWalletIdOrderByCreatedAtDesc(wallet.getId())
+                        .stream()
+                        .map(WalletTransactionDto::fromEntity)
+                        .collect(Collectors.toList()))
+                .orElse(Collections.emptyList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<OrderListDto> getCustomerOrders(Long customerId) {
+        TelegramCustomer customer = customerRepository.findById(customerId)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy khách hàng với ID: " + customerId));
+        return orderRepository.findByCustomerTelegramIdOrderByCreatedAtDesc(customer.getTelegramId())
+                .stream()
+                .map(OrderListDto::fromEntity)
+                .collect(Collectors.toList());
     }
 
     @Transactional

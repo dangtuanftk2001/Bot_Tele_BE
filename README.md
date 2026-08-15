@@ -93,13 +93,20 @@ Khi bạn triển khai hệ thống lên các nền tảng Cloud (như Render) h
 
 Mặc định ở Local, Bot chạy bằng cơ chế **Long Polling**. Khi đưa lên Server thật (Production), bạn có thể bật cơ chế **Webhook** để tăng tốc độ phản hồi và giảm tải server. Cực kỳ đơn giản:
 
-1. Trong file `application.yml` (hoặc cấu hình Environment Variables trên Render/VPS), bạn chỉ cần đặt 2 biến:
+1. Trong file `application.yml` (hoặc Environment Variables trên Render/VPS), cấu hình đủ 3 biến sau:
    ```yml
    WEBHOOK_ENABLED=true
    TELEGRAM_WEBHOOK_URL=https://<TEN_MIEN_CUA_BAN>/api/webhook/telegram
+   TELEGRAM_WEBHOOK_SECRET=<CHUOI_NGAU_NHIEN_RIENG_CHO_WEBHOOK>
    ```
-2. **Khởi động lại Server:** Hệ thống sẽ **tự động** gọi API lên Telegram để thiết lập Webhook cho bạn (Không cần bạn phải tự gọi API bằng tay). 
-3. Thế là xong! Bot đã chuyển sang lắng nghe qua Webhook hoàn toàn tự động, song song với đó bạn vẫn có thể code ở Local bằng Polling bình thường (vì ở Local `WEBHOOK_ENABLED=false`).
+   `TELEGRAM_WEBHOOK_SECRET` là bắt buộc khi bật Webhook; không dùng chung với JWT secret và không công khai giá trị thật.
+2. Đặt `BOT_USERNAME` không có ký tự `@` ở đầu, ví dụ `manhpt_shop_bot`.
+3. **Khởi động lại Server:** Hệ thống sẽ **tự động** gọi API Telegram để thiết lập lại Webhook cùng secret token.
+4. Ở Local, đặt `WEBHOOK_ENABLED=false` để tiếp tục dùng Polling; khi đó không cần cấu hình URL hoặc webhook secret.
+5. Trước khi mở bán sản phẩm AUTO, xác nhận migration đã tạo bảng giao hàng:
+   ```sql
+   SHOW TABLES LIKE 'delivery_outbox';
+   ```
 
 ## 📜 Danh sách các API (RESTful)
 

@@ -37,7 +37,11 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
 
     @Override
     public String getBotUsername() {
-        return botConfig.getUsername();
+        String username = botConfig.getUsername();
+        if (username != null && username.startsWith("@")) {
+            return username.substring(1);
+        }
+        return username;
     }
 
     @Override

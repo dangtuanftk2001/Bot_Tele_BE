@@ -36,7 +36,7 @@ public class PaymentWebhookProcessor {
     private final BotShopTelegramBot bot;
 
     private static final Pattern PAYMENT_CODE_PATTERN =
-            Pattern.compile("(?<![A-Z0-9])(NAP|ORD)_([A-F0-9]{8})(?![A-Z0-9])");
+            Pattern.compile("(?<![A-Z0-9])(NAP|ORD)_?([A-F0-9]{8})(?![A-Z0-9])");
 
     public PaymentWebhookProcessor(PaymentWebhookEventRepository webhookEventRepository,
                                    WalletService walletService,
@@ -68,11 +68,12 @@ public class PaymentWebhookProcessor {
                 .build();
         event = webhookEventRepository.saveAndFlush(event);
 
-        String upperContent = content.toUpperCase();
+        String upperContent = content != null ? content.toUpperCase() : "";
         Matcher matcher = PAYMENT_CODE_PATTERN.matcher(upperContent);
         List<String> codes = new ArrayList<>();
         while (matcher.find()) {
-            codes.add(matcher.group());
+            String normalizedCode = matcher.group(1) + "_" + matcher.group(2);
+            codes.add(normalizedCode);
         }
 
         if (codes.size() != 1) {

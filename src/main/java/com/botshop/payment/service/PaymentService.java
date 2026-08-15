@@ -9,6 +9,7 @@ import com.botshop.wallet.repository.WalletTransactionRepository;
 import com.botshop.wallet.service.WalletService;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import com.botshop.bot.BotMessageSender;
 
 import java.math.BigDecimal;
@@ -43,6 +44,7 @@ public class PaymentService {
         return paymentConfigRepository.findByIsDefaultTrue().orElse(null);
     }
 
+    @Transactional
     public void processWebhook(BigDecimal amount, String content) {
         if (content == null || content.trim().isEmpty()) {
             return;

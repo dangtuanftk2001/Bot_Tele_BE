@@ -122,9 +122,12 @@ public class OrderBotHandler {
             session.setState(SessionState.IDLE);
             sessionService.updateSession(chatId, session);
 
+            String formattedTotal = String.format("%,d", totalAmount.longValue());
+            String formattedBalance = String.format("%,d", walletService.getBalance(chatId).longValue());
+
             String text = "🧾 **XÁC NHẬN ĐƠN HÀNG**\n\n" + "Sản phẩm: " + product.getName() + "\n" + "Số lượng: "
-                    + quantity + "\n" + "Tổng tiền: **" + totalAmount + "đ**\n\n" + "Số dư ví hiện tại: **"
-                    + walletService.getBalance(chatId) + "đ**\n\n" + "Vui lòng chọn hình thức thanh toán bên dưới:";
+                    + quantity + "\n" + "Tổng tiền: **" + formattedTotal + "đ**\n\n" + "Số dư ví hiện tại: **"
+                    + formattedBalance + "đ**\n\n" + "Vui lòng chọn hình thức thanh toán bên dưới:";
 
             InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
             List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
@@ -302,7 +305,8 @@ public class OrderBotHandler {
 
         sessionService.clearSession(chatId);
 
-        messageSender.editMessage(sender, chatId, messageId, "✅ Đã thanh toán " + order.getTotalAmount() + "đ từ Ví cho đơn hàng `" + order.getOrderCode() + "` thành công!\nHệ thống đang tự động gửi hàng cho bạn...", null);
+        String formattedPaidAmount = String.format("%,d", order.getTotalAmount().longValue());
+        messageSender.editMessage(sender, chatId, messageId, "✅ Đã thanh toán " + formattedPaidAmount + "đ từ Ví cho đơn hàng `" + order.getOrderCode() + "` thành công!\nHệ thống đang tự động gửi hàng cho bạn...", null);
         notificationService.createNotification(
             "Đơn hàng mới (Ví)",
             "Đơn hàng " + order.getOrderCode() + " vừa được thanh toán bằng Ví Bot.",

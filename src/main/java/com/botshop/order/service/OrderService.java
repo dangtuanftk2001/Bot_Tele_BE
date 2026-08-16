@@ -239,7 +239,16 @@ public class OrderService {
             }
             if (customerTelegramId != null) {
                 updateCustomerTotalSpent(customerTelegramId, order.getTotalAmount(), false);
+                sendManualOrderPaidTelegramNotification(customerTelegramId, order, items);
             }
+
+            notificationService.createNotification(
+                    "Đơn hàng thủ công mới",
+                    "Đơn hàng #" + order.getOrderCode() + " đã thanh toán " + String.format("%,d", order.getTotalAmount().longValue()) + "đ. Vui lòng giao hàng cho khách!",
+                    "ORDER_MANUAL",
+                    order.getOrderCode()
+            );
+
             return ConfirmPaymentResult.MANUAL_PENDING;
         }
     }
@@ -414,6 +423,38 @@ public class OrderService {
             messageSender.sendMessageToUser(bot, customerTelegramId, message);
         } catch (Exception ex) {
             log.error("Không thể gửi tin nhắn Telegram thông báo Refund cho customer {}: {}", customerTelegramId, ex.getMessage());
+        }
+    }
+
+    private void sendManualOrderPaidTelegramNotification(Long customerTelegramId, OrderTable order, List<OrderItem> items) {
+        if (customerTelegramId == null || bot == null || messageSender == null) {
+            return;
+        }
+        try {
+            StringBuilder productInfo = new StringBuilder();
+            if (items != null) {
+                for (OrderItem item : items) {
+                    productInfo.append("• <b>")
+                            .append(escapeTelegramHtml(item.getProduct().getName()))
+                            .append("</b> (x").append(item.getQuantity()).append(")\n");
+                }
+            }
+
+            String message = String.format(
+                    "✅ <b>THANH TOÁN ĐƠN HÀNG THÀNH CÔNG!</b>\n\n"
+                            + "• <b>Mã đơn hàng:</b> <code>%s</code>\n"
+                            + "• <b>Sản phẩm:</b>\n%s"
+                            + "• <b>Tổng tiền:</b> <b>%,d đ</b>\n"
+                            + "• <b>Hình thức:</b> Giao hàng thủ công\n\n"
+                            + "⏳ <i>Đơn hàng của bạn đã được tiếp nhận và đang được xử lý. Admin sẽ gửi tài khoản trực tiếp qua tin nhắn này trong thời gian sớm nhất!</i>\n\n"
+                            + "📞 <i>Nếu cần hỗ trợ gấp, vui lòng sử dụng lệnh /help hoặc bấm 'Liên hệ Admin'.</i>",
+                    order.getOrderCode(),
+                    productInfo.toString(),
+                    order.getTotalAmount().longValue()
+            );
+            messageSender.sendMessageToUser(bot, customerTelegramId, message);
+        } catch (Exception ex) {
+            log.error("Không thể gửi tin nhắn Telegram thông báo đơn hàng thủ công cho customer {}: {}", customerTelegramId, ex.getMessage());
         }
     }
 }

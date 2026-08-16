@@ -119,7 +119,7 @@ public class CheckoutProcessor {
         item.setQuantity(quantity);
         item.setUnitPrice(unitPrice);
         item.setSubtotal(subtotal);
-        item = orderItemRepository.save(item);
+        item = orderItemRepository.saveAndFlush(item);
         order.setItems(Collections.singletonList(item));
 
         // Quản lý tồn kho & Reservation
@@ -132,8 +132,8 @@ public class CheckoutProcessor {
             for (Account acc : availableAccounts) {
                 acc.setStatus("RESERVED");
                 acc.setOrderItem(item);
-                accountRepository.save(acc);
             }
+            accountRepository.flush();
         } else if ("MANUAL".equalsIgnoreCase(product.getDeliveryMode())) {
             int updated = productRepository.reserveManualStock(productId, quantity);
             if (updated <= 0) {
@@ -146,7 +146,10 @@ public class CheckoutProcessor {
             if (!success) {
                 throw new RuntimeException("Số dư ví không đủ để thanh toán");
             }
-            orderService.confirmPayment(order.getOrderCode());
+            OrderService.ConfirmPaymentResult confirmResult = orderService.confirmPayment(order.getOrderCode());
+            if (confirmResult == OrderService.ConfirmPaymentResult.REVIEW_REQUIRED) {
+                log.warn("Wallet payment processed but order requires review: orderCode={}", order.getOrderCode());
+            }
         }
 
         return order;

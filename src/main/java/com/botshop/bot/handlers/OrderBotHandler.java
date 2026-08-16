@@ -32,7 +32,9 @@ import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
 import com.botshop.product.service.ProductService;
 import com.botshop.wallet.service.WalletService;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Component
 public class OrderBotHandler {
 
@@ -279,8 +281,13 @@ public class OrderBotHandler {
         }
 
         Product product = productRepository.findById(session.getProductId()).orElse(null);
+        if (product == null) {
+            messageSender.sendMessageToUser(sender, chatId, "❌ Sản phẩm không tồn tại hoặc đã bị xóa. Vui lòng đặt lại đơn hàng.");
+            return;
+        }
+
         int availableStock = productService.getAvailableStock(product);
-        if (product == null || availableStock < session.getQuantity()) {
+        if (availableStock < session.getQuantity()) {
             messageSender.sendMessageToUser(sender, chatId, "Xin lỗi, sản phẩm hiện chỉ còn " + availableStock + " sản phẩm khả dụng. Vui lòng đặt lại đơn hàng.");
             return;
         }
@@ -299,7 +306,14 @@ public class OrderBotHandler {
         try {
             order = checkoutFacade.checkout(chatId, product.getId(), session.getQuantity(), "WALLET", checkoutRequestId);
         } catch (Exception e) {
-            messageSender.sendMessageToUser(sender, chatId, "❌ Thanh toán Ví thất bại: " + e.getMessage());
+            log.error("Lỗi thanh toán ví: telegramId={}, productId={}, quantity={}",
+                    chatId, session.getProductId(), session.getQuantity(), e);
+
+            String errorMsg = (e.getMessage() != null && !e.getMessage().isBlank())
+                    ? e.getMessage()
+                    : "Hệ thống gặp sự cố trong quá trình xử lý, vui lòng thử lại sau";
+
+            messageSender.sendMessageToUser(sender, chatId, "❌ Thanh toán Ví thất bại: " + errorMsg);
             return;
         }
 

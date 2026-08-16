@@ -404,17 +404,17 @@ public class OrderService {
                     : walletService.getBalance(customerTelegramId);
 
             String reasonBlock = (reason != null && !reason.trim().isEmpty())
-                    ? ("• <b>Lý do:</b> " + escapeTelegramHtml(reason.trim()) + "\n")
+                    ? ("• *Lý do:* " + reason.trim() + "\n")
                     : "";
 
             String message = String.format(
-                    "💰 <b>HOÀN TIỀN ĐƠN HÀNG THÀNH CÔNG!</b>\n\n"
-                            + "• <b>Mã đơn hàng:</b> <code>%s</code>\n"
-                            + "• <b>Số tiền hoàn:</b> <b>%,d đ</b>\n"
+                    "💰 *HOÀN TIỀN ĐƠN HÀNG THÀNH CÔNG!*\n\n"
+                            + "• *Mã đơn hàng:* `%s`\n"
+                            + "• *Số tiền hoàn:* *%,d đ*\n"
                             + "%s\n"
-                            + "👉 Số tiền đã được hoàn trả trực tiếp vào <b>Ví Bot</b> của bạn.\n"
-                            + "💵 <b>Số dư ví hiện tại:</b> %,d đ\n\n"
-                            + "<i>Bạn có thể sử dụng số dư ví để mua các sản phẩm khác trên Shop!</i>",
+                            + "👉 Số tiền đã được hoàn trả trực tiếp vào *Ví Bot* của bạn.\n"
+                            + "💵 *Số dư ví hiện tại:* *%,d đ*\n\n"
+                            + "_Bạn có thể sử dụng số dư ví để mua các sản phẩm khác trên Shop!_",
                     orderCode,
                     refundAmount.longValue(),
                     reasonBlock,
@@ -434,20 +434,20 @@ public class OrderService {
             StringBuilder productInfo = new StringBuilder();
             if (items != null) {
                 for (OrderItem item : items) {
-                    productInfo.append("• <b>")
-                            .append(escapeTelegramHtml(item.getProduct().getName()))
-                            .append("</b> (x").append(item.getQuantity()).append(")\n");
+                    productInfo.append("• *")
+                            .append(item.getProduct().getName())
+                            .append("* (x").append(item.getQuantity()).append(")\n");
                 }
             }
 
             String message = String.format(
-                    "✅ <b>THANH TOÁN ĐƠN HÀNG THÀNH CÔNG!</b>\n\n"
-                            + "• <b>Mã đơn hàng:</b> <code>%s</code>\n"
-                            + "• <b>Sản phẩm:</b>\n%s"
-                            + "• <b>Tổng tiền:</b> <b>%,d đ</b>\n"
-                            + "• <b>Hình thức:</b> Giao hàng thủ công\n\n"
-                            + "⏳ <i>Đơn hàng của bạn đã được tiếp nhận và đang được xử lý. Admin sẽ gửi tài khoản trực tiếp qua tin nhắn này trong thời gian sớm nhất!</i>\n\n"
-                            + "📞 <i>Nếu cần hỗ trợ gấp, vui lòng sử dụng lệnh /help hoặc bấm 'Liên hệ Admin'.</i>",
+                    "✅ *THANH TOÁN ĐƠN HÀNG THÀNH CÔNG!*\n\n"
+                            + "• *Mã đơn hàng:* `%s`\n"
+                            + "• *Sản phẩm:*\n%s"
+                            + "• *Tổng tiền:* *%,d đ*\n"
+                            + "• *Hình thức:* Giao hàng thủ công\n\n"
+                            + "⏳ _Đơn hàng của bạn đã được tiếp nhận và đang được xử lý. Admin sẽ gửi tài khoản trực tiếp qua tin nhắn này trong thời gian sớm nhất!_\n\n"
+                            + "📞 _Nếu cần hỗ trợ gấp, vui lòng sử dụng lệnh /help hoặc bấm 'Liên hệ Admin'._",
                     order.getOrderCode(),
                     productInfo.toString(),
                     order.getTotalAmount().longValue()

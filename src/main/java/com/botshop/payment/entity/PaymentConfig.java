@@ -56,6 +56,9 @@ public class PaymentConfig {
     @Column(nullable = false, precision = 19, scale = 2)
     private java.math.BigDecimal bankFeeAmount = java.math.BigDecimal.ZERO;
 
+    @Column(columnDefinition = "TEXT")
+    private String guideContent;
+
     @CreationTimestamp
     @Column(updatable = false)
     private LocalDateTime createdAt;

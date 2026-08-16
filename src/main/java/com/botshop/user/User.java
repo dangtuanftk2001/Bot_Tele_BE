@@ -43,6 +43,16 @@ public class User {
 
     private String telegramChatId;
 
+    private String phoneNumber;
+
+    private String zalo;
+
+    private String telegramUsername;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private Boolean isSupportContact = true;
+
     @UpdateTimestamp
     private LocalDateTime updatedAt;
 }

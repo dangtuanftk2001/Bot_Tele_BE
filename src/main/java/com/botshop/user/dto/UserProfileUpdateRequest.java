@@ -12,5 +12,13 @@ public class UserProfileUpdateRequest {
 
     private String telegramChatId;
     
+    private String phoneNumber;
+
+    private String zalo;
+
+    private String telegramUsername;
+
+    private Boolean isSupportContact;
+    
     private String newPassword;
 }

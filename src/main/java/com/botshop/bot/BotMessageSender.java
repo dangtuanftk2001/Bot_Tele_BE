@@ -26,10 +26,17 @@ public class BotMessageSender {
     }
 
     public Integer sendMessageToUser(AbsSender sender, long chatId, String textToSend) {
+        return sendMessageWithMarkup(sender, chatId, textToSend, null);
+    }
+
+    public Integer sendMessageWithMarkup(AbsSender sender, long chatId, String textToSend, InlineKeyboardMarkup markup) {
         SendMessage message = new SendMessage();
         message.setChatId(String.valueOf(chatId));
         message.setText(textToSend);
         message.setParseMode("Markdown");
+        if (markup != null) {
+            message.setReplyMarkup(markup);
+        }
 
         try {
             org.telegram.telegrambots.meta.api.objects.Message sent = sender.execute(message);
@@ -40,6 +47,9 @@ public class BotMessageSender {
                 SendMessage fallback = new SendMessage();
                 fallback.setChatId(String.valueOf(chatId));
                 fallback.setText(textToSend.replaceAll("[*`_]", ""));
+                if (markup != null) {
+                    fallback.setReplyMarkup(markup);
+                }
                 org.telegram.telegrambots.meta.api.objects.Message fallbackSent = sender.execute(fallback);
                 return fallbackSent != null ? fallbackSent.getMessageId() : null;
             } catch (TelegramApiException ex) {

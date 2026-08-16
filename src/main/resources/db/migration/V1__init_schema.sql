@@ -11,6 +11,10 @@ CREATE TABLE IF NOT EXISTS `user` (
     `role` VARCHAR(50) NOT NULL DEFAULT 'STAFF',
     `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
     `telegram_chat_id` VARCHAR(100) NULL,
+    `phone_number` VARCHAR(50) NULL,
+    `zalo` VARCHAR(255) NULL,
+    `telegram_username` VARCHAR(100) NULL,
+    `is_support_contact` BOOLEAN NOT NULL DEFAULT TRUE,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -129,6 +133,7 @@ CREATE TABLE IF NOT EXISTS `account_import_log` (
     `total_rows` INT NOT NULL DEFAULT 0,
     `success_count` INT NOT NULL DEFAULT 0,
     `error_count` INT NOT NULL DEFAULT 0,
+    `error_details` TEXT NULL,
     `status` VARCHAR(50) NOT NULL DEFAULT 'PROCESSING',
     `created_by` BIGINT NOT NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -168,8 +173,26 @@ CREATE TABLE IF NOT EXISTS `payment_config` (
     `payment_timeout_minutes` INT NOT NULL DEFAULT 15,
     `bank_fee_type` VARCHAR(20) NOT NULL DEFAULT 'FIXED',
     `bank_fee_amount` DECIMAL(19, 2) NOT NULL DEFAULT 0.00,
+    `guide_content` TEXT NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `payment` (
+    `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `order_id` BIGINT NOT NULL,
+    `payment_config_id` BIGINT NULL,
+    `amount` DECIMAL(19, 2) NOT NULL,
+    `method` VARCHAR(50) NOT NULL,
+    `status` VARCHAR(50) NOT NULL DEFAULT 'PENDING',
+    `transaction_ref` VARCHAR(100) NULL,
+    `bank_code` VARCHAR(50) NULL,
+    `qr_data` TEXT NULL,
+    `expired_at` DATETIME NULL,
+    `confirmed_at` DATETIME NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (`order_id`) REFERENCES `order_table`(`id`),
+    FOREIGN KEY (`payment_config_id`) REFERENCES `payment_config`(`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `app_notifications` (
@@ -243,7 +266,7 @@ CREATE TABLE IF NOT EXISTS `maintenance_job` (
 -- 1. Tài khoản quản trị mặc định (admin / admin)
 INSERT INTO `user` (`username`, `password`, `full_name`, `email`, `role`, `is_active`) 
 VALUES ('admin', '$2a$10$t2GkjzrieJIwOX5J.eTDxedxY3kg9pCOTf3AHxJRyAZTyn3z/hEzy', 'Administrator', 'admin@botshop.com', 'ADMIN', TRUE)
-ON DUPLICATE KEY UPDATE `password`=VALUES(`password`), `role`=VALUES(`role`), `is_active`=VALUES(`is_active`);
+ON DUPLICATE KEY UPDATE `id`=`id`;
 
 -- 2. Cấu hình thanh toán mặc định
 INSERT INTO `payment_config` (`bank_name`, `account_number`, `account_holder`, `bank_code`, `is_active`, `is_default`, `webhook_provider`, `payment_timeout_minutes`, `bank_fee_type`, `bank_fee_amount`)

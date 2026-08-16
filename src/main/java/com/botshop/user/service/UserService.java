@@ -51,6 +51,10 @@ public class UserService {
                 .fullName(request.getFullName())
                 .email(request.getEmail())
                 .role(request.getRole())
+                .phoneNumber(request.getPhoneNumber())
+                .zalo(request.getZalo())
+                .telegramUsername(request.getTelegramUsername())
+                .isSupportContact(request.getIsSupportContact() != null ? request.getIsSupportContact() : true)
                 .isActive(true)
                 .build();
 
@@ -65,6 +69,12 @@ public class UserService {
 
         user.setFullName(request.getFullName());
         user.setEmail(request.getEmail());
+        user.setPhoneNumber(request.getPhoneNumber());
+        user.setZalo(request.getZalo());
+        user.setTelegramUsername(request.getTelegramUsername());
+        if (request.getIsSupportContact() != null) {
+            user.setIsSupportContact(request.getIsSupportContact());
+        }
         if (request.getTelegramChatId() != null) {
             String telegramChatId = request.getTelegramChatId().trim();
             user.setTelegramChatId(telegramChatId.isEmpty() ? null : telegramChatId);
@@ -83,6 +93,12 @@ public class UserService {
         // Cập nhật thông tin cơ bản
         user.setFullName(request.getFullName());
         user.setEmail(request.getEmail());
+        user.setPhoneNumber(request.getPhoneNumber());
+        user.setZalo(request.getZalo());
+        user.setTelegramUsername(request.getTelegramUsername());
+        if (request.getIsSupportContact() != null) {
+            user.setIsSupportContact(request.getIsSupportContact());
+        }
         if (request.getTelegramChatId() != null) {
             String telegramChatId = request.getTelegramChatId().trim();
             user.setTelegramChatId(telegramChatId.isEmpty() ? null : telegramChatId);
@@ -155,6 +171,10 @@ public class UserService {
                 .role(user.getRole())
                 .isActive(user.getIsActive())
                 .telegramChatId(user.getTelegramChatId())
+                .phoneNumber(user.getPhoneNumber())
+                .zalo(user.getZalo())
+                .telegramUsername(user.getTelegramUsername())
+                .isSupportContact(user.getIsSupportContact())
                 .createdAt(user.getCreatedAt())
                 .build();
     }

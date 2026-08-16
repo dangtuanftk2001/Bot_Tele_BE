@@ -20,4 +20,12 @@ public class UserCreateRequest {
 
     @NotNull(message = "Vai trò không được để trống")
     private Role role;
+
+    private String phoneNumber;
+
+    private String zalo;
+
+    private String telegramUsername;
+
+    private Boolean isSupportContact;
 }

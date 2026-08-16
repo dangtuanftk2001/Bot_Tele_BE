@@ -110,54 +110,8 @@ public class MenuBotHandler {
         StringBuilder sb = new StringBuilder("📞 *DANH SÁCH ADMIN HỖ TRỢ*\n\n");
         sb.append("Quý khách có thể liên hệ trực tiếp với đội ngũ hỗ trợ bên dưới:\n\n");
 
-        InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
-        List<List<InlineKeyboardButton>> rows = new ArrayList<>();
-
-        int index = 1;
-        for (User admin : supportAdmins) {
-            String roleName = admin.getRole() == Role.ADMIN ? "Quản trị viên" : "Hỗ trợ viên";
-            String name = (admin.getFullName() != null && !admin.getFullName().isBlank()) ? admin.getFullName() : admin.getUsername();
-
-            sb.append("👤 *").append(index++).append(". ").append(name).append("* (").append(roleName).append(")\n");
-            if (admin.getPhoneNumber() != null && !admin.getPhoneNumber().isBlank()) {
-                sb.append("• 📱 SĐT: `").append(admin.getPhoneNumber().trim()).append("`\n");
-            }
-            if (admin.getZalo() != null && !admin.getZalo().isBlank()) {
-                sb.append("• 💬 Zalo: `").append(admin.getZalo().trim()).append("`\n");
-            }
-            if (admin.getTelegramUsername() != null && !admin.getTelegramUsername().isBlank()) {
-                String teleUser = admin.getTelegramUsername().trim();
-                if (!teleUser.startsWith("@")) {
-                    teleUser = "@" + teleUser;
-                }
-                sb.append("• ✈️ Telegram: ").append(teleUser).append("\n");
-            }
-            sb.append("\n");
-
-            // Nút bấm 1-chạm Zalo / Telegram
-            List<InlineKeyboardButton> row = new ArrayList<>();
-            if (admin.getTelegramUsername() != null && !admin.getTelegramUsername().isBlank()) {
-                String cleanTele = admin.getTelegramUsername().replace("@", "").trim();
-                InlineKeyboardButton teleBtn = new InlineKeyboardButton();
-                teleBtn.setText("✈️ Tele " + name);
-                teleBtn.setUrl("https://t.me/" + cleanTele);
-                row.add(teleBtn);
-            }
-            if (admin.getZalo() != null && !admin.getZalo().isBlank()) {
-                String zaloVal = admin.getZalo().trim();
-                String zaloUrl = zaloVal.startsWith("http") ? zaloVal : "https://zalo.me/" + zaloVal.replaceAll("[^0-9]", "");
-                InlineKeyboardButton zaloBtn = new InlineKeyboardButton();
-                zaloBtn.setText("💬 Zalo " + name);
-                zaloBtn.setUrl(zaloUrl);
-                row.add(zaloBtn);
-            }
-            if (!row.isEmpty()) {
-                rows.add(row);
-            }
-        }
-
-        markup.setKeyboard(rows);
-        messageSender.sendMessageWithMarkup(sender, chatId, sb.toString(), rows.isEmpty() ? null : markup);
+        InlineKeyboardMarkup markup = messageSender.buildAdminContactKeyboard();
+        messageSender.sendMessageWithMarkup(sender, chatId, sb.toString(), markup);
     }
 
     public void handleBroadcastCommand(AbsSender sender, long chatId, String messageText) {

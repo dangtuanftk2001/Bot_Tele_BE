@@ -22,4 +22,12 @@ public class UserUpdateRequest {
     private String newPassword;
     
     private String telegramChatId;
+    
+    private String phoneNumber;
+    
+    private String zalo;
+    
+    private String telegramUsername;
+    
+    private Boolean isSupportContact;
 }

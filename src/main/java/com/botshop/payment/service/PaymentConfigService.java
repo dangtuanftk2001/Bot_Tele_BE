@@ -46,6 +46,7 @@ public class PaymentConfigService {
         if (config.getPaymentTimeoutMinutes() != null) target.setPaymentTimeoutMinutes(config.getPaymentTimeoutMinutes());
         if (config.getBankFeeType() != null) target.setBankFeeType(config.getBankFeeType());
         if (config.getBankFeeAmount() != null) target.setBankFeeAmount(config.getBankFeeAmount());
+        if (config.getGuideContent() != null) target.setGuideContent(config.getGuideContent());
 
         // Chỉ cập nhật webhookApiKey nếu admin thực sự nhập giá trị mới (không bị null/rỗng ghi đè)
         if (config.getWebhookApiKey() != null && !config.getWebhookApiKey().trim().isEmpty()) {

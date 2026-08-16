@@ -16,13 +16,63 @@ import java.util.ArrayList;
 import java.util.List;
 import com.botshop.order.entity.OrderTable;
 
+import com.botshop.user.User;
+import com.botshop.user.UserRepository;
+
 @Component
 public class BotMessageSender {
 
     private final BotConfig botConfig;
+    private final UserRepository userRepository;
 
-    public BotMessageSender(BotConfig botConfig) {
+    public BotMessageSender(BotConfig botConfig, UserRepository userRepository) {
         this.botConfig = botConfig;
+        this.userRepository = userRepository;
+    }
+
+    public InlineKeyboardMarkup buildAdminContactKeyboard() {
+        if (userRepository == null) {
+            return null;
+        }
+        List<User> supportAdmins = userRepository.findByIsActiveTrueAndIsSupportContactTrueOrderByIdAsc();
+        if (supportAdmins == null || supportAdmins.isEmpty()) {
+            return null;
+        }
+
+        InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
+        List<List<InlineKeyboardButton>> rows = new ArrayList<>();
+
+        for (User admin : supportAdmins) {
+            String name = (admin.getFullName() != null && !admin.getFullName().isBlank()) ? admin.getFullName() : admin.getUsername();
+            List<InlineKeyboardButton> row = new ArrayList<>();
+
+            if (admin.getTelegramUsername() != null && !admin.getTelegramUsername().isBlank()) {
+                String cleanTele = admin.getTelegramUsername().replace("@", "").trim();
+                InlineKeyboardButton teleBtn = new InlineKeyboardButton();
+                teleBtn.setText("✈️ Tele " + name);
+                teleBtn.setUrl("https://t.me/" + cleanTele);
+                row.add(teleBtn);
+            }
+
+            if (admin.getZalo() != null && !admin.getZalo().isBlank()) {
+                String zaloVal = admin.getZalo().trim();
+                String zaloUrl = zaloVal.startsWith("http") ? zaloVal : "https://zalo.me/" + zaloVal.replaceAll("[^0-9]", "");
+                InlineKeyboardButton zaloBtn = new InlineKeyboardButton();
+                zaloBtn.setText("💬 Zalo " + name);
+                zaloBtn.setUrl(zaloUrl);
+                row.add(zaloBtn);
+            }
+
+            if (!row.isEmpty()) {
+                rows.add(row);
+            }
+        }
+
+        if (rows.isEmpty()) {
+            return null;
+        }
+        markup.setKeyboard(rows);
+        return markup;
     }
 
     public Integer sendMessageToUser(AbsSender sender, long chatId, String textToSend) {

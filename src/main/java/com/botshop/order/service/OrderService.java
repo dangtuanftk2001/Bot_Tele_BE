@@ -23,6 +23,7 @@ import com.botshop.bot.BotShopTelegramBot;
 import com.botshop.notification.service.NotificationService;
 import com.botshop.wallet.entity.WalletTransaction;
 import com.botshop.wallet.service.WalletService;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
@@ -447,12 +448,14 @@ public class OrderService {
                             + "• *Tổng tiền:* *%,d đ*\n"
                             + "• *Hình thức:* Giao hàng thủ công\n\n"
                             + "⏳ _Đơn hàng của bạn đã được tiếp nhận và đang được xử lý. Admin sẽ gửi tài khoản trực tiếp qua tin nhắn này trong thời gian sớm nhất!_\n\n"
-                            + "📞 _Nếu cần hỗ trợ gấp, vui lòng sử dụng lệnh /help hoặc bấm 'Liên hệ Admin'._",
+                            + "📞 _Nếu cần hỗ trợ gấp hoặc gửi thông tin đơn hàng, bạn có thể bấm nút liên hệ Admin bên dưới:_",
                     order.getOrderCode(),
                     productInfo.toString(),
                     order.getTotalAmount().longValue()
             );
-            messageSender.sendMessageToUser(bot, customerTelegramId, message);
+
+            InlineKeyboardMarkup markup = messageSender.buildAdminContactKeyboard();
+            messageSender.sendMessageWithMarkup(bot, customerTelegramId, message, markup);
         } catch (Exception ex) {
             log.error("Không thể gửi tin nhắn Telegram thông báo đơn hàng thủ công cho customer {}: {}", customerTelegramId, ex.getMessage());
         }

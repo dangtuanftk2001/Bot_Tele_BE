@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.Collections;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -120,7 +120,9 @@ public class CheckoutProcessor {
         item.setUnitPrice(unitPrice);
         item.setSubtotal(subtotal);
         item = orderItemRepository.saveAndFlush(item);
-        order.setItems(Collections.singletonList(item));
+        List<OrderItem> itemList = new ArrayList<>();
+        itemList.add(item);
+        order.setItems(itemList);
 
         // Quản lý tồn kho & Reservation
         if ("AUTO".equalsIgnoreCase(product.getDeliveryMode())) {

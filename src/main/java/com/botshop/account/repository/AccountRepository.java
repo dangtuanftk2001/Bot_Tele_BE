@@ -17,6 +17,7 @@ import java.util.Optional;
 public interface AccountRepository extends JpaRepository<Account, Long>, JpaSpecificationExecutor<Account> {
     List<Account> findByProductIdAndStatus(Long productId, String status);
     long countByProductIdAndStatus(Long productId, String status);
+    long countByStatus(String status);
     List<Account> findTop10ByProductIdAndStatusOrderByIdAsc(Long productId, String status);
     List<Account> findByOrderItemId(Long orderItemId);
 

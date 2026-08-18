@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -58,6 +60,20 @@ public class OrderTable {
 
     @Column(name = "telegram_message_id")
     private Integer telegramMessageId;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "delivery_source", length = 20)
+    private com.botshop.order.enums.DeliverySource deliverySource;
+
+    @Column(name = "manual_delivery_content", columnDefinition = "TEXT")
+    private String manualDeliveryContent;
+
+    @Column(name = "manually_delivered_by", length = 100)
+    private String manuallyDeliveredBy;
+
+    @Column(name = "manually_delivered_at")
+    private LocalDateTime manuallyDeliveredAt;
 
     @Column(columnDefinition = "TEXT")
     private String adminNote;

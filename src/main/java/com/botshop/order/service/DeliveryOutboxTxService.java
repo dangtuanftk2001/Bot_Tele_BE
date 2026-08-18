@@ -1,18 +1,33 @@
 package com.botshop.order.service;
 
+import com.botshop.account.entity.Account;
+import com.botshop.account.repository.AccountRepository;
+import com.botshop.account.service.AccountReservationService;
 import com.botshop.notification.service.NotificationService;
+import com.botshop.order.dto.manual.AvailableAccountDto;
+import com.botshop.order.dto.manual.AvailableAccountPageDto;
+import com.botshop.order.dto.manual.CompleteManualDeliveryRequest;
+import com.botshop.order.dto.manual.ReservedAccountDto;
 import com.botshop.order.entity.DeliveryOutbox;
+import com.botshop.order.entity.OrderItem;
 import com.botshop.order.entity.OrderTable;
+import com.botshop.order.enums.DeliverySource;
 import com.botshop.order.repository.DeliveryOutboxRepository;
+import com.botshop.order.repository.OrderItemRepository;
 import com.botshop.order.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 @Slf4j
@@ -24,6 +39,9 @@ public class DeliveryOutboxTxService {
 
     private final DeliveryOutboxRepository outboxRepository;
     private final OrderRepository orderRepository;
+    private final OrderItemRepository orderItemRepository;
+    private final AccountRepository accountRepository;
+    private final AccountReservationService accountReservationService;
     private final NotificationService notificationService;
 
     @Transactional
@@ -95,7 +113,6 @@ public class DeliveryOutboxTxService {
 
     @Transactional
     public void retryDelivery(Long orderId) {
-        // Keep lock ordering consistent with the worker: outbox first, then order.
         DeliveryOutbox outbox = outboxRepository.findByOrderIdForUpdate(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy outbox của đơn hàng #" + orderId));
         if (!"FAILED".equals(outbox.getStatus())) {
@@ -120,35 +137,225 @@ public class DeliveryOutboxTxService {
         orderRepository.save(order);
     }
 
-    @Transactional
-    public void markManuallyDelivered(Long orderId, String note) {
-        // AUTO orders have an outbox, so lock it before the order just like the worker does.
-        DeliveryOutbox outbox = outboxRepository.findByOrderIdForUpdate(orderId).orElse(null);
-        OrderTable order = orderRepository.findByIdForUpdate(orderId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng #" + orderId));
+    // 1. Lấy danh sách tài khoản khả dụng (có phân trang & che mờ password)
+    @Transactional(readOnly = true)
+    public AvailableAccountPageDto getAvailableAccountsForItem(Long orderId, Long orderItemId, int page, int size) {
+        OrderTable order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy đơn hàng #" + orderId));
 
-        boolean validAutoFailure = "AUTO".equalsIgnoreCase(order.getDeliveryMode())
-                && "DELIVERY_FAILED".equals(order.getStatus())
-                && outbox != null
-                && "FAILED".equals(outbox.getStatus());
-        boolean validManualDelivery = "MANUAL".equalsIgnoreCase(order.getDeliveryMode())
-                && "PAID_MANUAL_PENDING".equals(order.getStatus())
-                && outbox == null;
+        OrderItem item = orderItemRepository.findById(orderItemId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy OrderItem #" + orderItemId));
 
-        if (!validAutoFailure && !validManualDelivery) {
-            throw new IllegalStateException("Trạng thái đơn hàng không hợp lệ để đánh dấu đã giao thủ công");
+        if (!item.getOrder().getId().equals(orderId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "OrderItem không thuộc đơn hàng này");
         }
 
-        if (validAutoFailure) {
-            outbox.setStatus("MANUALLY_DELIVERED");
-            outbox.setLockToken(null);
-            outbox.setLockedUntil(null);
-            outboxRepository.save(outbox);
+        boolean valid = "MANUAL".equalsIgnoreCase(order.getDeliveryMode())
+                && "PAID_MANUAL_PENDING".equals(order.getStatus());
+
+        if (!valid) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn hàng không ở trạng thái được phép chọn tài khoản từ kho");
+        }
+
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        Pageable pageable = PageRequest.of(safePage, safeSize);
+        Page<Account> accountPage = accountRepository.findPageByProductIdAndStatus(item.getProduct().getId(), "AVAILABLE", pageable);
+
+        String formatString = item.getProduct() != null ? item.getProduct().getAccountFormat() : null;
+        List<String> schema = (formatString != null && !formatString.trim().isEmpty())
+                ? Arrays.stream(formatString.split("\\|")).map(String::trim).toList()
+                : List.of("Tài khoản", "Mật khẩu");
+
+        List<AvailableAccountDto> dtos = accountPage.getContent().stream().map(acc -> {
+            List<String> raw = acc.getAccountData() != null ? acc.getAccountData() : List.of();
+            List<String> masked = new ArrayList<>();
+            for (int i = 0; i < raw.size(); i++) {
+                String field = i < schema.size() ? schema.get(i).toLowerCase() : "";
+                String val = raw.get(i);
+                if (field.contains("pass") || field.contains("mật khẩu") || field.contains("2fa") || field.contains("secret") || field.contains("token")) {
+                    masked.add("••••••••");
+                } else {
+                    masked.add(val);
+                }
+            }
+            return new AvailableAccountDto(acc.getId(), schema, masked);
+        }).toList();
+
+        return new AvailableAccountPageDto(dtos, accountPage.getTotalElements(), safePage, safeSize, accountPage.getTotalPages());
+    }
+
+    // 2. Giữ chỗ tài khoản (Lock Order -> OrderItem -> Account)
+    @Transactional
+    public ReservedAccountDto reserveAccountForItem(Long orderId, Long orderItemId, Long accountId) {
+        OrderTable order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy đơn hàng #" + orderId));
+
+        boolean valid = "MANUAL".equalsIgnoreCase(order.getDeliveryMode())
+                && "PAID_MANUAL_PENDING".equals(order.getStatus());
+        if (!valid) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Chỉ đơn giao thủ công đang chờ giao mới được chọn tài khoản từ kho");
+        }
+
+        OrderItem item = orderItemRepository.findByIdForUpdate(orderItemId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy OrderItem #" + orderItemId));
+        if (!item.getOrder().getId().equals(orderId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "OrderItem không thuộc đơn hàng này");
+        }
+
+        List<Account> currentReserved = accountRepository.findByOrderItemIdAndStatusForUpdate(item.getId(), "RESERVED");
+        if (currentReserved.size() >= item.getQuantity()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Đã chọn đủ số lượng tài khoản cho mục này (" + item.getQuantity() + ")");
+        }
+
+        Account targetAccount = accountRepository.findByIdForUpdate(accountId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản #" + accountId));
+
+        if (!targetAccount.getProduct().getId().equals(item.getProduct().getId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Tài khoản không thuộc sản phẩm của đơn hàng");
+        }
+
+        if (!"AVAILABLE".equals(targetAccount.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Tài khoản vừa được sử dụng bởi giao dịch khác");
+        }
+
+        targetAccount.setStatus("RESERVED");
+        targetAccount.setOrderItem(item);
+        accountRepository.save(targetAccount);
+
+        String formatString = item.getProduct() != null ? item.getProduct().getAccountFormat() : null;
+        List<String> schema = (formatString != null && !formatString.trim().isEmpty())
+                ? Arrays.stream(formatString.split("\\|")).map(String::trim).toList()
+                : List.of("Tài khoản", "Mật khẩu");
+
+        return new ReservedAccountDto(targetAccount.getId(), item.getId(), schema, targetAccount.getAccountData(), "RESERVED");
+    }
+
+    // 3. Bỏ chọn tài khoản (Lock Order -> OrderItem -> Account)
+    @Transactional
+    public void releaseReservedAccount(Long orderId, Long orderItemId, Long accountId) {
+        OrderTable order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy đơn hàng #" + orderId));
+
+        boolean valid = "MANUAL".equalsIgnoreCase(order.getDeliveryMode())
+                && "PAID_MANUAL_PENDING".equals(order.getStatus());
+        if (!valid) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn hàng không còn được phép hoàn tài khoản");
+        }
+
+        OrderItem item = orderItemRepository.findByIdForUpdate(orderItemId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy OrderItem #" + orderItemId));
+        if (!item.getOrder().getId().equals(orderId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "OrderItem không thuộc đơn hàng này");
+        }
+
+        Account account = accountRepository.findByIdForUpdate(accountId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản #" + accountId));
+
+        boolean belongsToItem = account.getOrderItem() != null && account.getOrderItem().getId().equals(orderItemId);
+        if (!"RESERVED".equals(account.getStatus()) || !belongsToItem) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Tài khoản không được giữ bởi mục đơn hàng này");
+        }
+
+        account.setStatus("AVAILABLE");
+        account.setOrderItem(null);
+        accountRepository.save(account);
+    }
+
+    // 4. Hoàn tất đơn MANUAL (Lock OrderTable -> OrderItem ORDER BY id ASC -> Account ORDER BY id ASC)
+    @Transactional
+    public void completeManualDelivery(Long orderId, CompleteManualDeliveryRequest request, String adminUsername) {
+        OrderTable order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy đơn hàng #" + orderId));
+
+        // Idempotent Check
+        if ("COMPLETED".equals(order.getStatus())) {
+            if (order.getDeliverySource() == request.source()) {
+                return;
+            }
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn hàng đã hoàn tất với nguồn giao khác");
+        }
+
+        boolean valid = "MANUAL".equalsIgnoreCase(order.getDeliveryMode())
+                && "PAID_MANUAL_PENDING".equals(order.getStatus());
+        if (!valid) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Trạng thái đơn hàng không hợp lệ để xử lý giao thủ công");
+        }
+
+        List<OrderItem> items = orderItemRepository.findByOrderIdOrderByIdAscForUpdate(orderId);
+
+        if (request.source() == DeliverySource.INVENTORY) {
+            for (OrderItem item : items) {
+                List<Account> reserved = accountRepository.findByOrderItemIdAndStatusForUpdate(item.getId(), "RESERVED");
+                if (reserved.size() != item.getQuantity()) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Sản phẩm " + item.getProduct().getName() + " chưa được chọn đủ tài khoản (" + reserved.size() + "/" + item.getQuantity() + ")");
+                }
+                for (Account acc : reserved) {
+                    acc.setStatus("SOLD");
+                    acc.setSoldAt(LocalDateTime.now());
+                    accountRepository.save(acc);
+                }
+            }
+            order.setManualDeliveryContent(null);
+        } else {
+            if (request.content() == null || request.content().trim().isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nội dung giao hàng tự nhập không được để trống");
+            }
+            if (request.content().length() > 10_000) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nội dung giao hàng quá dài (tối đa 10.000 ký tự)");
+            }
+
+            boolean hasReserved = items.stream().anyMatch(i -> !accountRepository.findByOrderItemIdAndStatus(i.getId(), "RESERVED").isEmpty());
+            if (hasReserved) {
+                if (!request.releaseExistingReservations()) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn hàng đang giữ tài khoản trong kho. Cần xác nhận hoàn kho trước khi chuyển sang tự nhập");
+                }
+                accountReservationService.releaseReservedAccounts(items);
+            }
+            order.setManualDeliveryContent(request.content().trim());
         }
 
         order.setStatus("COMPLETED");
+        order.setDeliverySource(request.source());
+        order.setManuallyDeliveredBy(adminUsername);
+        order.setManuallyDeliveredAt(LocalDateTime.now());
+        orderRepository.save(order);
+    }
+
+    // 5. Đánh dấu đã xử lý giao tay cho đơn AUTO bị lỗi (Idempotent)
+    @Transactional
+    public void markManuallyDelivered(Long orderId, String note, String adminUsername) {
+        DeliveryOutbox outbox = outboxRepository.findByOrderIdForUpdate(orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy DeliveryOutbox của đơn #" + orderId));
+
+        OrderTable order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy đơn hàng #" + orderId));
+
+        // Idempotent Check
+        if ("COMPLETED".equals(order.getStatus()) && "MANUALLY_DELIVERED".equals(outbox.getStatus())) {
+            return;
+        }
+
+        boolean valid = "AUTO".equalsIgnoreCase(order.getDeliveryMode())
+                && "DELIVERY_FAILED".equals(order.getStatus())
+                && "FAILED".equals(outbox.getStatus());
+
+        if (!valid) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Chỉ có thể xử lý giao tay cho đơn AUTO gửi thất bại");
+        }
+
+        outbox.setStatus("MANUALLY_DELIVERED");
+        outbox.setLockToken(null);
+        outbox.setLockedUntil(null);
+        outboxRepository.save(outbox);
+
+        order.setStatus("COMPLETED");
+        order.setDeliverySource(DeliverySource.INVENTORY);
+        order.setManuallyDeliveredBy(adminUsername);
+        order.setManuallyDeliveredAt(LocalDateTime.now());
+
         if (note != null && !note.trim().isEmpty()) {
-            order.setAdminNote((order.getAdminNote() != null ? order.getAdminNote() + " | " : "") + note.trim());
+            order.setAdminNote((order.getAdminNote() == null ? "" : order.getAdminNote() + " | ") + note.trim());
         }
         orderRepository.save(order);
     }

@@ -18,4 +18,5 @@ public class OrderItemDto {
     private BigDecimal unitPrice;
     private BigDecimal subtotal;
     private List<List<String>> deliveredAccounts;
+    private List<com.botshop.order.dto.manual.ReservedAccountDto> reservedAccounts;
 }

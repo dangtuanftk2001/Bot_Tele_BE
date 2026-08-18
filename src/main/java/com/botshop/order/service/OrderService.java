@@ -58,6 +58,7 @@ public class OrderService {
     private final NotificationService notificationService;
     private final BotMessageSender messageSender;
     private final BotShopTelegramBot bot;
+    private final com.botshop.account.service.AccountReservationService accountReservationService;
     private final TelegramCustomerRepository customerRepository;
 
     public OrderService(OrderRepository orderRepository,
@@ -69,6 +70,7 @@ public class OrderService {
                         NotificationService notificationService,
                         BotMessageSender messageSender,
                         @Lazy BotShopTelegramBot bot,
+                        com.botshop.account.service.AccountReservationService accountReservationService,
                         TelegramCustomerRepository customerRepository) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
@@ -79,6 +81,7 @@ public class OrderService {
         this.notificationService = notificationService;
         this.messageSender = messageSender;
         this.bot = bot;
+        this.accountReservationService = accountReservationService;
         this.customerRepository = customerRepository;
     }
 
@@ -102,13 +105,33 @@ public class OrderService {
 
     private OrderDetailDto convertToDetailDto(OrderTable order) {
         List<OrderItemDto> itemDtos = new ArrayList<>();
-        List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
+        List<OrderItem> items = orderItemRepository.findByOrderIdOrderByIdAsc(order.getId());
         for (OrderItem item : items) {
             List<Account> accounts = accountRepository.findByOrderItemId(item.getId());
-            List<List<String>> deliveredData = new ArrayList<>();
-            for (Account acc : accounts) {
-                deliveredData.add(acc.getAccountData());
-            }
+            
+            // 1. deliveredAccounts: Chỉ lấy các tài khoản đã SOLD
+            List<List<String>> deliveredData = accounts.stream()
+                    .filter(acc -> "SOLD".equals(acc.getStatus()))
+                    .map(Account::getAccountData)
+                    .collect(java.util.stream.Collectors.toList());
+
+            // 2. reservedAccounts: Lấy các tài khoản đang RESERVED
+            String formatString = item.getProduct() != null ? item.getProduct().getAccountFormat() : null;
+            List<String> schema = (formatString != null && !formatString.trim().isEmpty())
+                    ? java.util.Arrays.stream(formatString.split("\\|")).map(String::trim).toList()
+                    : List.of("Tài khoản", "Mật khẩu");
+
+            List<com.botshop.order.dto.manual.ReservedAccountDto> reservedDtos = accounts.stream()
+                    .filter(acc -> "RESERVED".equals(acc.getStatus()))
+                    .map(acc -> new com.botshop.order.dto.manual.ReservedAccountDto(
+                            acc.getId(),
+                            item.getId(),
+                            schema,
+                            acc.getAccountData(),
+                            "RESERVED"
+                    ))
+                    .collect(java.util.stream.Collectors.toList());
+
             itemDtos.add(OrderItemDto.builder()
                     .id(item.getId())
                     .productId(item.getProduct().getId())
@@ -117,6 +140,7 @@ public class OrderService {
                     .unitPrice(item.getUnitPrice())
                     .subtotal(item.getSubtotal())
                     .deliveredAccounts(deliveredData)
+                    .reservedAccounts(reservedDtos)
                     .build());
         }
 
@@ -142,6 +166,10 @@ public class OrderService {
                 .status(order.getStatus())
                 .deliveryMode(order.getDeliveryMode())
                 .paymentMethod(order.getPaymentMethod())
+                .deliverySource(order.getDeliverySource())
+                .manualDeliveryContent(order.getManualDeliveryContent())
+                .manuallyDeliveredBy(order.getManuallyDeliveredBy())
+                .manuallyDeliveredAt(order.getManuallyDeliveredAt())
                 .adminNote(order.getAdminNote())
                 .createdAt(order.getCreatedAt())
                 .items(itemDtos)
@@ -337,6 +365,7 @@ public class OrderService {
                     if (item.getProduct() != null) {
                         productRepository.releaseManualStock(item.getProduct().getId(), item.getQuantity());
                     }
+                    accountReservationService.releaseReservedAccounts(List.of(item));
                 }
             }
         }

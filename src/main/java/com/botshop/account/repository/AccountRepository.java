@@ -2,6 +2,7 @@ package com.botshop.account.repository;
 
 import com.botshop.account.entity.Account;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -15,6 +16,21 @@ import java.util.Optional;
 
 @Repository
 public interface AccountRepository extends JpaRepository<Account, Long>, JpaSpecificationExecutor<Account> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM Account a WHERE a.id = :id")
+    Optional<Account> findByIdForUpdate(@Param("id") Long id);
+
+    @Query("""
+        SELECT a FROM Account a 
+        WHERE a.product.id = :productId AND a.status = :status 
+        ORDER BY a.id ASC
+    """)
+    Page<Account> findPageByProductIdAndStatus(
+        @Param("productId") Long productId, 
+        @Param("status") String status, 
+        Pageable pageable
+    );
     List<Account> findByProductIdAndStatus(Long productId, String status);
     long countByProductIdAndStatus(Long productId, String status);
     long countByStatus(String status);

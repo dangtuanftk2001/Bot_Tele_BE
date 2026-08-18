@@ -26,6 +26,10 @@ public class OrderDetailDto {
     private String deliveryMode;
     private String paymentMethod;
     private String adminNote;
+    private com.botshop.order.enums.DeliverySource deliverySource;
+    private String manualDeliveryContent;
+    private String manuallyDeliveredBy;
+    private LocalDateTime manuallyDeliveredAt;
     private LocalDateTime createdAt;
     private List<OrderItemDto> items;
 
@@ -53,6 +57,10 @@ public class OrderDetailDto {
                 .status(entity.getStatus())
                 .deliveryMode(entity.getDeliveryMode())
                 .paymentMethod(entity.getPaymentMethod())
+                .deliverySource(entity.getDeliverySource())
+                .manualDeliveryContent(entity.getManualDeliveryContent())
+                .manuallyDeliveredBy(entity.getManuallyDeliveredBy())
+                .manuallyDeliveredAt(entity.getManuallyDeliveredAt())
                 .adminNote(entity.getAdminNote())
                 .createdAt(entity.getCreatedAt())
                 .items(entity.getItems() == null ? null : entity.getItems().stream()

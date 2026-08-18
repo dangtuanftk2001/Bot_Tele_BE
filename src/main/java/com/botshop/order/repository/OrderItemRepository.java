@@ -21,6 +21,17 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
     boolean existsActiveOrdersByProductId(@Param("productId") Long productId, @Param("statuses") java.util.Collection<String> statuses);
 
     boolean existsByProductId(Long productId);
+
+    @Query("SELECT oi.product.id as productId, oi.product.name as productName, SUM(oi.quantity) as quantity, SUM(oi.subtotal) as revenue " +
+           "FROM OrderItem oi JOIN oi.order o " +
+           "WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses " +
+           "GROUP BY oi.product.id, oi.product.name " +
+           "ORDER BY SUM(oi.quantity) DESC")
+    java.util.List<com.botshop.order.repository.projection.TopProductProjection> findTopSellingProducts(
+            @Param("start") java.time.LocalDateTime start,
+            @Param("end") java.time.LocalDateTime end,
+            @Param("statuses") java.util.Collection<String> statuses,
+            org.springframework.data.domain.Pageable pageable);
 }
 
 

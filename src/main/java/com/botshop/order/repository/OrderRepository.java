@@ -11,8 +11,12 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import com.botshop.order.repository.projection.OrderTimeRecordProjection;
+import com.botshop.order.repository.projection.PaymentMethodProjection;
+import com.botshop.order.repository.projection.TimelineBucketProjection;
 
 @Repository
 public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpecificationExecutor<OrderTable> {
@@ -40,4 +44,46 @@ public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpe
     
     @Query("SELECT COALESCE(SUM(o.totalAmount),0) FROM OrderTable o WHERE o.status = 'COMPLETED' AND o.createdAt >= :since")
     BigDecimal sumRevenueAfter(@Param("since") LocalDateTime since);
+
+    @Query("SELECT COALESCE(SUM(o.totalAmount), 0) FROM OrderTable o WHERE o.status IN :statuses")
+    BigDecimal sumRevenueByStatuses(@Param("statuses") Collection<String> statuses);
+
+    @Query("SELECT COALESCE(SUM(o.totalAmount), 0) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
+    BigDecimal sumRevenueBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
+
+    @Query("SELECT COUNT(o) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
+    Long countPaidOrdersBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
+
+    @Query("SELECT COUNT(o) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end")
+    Long countCreatedOrdersBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    @Query("SELECT o.createdAt as createdAt, o.totalAmount as totalAmount FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
+    List<OrderTimeRecordProjection> findPaidOrdersInPeriod(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
+
+    @Query("SELECT o.paymentMethod as paymentMethod, COUNT(o) as orderCount, COALESCE(SUM(o.totalAmount), 0) as revenue FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses GROUP BY o.paymentMethod")
+    List<PaymentMethodProjection> findPaymentMethodStatsBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
+
+    @Query(value = "SELECT DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%H:00') AS bucketKey, " +
+                   "COALESCE(SUM(o.total_amount), 0) AS revenue, COUNT(o.id) AS orderCount " +
+                   "FROM order_table o " +
+                   "WHERE o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
+                   "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%H:00') " +
+                   "ORDER BY bucketKey", nativeQuery = true)
+    List<TimelineBucketProjection> aggregateHourlyTimeline(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
+
+    @Query(value = "SELECT DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m-%d') AS bucketKey, " +
+                   "COALESCE(SUM(o.total_amount), 0) AS revenue, COUNT(o.id) AS orderCount " +
+                   "FROM order_table o " +
+                   "WHERE o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
+                   "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m-%d') " +
+                   "ORDER BY bucketKey", nativeQuery = true)
+    List<TimelineBucketProjection> aggregateDailyTimeline(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
+
+    @Query(value = "SELECT DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m') AS bucketKey, " +
+                   "COALESCE(SUM(o.total_amount), 0) AS revenue, COUNT(o.id) AS orderCount " +
+                   "FROM order_table o " +
+                   "WHERE o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
+                   "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m') " +
+                   "ORDER BY bucketKey", nativeQuery = true)
+    List<TimelineBucketProjection> aggregateMonthlyTimeline(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
 }

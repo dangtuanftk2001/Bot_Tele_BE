@@ -24,23 +24,33 @@ import java.util.stream.Collectors;
 import com.botshop.payment.entity.PaymentConfig;
 import com.botshop.payment.repository.PaymentConfigRepository;
 
+import com.botshop.notification.event.AdminNotificationEvent;
+import org.springframework.context.ApplicationEventPublisher;
+import lombok.RequiredArgsConstructor;
+
 @Service
 public class ProductService {
 
-    @Autowired
-    private ProductRepository productRepository;
+    private final ProductRepository productRepository;
+    private final CategoryRepository categoryRepository;
+    private final OrderItemRepository orderItemRepository;
+    private final AccountRepository accountRepository;
+    private final PaymentConfigRepository paymentConfigRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
-    @Autowired
-    private CategoryRepository categoryRepository;
-
-    @Autowired
-    private OrderItemRepository orderItemRepository;
-
-    @Autowired
-    private AccountRepository accountRepository;
-
-    @Autowired
-    private PaymentConfigRepository paymentConfigRepository;
+    public ProductService(ProductRepository productRepository,
+                          CategoryRepository categoryRepository,
+                          OrderItemRepository orderItemRepository,
+                          AccountRepository accountRepository,
+                          PaymentConfigRepository paymentConfigRepository,
+                          ApplicationEventPublisher eventPublisher) {
+        this.productRepository = productRepository;
+        this.categoryRepository = categoryRepository;
+        this.orderItemRepository = orderItemRepository;
+        this.accountRepository = accountRepository;
+        this.paymentConfigRepository = paymentConfigRepository;
+        this.eventPublisher = eventPublisher;
+    }
 
     public int getAvailableStock(Product product) {
         if (product == null) return 0;
@@ -132,8 +142,18 @@ public class ProductService {
         Category category = resolveCategory(productDto.getCategoryId());
 
         Product product = mapToEntity(productDto, category);
-        product = productRepository.save(product);
-        return mapToDto(product);
+        Product savedProduct = productRepository.save(product);
+        
+        long priceLong = savedProduct.getPrice() != null ? savedProduct.getPrice().longValue() : 0L;
+        String formattedPrice = java.text.NumberFormat.getInstance(java.util.Locale.forLanguageTag("vi-VN")).format(priceLong);
+        eventPublisher.publishEvent(new AdminNotificationEvent(
+                "Sản phẩm mới",
+                "Admin vừa tạo sản phẩm: " + savedProduct.getName() + " (Giá: " + formattedPrice + "đ)",
+                "PRODUCT",
+                String.valueOf(savedProduct.getId())
+        ));
+
+        return mapToDto(savedProduct);
     }
 
     @org.springframework.transaction.annotation.Transactional

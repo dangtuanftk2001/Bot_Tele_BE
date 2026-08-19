@@ -28,11 +28,19 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 public class AccountService {
 
     private final AccountRepository accountRepository;
     private final ProductRepository productRepository;
+    private final org.springframework.context.ApplicationEventPublisher eventPublisher;
+
+    public AccountService(AccountRepository accountRepository,
+                          ProductRepository productRepository,
+                          org.springframework.context.ApplicationEventPublisher eventPublisher) {
+        this.accountRepository = accountRepository;
+        this.productRepository = productRepository;
+        this.eventPublisher = eventPublisher;
+    }
 
     public static String calculateFingerprint(List<String> data) {
         if (data == null || data.isEmpty()) return null;
@@ -104,6 +112,14 @@ public class AccountService {
 
         account = accountRepository.save(account);
         updateProductStock(product);
+
+        eventPublisher.publishEvent(new com.botshop.notification.event.AdminNotificationEvent(
+                "Nhập kho thành công",
+                "Đã thêm 1 tài khoản vào sản phẩm \"" + product.getName() + "\"",
+                "INVENTORY",
+                String.valueOf(product.getId())
+        ));
+
         return mapToDto(account);
     }
 
@@ -136,6 +152,13 @@ public class AccountService {
         if (!accounts.isEmpty()) {
             accountRepository.saveAll(accounts);
             updateProductStock(product);
+
+            eventPublisher.publishEvent(new com.botshop.notification.event.AdminNotificationEvent(
+                    "Nhập kho thành công",
+                    "Đã nạp thêm " + accounts.size() + " tài khoản vào sản phẩm \"" + product.getName() + "\"",
+                    "INVENTORY",
+                    String.valueOf(product.getId())
+            ));
         }
         return accounts.size();
     }

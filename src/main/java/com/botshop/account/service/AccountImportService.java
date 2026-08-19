@@ -21,23 +21,33 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.botshop.notification.event.AdminNotificationEvent;
+import org.springframework.context.ApplicationEventPublisher;
+import lombok.RequiredArgsConstructor;
+
 @Service
 public class AccountImportService {
 
-    @Autowired
-    private AccountRepository accountRepository;
+    private final AccountRepository accountRepository;
+    private final ProductRepository productRepository;
+    private final AccountImportLogRepository importLogRepository;
+    private final UserRepository userRepository;
+    private final AccountService accountService;
+    private final ApplicationEventPublisher eventPublisher;
 
-    @Autowired
-    private ProductRepository productRepository;
-
-    @Autowired
-    private AccountImportLogRepository importLogRepository;
-
-    @Autowired
-    private UserRepository userRepository;
-
-    @Autowired
-    private AccountService accountService;
+    public AccountImportService(AccountRepository accountRepository,
+                                ProductRepository productRepository,
+                                AccountImportLogRepository importLogRepository,
+                                UserRepository userRepository,
+                                AccountService accountService,
+                                ApplicationEventPublisher eventPublisher) {
+        this.accountRepository = accountRepository;
+        this.productRepository = productRepository;
+        this.importLogRepository = importLogRepository;
+        this.userRepository = userRepository;
+        this.accountService = accountService;
+        this.eventPublisher = eventPublisher;
+    }
 
     @Transactional
     public AccountImportLog importFromExcel(Long productId, MultipartFile file, String username) throws Exception {
@@ -99,7 +109,19 @@ public class AccountImportService {
         log.setSuccessCount(successCount);
         log.setErrorCount(errorCount);
         log.setStatus("COMPLETED");
-        return importLogRepository.save(log);
+        AccountImportLog savedLog = importLogRepository.save(log);
+
+        if (successCount > 0) {
+            String errorMsg = errorCount > 0 ? " (bỏ qua " + errorCount + " dòng lỗi/trùng)" : "";
+            eventPublisher.publishEvent(new AdminNotificationEvent(
+                    "Nhập kho Excel thành công",
+                    "Đã nạp thành công " + successCount + " tài khoản vào sản phẩm \"" + product.getName() + "\"" + errorMsg,
+                    "INVENTORY",
+                    String.valueOf(product.getId())
+            ));
+        }
+
+        return savedLog;
     }
 
     private List<List<String>> parseExcelFile(InputStream is) throws Exception {

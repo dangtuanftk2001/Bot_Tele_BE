@@ -34,6 +34,18 @@ class ProductServiceCategoryTest {
     @Mock
     private CategoryRepository categoryRepository;
 
+    @Mock
+    private com.botshop.order.repository.OrderItemRepository orderItemRepository;
+
+    @Mock
+    private com.botshop.account.repository.AccountRepository accountRepository;
+
+    @Mock
+    private com.botshop.payment.repository.PaymentConfigRepository paymentConfigRepository;
+
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
     @InjectMocks
     private ProductService productService;
 

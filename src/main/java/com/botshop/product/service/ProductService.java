@@ -114,14 +114,22 @@ public class ProductService {
         return mapToDto(product);
     }
 
+    private Category resolveCategory(Long categoryId) {
+        if (categoryId != null) {
+            return categoryRepository.findById(categoryId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Category not found with id: " + categoryId));
+        }
+        return categoryRepository.findBySlug(Category.DEFAULT_SLUG)
+                .orElseThrow(() -> new BusinessException("Danh mục mặc định chưa được khởi tạo. Vui lòng liên hệ quản trị viên!"));
+    }
+
     @org.springframework.transaction.annotation.Transactional
     public ProductDto createProduct(ProductDto productDto) {
         if (productRepository.existsBySlug(productDto.getSlug())) {
             throw new BusinessException("Slug already exists");
         }
 
-        Category category = categoryRepository.findById(productDto.getCategoryId())
-                .orElseThrow(() -> new ResourceNotFoundException("Category not found"));
+        Category category = resolveCategory(productDto.getCategoryId());
 
         Product product = mapToEntity(productDto, category);
         product = productRepository.save(product);
@@ -137,8 +145,7 @@ public class ProductService {
             throw new BusinessException("Slug already exists");
         }
 
-        Category category = categoryRepository.findById(productDto.getCategoryId())
-                .orElseThrow(() -> new ResourceNotFoundException("Category not found"));
+        Category category = resolveCategory(productDto.getCategoryId());
 
         product.setCategory(category);
         product.setName(productDto.getName());

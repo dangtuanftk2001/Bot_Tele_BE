@@ -63,6 +63,16 @@ public class CategoryService {
         Category category = categoryRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Category not found with id: " + id));
         
+        boolean isDefaultCategory = Category.DEFAULT_SLUG.equals(category.getSlug());
+
+        if (isDefaultCategory && !Category.DEFAULT_SLUG.equals(categoryDto.getSlug())) {
+            throw new BusinessException("Không thể thay đổi mã (slug) của danh mục mặc định");
+        }
+
+        if (isDefaultCategory && Boolean.FALSE.equals(categoryDto.getIsActive())) {
+            throw new BusinessException("Không thể tắt trạng thái hoạt động của danh mục mặc định");
+        }
+
         if (!category.getSlug().equals(categoryDto.getSlug()) && categoryRepository.existsBySlug(categoryDto.getSlug())) {
             throw new BusinessException("Slug already exists");
         }
@@ -78,14 +88,29 @@ public class CategoryService {
         return mapToDto(category);
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public void deleteCategory(Long id) {
-        if (!categoryRepository.existsById(id)) {
-            throw new ResourceNotFoundException("Category not found with id: " + id);
+        Category category = categoryRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Category not found with id: " + id));
+
+        if (Category.DEFAULT_SLUG.equals(category.getSlug())) {
+            throw new BusinessException("Không thể xóa danh mục mặc định \"Sản phẩm khác\"!");
         }
-        if (productRepository.existsByCategoryId(id)) {
-            throw new BusinessException("Không thể xóa danh mục này vì đang có sản phẩm thuộc danh mục. Vui lòng chuyển hoặc xóa sản phẩm trước!");
+
+        Category defaultCategory = categoryRepository.findBySlug(Category.DEFAULT_SLUG)
+                .orElseThrow(() -> new BusinessException("Danh mục mặc định chưa được khởi tạo trong hệ thống!"));
+
+        // Chuyển toàn bộ sản phẩm thuộc danh mục này sang danh mục mặc định
+        productRepository.bulkUpdateCategory(id, defaultCategory);
+
+        categoryRepository.delete(category);
+    }
+
+    public long countProductsByCategory(Long categoryId) {
+        if (!categoryRepository.existsById(categoryId)) {
+            throw new ResourceNotFoundException("Category not found with id: " + categoryId);
         }
-        categoryRepository.deleteById(id);
+        return productRepository.countByCategoryId(categoryId);
     }
 
     private CategoryDto mapToDto(Category category) {

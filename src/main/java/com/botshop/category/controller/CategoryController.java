@@ -30,6 +30,11 @@ public class CategoryController {
         return ResponseEntity.ok(categoryService.getCategoryById(id));
     }
 
+    @GetMapping("/{id}/product-count")
+    public ResponseEntity<Long> getProductCount(@PathVariable Long id) {
+        return ResponseEntity.ok(categoryService.countProductsByCategory(id));
+    }
+
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<CategoryDto> createCategory(@Valid @RequestBody CategoryDto categoryDto) {

@@ -1,5 +1,6 @@
 package com.botshop.product.repository;
 
+import com.botshop.category.entity.Category;
 import com.botshop.product.entity.Product;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -18,6 +19,12 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     boolean existsByCategoryId(Long categoryId);
     List<Product> findByCategoryIdAndIsActiveTrue(Long categoryId);
     List<Product> findByIsActiveTrue();
+
+    long countByCategoryId(Long categoryId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE Product p SET p.category = :newCategory WHERE p.category.id = :oldCategoryId")
+    int bulkUpdateCategory(@Param("oldCategoryId") Long oldCategoryId, @Param("newCategory") Category newCategory);
 
     @Modifying
     @Query("UPDATE Product p SET p.stockCount = p.stockCount - :quantity WHERE p.id = :productId AND p.stockCount >= :quantity")

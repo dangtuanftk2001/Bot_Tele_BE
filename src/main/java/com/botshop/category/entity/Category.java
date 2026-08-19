@@ -16,6 +16,9 @@ import java.time.LocalDateTime;
 @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 public class Category {
 
+    /** Slug của danh mục mặc định – dùng để tra cứu và bảo vệ toàn vẹn */
+    public static final String DEFAULT_SLUG = "other";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

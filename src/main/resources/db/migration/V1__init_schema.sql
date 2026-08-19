@@ -170,6 +170,9 @@ CREATE TABLE IF NOT EXISTS `payment_config` (
     `bank_code` VARCHAR(50),
     `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
     `is_default` BOOLEAN NOT NULL DEFAULT FALSE,
+    `default_guard` TINYINT GENERATED ALWAYS AS (
+        CASE WHEN `is_default` = TRUE THEN 1 ELSE NULL END
+    ) STORED,
     `webhook_provider` VARCHAR(50) NOT NULL DEFAULT 'NONE',
     `webhook_api_key` VARCHAR(255),
     `webhook_secret` VARCHAR(255),
@@ -179,7 +182,8 @@ CREATE TABLE IF NOT EXISTS `payment_config` (
     `bank_fee_amount` DECIMAL(19, 2) NOT NULL DEFAULT 0.00,
     `guide_content` TEXT NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY `uk_payment_config_single_default` (`default_guard`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `payment` (

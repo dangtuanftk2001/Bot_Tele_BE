@@ -31,6 +31,20 @@ public class NotificationService {
     private final UserRepository userRepository;
     private final NotificationSseService notificationSseService;
 
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public AppNotificationDto createNotificationInNewTransaction(String title, String message, String type, String referenceId) {
+        AppNotification notification = new AppNotification();
+        notification.setTitle(title);
+        notification.setMessage(message);
+        notification.setType(type);
+        notification.setReferenceId(referenceId);
+        notification = notificationRepository.saveAndFlush(notification);
+
+        AppNotificationDto dto = AppNotificationDto.fromEntity(notification);
+        dto.setRead(false);
+        return dto;
+    }
+
     @Transactional
     public void createNotification(String title, String message, String type, String referenceId) {
         AppNotification notification = new AppNotification();

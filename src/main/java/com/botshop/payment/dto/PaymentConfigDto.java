@@ -18,9 +18,8 @@ public class PaymentConfigDto {
     private Boolean isActive;
     private Boolean isDefault;
     private String webhookProvider;
-    private String webhookSecret;
-    private String webhookApiKey;
     private Boolean isWebhookApiKeyConfigured;
+    private Boolean isWebhookSecretConfigured;
     private String providerBankAccId;
     private Integer paymentTimeoutMinutes;
     private String bankFeeType;
@@ -40,9 +39,8 @@ public class PaymentConfigDto {
                 .isActive(entity.getIsActive())
                 .isDefault(entity.getIsDefault())
                 .webhookProvider(entity.getWebhookProvider())
-                .webhookSecret(entity.getWebhookSecret())
-                .webhookApiKey(null)
                 .isWebhookApiKeyConfigured(entity.getWebhookApiKey() != null && !entity.getWebhookApiKey().trim().isEmpty())
+                .isWebhookSecretConfigured(entity.getWebhookSecret() != null && !entity.getWebhookSecret().trim().isEmpty())
                 .providerBankAccId(entity.getProviderBankAccId())
                 .paymentTimeoutMinutes(entity.getPaymentTimeoutMinutes())
                 .bankFeeType(entity.getBankFeeType())

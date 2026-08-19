@@ -1,15 +1,17 @@
 package com.botshop.payment.controller;
 
-import com.botshop.payment.service.PaymentConfigService;
-import com.botshop.payment.entity.PaymentConfig;
 import com.botshop.payment.dto.PaymentConfigDto;
+import com.botshop.payment.dto.PaymentConfigSaveRequest;
+import com.botshop.payment.dto.StepUpPasswordRequest;
+import com.botshop.payment.service.PaymentConfigService;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
-import org.springframework.security.access.prepost.PreAuthorize;
-
+import java.security.Principal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,7 +20,7 @@ import java.util.Map;
 @RequestMapping("/api/v1/admin/payment-configs")
 @PreAuthorize("hasAuthority('ADMIN') or hasRole('ADMIN')")
 public class PaymentConfigController {
-    
+
     private final PaymentConfigService service;
 
     @Value("${app.base-url:}")
@@ -39,7 +41,7 @@ public class PaymentConfigController {
     @GetMapping("/webhook-info")
     public ResponseEntity<Map<String, String>> getWebhookInfo() {
         String baseUrl = "";
-        
+
         if (appBaseUrl != null && !appBaseUrl.trim().isEmpty()) {
             baseUrl = appBaseUrl.trim();
         } else if (telegramWebhookUrl != null && !telegramWebhookUrl.trim().isEmpty()) {
@@ -50,7 +52,7 @@ public class PaymentConfigController {
                 baseUrl = url;
             }
         }
-        
+
         if (baseUrl.isEmpty()) {
             try {
                 baseUrl = ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
@@ -71,8 +73,28 @@ public class PaymentConfigController {
     }
 
     @PostMapping
-    public ResponseEntity<PaymentConfigDto> createConfig(@RequestBody PaymentConfig config) {
-        return ResponseEntity.ok(service.createConfig(config));
+    public ResponseEntity<PaymentConfigDto> createConfig(
+            @Valid @RequestBody PaymentConfigSaveRequest request,
+            Principal principal
+    ) {
+        return ResponseEntity.ok(service.createConfig(request, principal.getName()));
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<PaymentConfigDto> updateConfig(
+            @PathVariable Long id,
+            @Valid @RequestBody PaymentConfigSaveRequest request,
+            Principal principal
+    ) {
+        return ResponseEntity.ok(service.updateConfig(id, request, principal.getName()));
+    }
+
+    @PutMapping("/{id}/make-default")
+    public ResponseEntity<PaymentConfigDto> makeDefault(
+            @PathVariable Long id,
+            @Valid @RequestBody StepUpPasswordRequest request,
+            Principal principal
+    ) {
+        return ResponseEntity.ok(service.makeDefault(id, request.getAdminPassword(), principal.getName()));
     }
 }
-

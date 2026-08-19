@@ -29,6 +29,7 @@ spring:
 
 server:
   port: ${PORT:8080}
+  forward-headers-strategy: framework
 
 logging:
   level:
@@ -37,6 +38,7 @@ logging:
     org.springframework.security: ${LOGGING_LEVEL_SECURITY:INFO}
 
 app:
+  base-url: ${APP_BASE_URL:}
   seed-admin:
     enabled: ${SEED_ADMIN_ENABLED:false}
     username: ${SEED_ADMIN_USERNAME:admin}

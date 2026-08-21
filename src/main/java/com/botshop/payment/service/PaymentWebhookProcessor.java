@@ -1,7 +1,6 @@
 package com.botshop.payment.service;
 
 import com.botshop.bot.BotMessageSender;
-import com.botshop.bot.BotShopTelegramBot;
 import com.botshop.order.entity.OrderTable;
 import com.botshop.order.repository.OrderRepository;
 import com.botshop.order.service.OrderCancellationService;
@@ -12,7 +11,6 @@ import com.botshop.wallet.entity.WalletTransaction;
 import com.botshop.wallet.repository.WalletTransactionRepository;
 import com.botshop.wallet.service.WalletService;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,7 +31,6 @@ public class PaymentWebhookProcessor {
     private final OrderRepository orderRepository;
     private final OrderCancellationService cancellationService;
     private final BotMessageSender messageSender;
-    private final BotShopTelegramBot bot;
     private final com.botshop.notification.service.NotificationService notificationService;
 
     private static final Pattern PAYMENT_CODE_PATTERN =
@@ -46,7 +43,6 @@ public class PaymentWebhookProcessor {
                                    OrderRepository orderRepository,
                                    OrderCancellationService cancellationService,
                                    BotMessageSender messageSender,
-                                   @Lazy BotShopTelegramBot bot,
                                    com.botshop.notification.service.NotificationService notificationService) {
         this.webhookEventRepository = webhookEventRepository;
         this.walletService = walletService;
@@ -55,7 +51,6 @@ public class PaymentWebhookProcessor {
         this.orderRepository = orderRepository;
         this.cancellationService = cancellationService;
         this.messageSender = messageSender;
-        this.bot = bot;
         this.notificationService = notificationService;
     }
 
@@ -326,7 +321,7 @@ public class PaymentWebhookProcessor {
                                                         String depositCode,
                                                         BigDecimal amount,
                                                         WalletTransaction depositTx) {
-        if (customerTelegramId == null || bot == null || messageSender == null) {
+        if (customerTelegramId == null || messageSender == null) {
             return;
         }
         try {
@@ -344,7 +339,7 @@ public class PaymentWebhookProcessor {
                     amount.longValue(),
                     currentBalance.longValue()
             );
-            messageSender.sendMessageToUser(bot, customerTelegramId, message);
+            messageSender.sendMessageToUser(customerTelegramId, message);
         } catch (Exception ex) {
             log.error("Không thể gửi tin nhắn Telegram thông báo nạp tiền cho customer {}: {}", customerTelegramId, ex.getMessage());
         }
@@ -355,7 +350,7 @@ public class PaymentWebhookProcessor {
                                                    BigDecimal totalAmount,
                                                    BigDecimal receivedAmount,
                                                    WalletTransaction underpaidTx) {
-        if (customerTelegramId == null || bot == null || messageSender == null) {
+        if (customerTelegramId == null || messageSender == null) {
             return;
         }
         try {
@@ -379,7 +374,7 @@ public class PaymentWebhookProcessor {
                     receivedAmount.longValue(),
                     currentBalance.longValue()
             );
-            messageSender.sendMessageToUser(bot, customerTelegramId, message);
+            messageSender.sendMessageToUser(customerTelegramId, message);
         } catch (Exception ex) {
             log.error("Không thể gửi tin nhắn Telegram thông báo Underpaid cho customer {}: {}", customerTelegramId, ex.getMessage());
         }

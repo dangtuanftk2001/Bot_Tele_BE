@@ -1,12 +1,12 @@
 package com.botshop.order.service;
 
-import com.botshop.bot.BotShopTelegramBot;
+import com.botshop.bot.gateway.TelegramMessageGateway;
+import com.botshop.bot.gateway.TelegramSendResult;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
-import org.telegram.telegrambots.meta.api.objects.Message;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,15 +14,11 @@ import java.util.UUID;
 
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class DeliveryOutboxWorker {
 
     private final DeliveryOutboxTxService txService;
-    private final BotShopTelegramBot bot;
-
-    public DeliveryOutboxWorker(DeliveryOutboxTxService txService, @Lazy BotShopTelegramBot bot) {
-        this.txService = txService;
-        this.bot = bot;
-    }
+    private final TelegramMessageGateway telegramGateway;
 
     @Scheduled(fixedDelay = 3000)
     public void processOutboxJob() {
@@ -43,9 +39,12 @@ public class DeliveryOutboxWorker {
                             .text(msgText)
                             .parseMode("HTML")
                             .build();
-                    Message sentMsg = bot.execute(msg);
-                    if (sentMsg != null) {
-                        messageId = Long.valueOf(sentMsg.getMessageId());
+                    TelegramSendResult result = telegramGateway.sendMessage(msg);
+                    if (!result.isSuccess()) {
+                        throw new RuntimeException("Telegram send error: " + result.getErrorMessage());
+                    }
+                    if (result.getMessage() != null) {
+                        messageId = Long.valueOf(result.getMessage().getMessageId());
                     }
                 }
                 success = true;

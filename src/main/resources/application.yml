@@ -46,17 +46,8 @@ app:
   jwt:
     secret: ${JWT_SECRET}
     expirationMs: ${JWT_EXPIRATION_MS:86400000}
-
-telegram:
-  bot:
-    username: ${BOT_USERNAME}
-    token: ${BOT_TOKEN}
-    admin-chat-id: ${ADMIN_CHAT_ID:0}
-    contact-telegram: ${CONTACT_TELEGRAM:}
-    contact-phone: ${CONTACT_PHONE:}
-    webhook-enabled: ${WEBHOOK_ENABLED:false}
-    webhook-url: ${TELEGRAM_WEBHOOK_URL:}
-    webhook-secret-token: ${TELEGRAM_WEBHOOK_SECRET:}
+  security:
+    encryption-key: ${ENCRYPTION_KEY:}
 
 springdoc:
   api-docs:

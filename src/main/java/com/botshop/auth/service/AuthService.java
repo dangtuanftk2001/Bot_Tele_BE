@@ -2,14 +2,13 @@ package com.botshop.auth.service;
 
 import com.botshop.auth.dto.ForgotPasswordRequest;
 import com.botshop.auth.dto.ResetPasswordRequest;
-import com.botshop.bot.BotMessageSender;
-import com.botshop.bot.BotShopTelegramBot;
+import com.botshop.bot.gateway.TelegramMessageGateway;
+import com.botshop.bot.gateway.TelegramSendResult;
 import com.botshop.user.User;
 import com.botshop.user.UserRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.context.annotation.Lazy;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -22,7 +21,7 @@ public class AuthService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
-    private final BotShopTelegramBot bot;
+    private final TelegramMessageGateway telegramGateway;
     
     // In-memory cache for OTPs
     // Key: username, Value: OtpData
@@ -38,10 +37,10 @@ public class AuthService {
         }
     }
 
-    public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, @Lazy BotShopTelegramBot bot) {
+    public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, TelegramMessageGateway telegramGateway) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
-        this.bot = bot;
+        this.telegramGateway = telegramGateway;
     }
 
     public void generateAndSendOtp(ForgotPasswordRequest request) {
@@ -62,20 +61,20 @@ public class AuthService {
         otpCache.put(user.getUsername(), new OtpData(otp, LocalDateTime.now().plusMinutes(10)));
 
         // Send via Telegram Bot
-        try {
-            SendMessage message = new SendMessage();
-            message.setChatId(user.getTelegramChatId());
-            message.setText("🔐 *YÊU CẦU ĐẶT LẠI MẬT KHẨU*\n\n" +
-                    "Tài khoản: `" + user.getUsername() + "`\n" +
-                    "Mã OTP của bạn là: `" + otp + "`\n\n" +
-                    "_Mã này có hiệu lực trong 10 phút. Nếu không phải bạn yêu cầu, hãy bỏ qua tin nhắn này._");
-            message.setParseMode("Markdown");
-            bot.execute(message);
-        } catch (Exception e) {
-            if (e.getMessage() != null && e.getMessage().contains("chat not found")) {
+        SendMessage message = new SendMessage();
+        message.setChatId(user.getTelegramChatId());
+        message.setText("🔐 *YÊU CẦU ĐẶT LẠI MẬT KHẨU*\n\n" +
+                "Tài khoản: `" + user.getUsername() + "`\n" +
+                "Mã OTP của bạn là: `" + otp + "`\n\n" +
+                "_Mã này có hiệu lực trong 10 phút. Nếu không phải bạn yêu cầu, hãy bỏ qua tin nhắn này._");
+        message.setParseMode("Markdown");
+
+        TelegramSendResult sendResult = telegramGateway.sendMessage(message);
+        if (!sendResult.isSuccess()) {
+            if (sendResult.getErrorMessage() != null && sendResult.getErrorMessage().contains("chat not found")) {
                 throw new RuntimeException("Chưa thể gửi tin nhắn. Vui lòng vào Telegram, tìm bot của cửa hàng và nhấn /start trước khi lấy mã OTP.");
             }
-            throw new RuntimeException("Lỗi gửi tin nhắn Telegram: " + e.getMessage());
+            throw new RuntimeException("Lỗi gửi tin nhắn Telegram: " + sendResult.getErrorMessage());
         }
     }
 

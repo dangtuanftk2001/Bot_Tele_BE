@@ -19,13 +19,11 @@ import com.botshop.order.specification.OrderSpecification;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
 import com.botshop.bot.BotMessageSender;
-import com.botshop.bot.BotShopTelegramBot;
 import com.botshop.notification.service.NotificationService;
 import com.botshop.wallet.entity.WalletTransaction;
 import com.botshop.wallet.service.WalletService;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -57,7 +55,6 @@ public class OrderService {
     private final WalletService walletService;
     private final NotificationService notificationService;
     private final BotMessageSender messageSender;
-    private final BotShopTelegramBot bot;
     private final com.botshop.account.service.AccountReservationService accountReservationService;
     private final TelegramCustomerRepository customerRepository;
 
@@ -69,7 +66,6 @@ public class OrderService {
                         WalletService walletService,
                         NotificationService notificationService,
                         BotMessageSender messageSender,
-                        @Lazy BotShopTelegramBot bot,
                         com.botshop.account.service.AccountReservationService accountReservationService,
                         TelegramCustomerRepository customerRepository) {
         this.orderRepository = orderRepository;
@@ -80,7 +76,6 @@ public class OrderService {
         this.walletService = walletService;
         this.notificationService = notificationService;
         this.messageSender = messageSender;
-        this.bot = bot;
         this.accountReservationService = accountReservationService;
         this.customerRepository = customerRepository;
     }
@@ -425,7 +420,7 @@ public class OrderService {
                                                 BigDecimal refundAmount,
                                                 String reason,
                                                 WalletTransaction refundTx) {
-        if (customerTelegramId == null || bot == null || messageSender == null) {
+        if (customerTelegramId == null || messageSender == null) {
             return;
         }
         try {
@@ -450,14 +445,14 @@ public class OrderService {
                     reasonBlock,
                     currentBalance.longValue()
             );
-            messageSender.sendMessageToUser(bot, customerTelegramId, message);
+            messageSender.sendMessageToUser(customerTelegramId, message);
         } catch (Exception ex) {
             log.error("Không thể gửi tin nhắn Telegram thông báo Refund cho customer {}: {}", customerTelegramId, ex.getMessage());
         }
     }
 
     private void sendManualOrderPaidTelegramNotification(Long customerTelegramId, OrderTable order, List<OrderItem> items) {
-        if (customerTelegramId == null || bot == null || messageSender == null) {
+        if (customerTelegramId == null || messageSender == null) {
             return;
         }
         try {
@@ -484,7 +479,7 @@ public class OrderService {
             );
 
             InlineKeyboardMarkup markup = messageSender.buildAdminContactKeyboard();
-            messageSender.sendMessageWithMarkup(bot, customerTelegramId, message, markup);
+            messageSender.sendMessageWithMarkup(customerTelegramId, message, markup);
         } catch (Exception ex) {
             log.error("Không thể gửi tin nhắn Telegram thông báo đơn hàng thủ công cho customer {}: {}", customerTelegramId, ex.getMessage());
         }

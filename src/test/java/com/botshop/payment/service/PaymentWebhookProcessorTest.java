@@ -1,7 +1,6 @@
 package com.botshop.payment.service;
 
 import com.botshop.bot.BotMessageSender;
-import com.botshop.bot.BotShopTelegramBot;
 import com.botshop.notification.service.NotificationService;
 import com.botshop.order.entity.OrderTable;
 import com.botshop.order.repository.OrderRepository;
@@ -47,8 +46,6 @@ class PaymentWebhookProcessorTest {
     private OrderCancellationService cancellationService;
     @Mock
     private BotMessageSender messageSender;
-    @Mock
-    private BotShopTelegramBot bot;
     @Mock
     private NotificationService notificationService;
 

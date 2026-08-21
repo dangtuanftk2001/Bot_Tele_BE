@@ -1,31 +1,69 @@
 package com.botshop.bot;
 
-import lombok.Getter;
-import lombok.Setter;
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.context.annotation.Configuration;
+import com.botshop.bot.model.ActiveBotConfigSnapshot;
+import com.botshop.bot.model.BotMode;
+import com.botshop.user.Role;
+import com.botshop.user.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
-@Configuration
-@ConfigurationProperties(prefix = "telegram.bot")
-@Getter
-@Setter
+@Component
+@RequiredArgsConstructor
 public class BotConfig {
-    private String username;
-    private String token;
-    private Long adminChatId;
-    private List<Long> adminUserIds = new ArrayList<>();
-    private String contactTelegram;
-    private String contactPhone;
-    private boolean webhookEnabled;
-    private String webhookUrl;
-    private String webhookSecretToken;
+
+    private final AtomicReference<ActiveBotConfigSnapshot> snapshotRef = new AtomicReference<>(null);
+    private final UserRepository userRepository;
+
+    public ActiveBotConfigSnapshot getSnapshot() {
+        return snapshotRef.get();
+    }
+
+    public void updateSnapshot(ActiveBotConfigSnapshot newSnapshot) {
+        snapshotRef.set(newSnapshot);
+    }
+
+    public void clearSnapshot() {
+        snapshotRef.set(null);
+    }
+
+    public String getUsername() {
+        ActiveBotConfigSnapshot snap = snapshotRef.get();
+        return snap != null ? snap.getBotUsername() : null;
+    }
+
+    public Long getAdminChatId() {
+        ActiveBotConfigSnapshot snap = snapshotRef.get();
+        return snap != null ? snap.getAdminChatId() : null;
+    }
+
+    public String getContactTelegram() {
+        ActiveBotConfigSnapshot snap = snapshotRef.get();
+        return snap != null ? snap.getContactTelegram() : null;
+    }
+
+    public String getContactPhone() {
+        ActiveBotConfigSnapshot snap = snapshotRef.get();
+        return snap != null ? snap.getContactPhone() : null;
+    }
+
+    public boolean isWebhookEnabled() {
+        ActiveBotConfigSnapshot snap = snapshotRef.get();
+        return snap != null && snap.getMode() == BotMode.WEBHOOK;
+    }
+
+    public String getWebhookSecretToken() {
+        ActiveBotConfigSnapshot snap = snapshotRef.get();
+        return snap != null ? snap.getWebhookSecretPlain() : null;
+    }
 
     public boolean isAdminUser(Long telegramUserId) {
         if (telegramUserId == null) return false;
-        if (adminChatId != null && adminChatId.equals(telegramUserId)) return true;
-        return adminUserIds != null && adminUserIds.contains(telegramUserId);
+        Long adminChat = getAdminChatId();
+        if (adminChat != null && adminChat.equals(telegramUserId)) {
+            return true;
+        }
+        return userRepository.existsByRoleAndTelegramChatIdAndIsActiveTrue(Role.ADMIN, String.valueOf(telegramUserId));
     }
 }

@@ -1,6 +1,5 @@
 package com.botshop.bot;
 
-import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.bots.TelegramLongPollingBot;
 import org.telegram.telegrambots.meta.api.objects.Update;
 
@@ -10,9 +9,9 @@ import com.botshop.bot.handlers.ProductBotHandler;
 import com.botshop.bot.handlers.WalletBotHandler;
 import com.botshop.customer.service.CustomerService;
 
-@Component
 public class BotShopTelegramBot extends TelegramLongPollingBot {
 
+    private final String botUsername;
     private final BotConfig botConfig;
     private final BotSessionService sessionService;
     private final MenuBotHandler menuBotHandler;
@@ -21,11 +20,13 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
     private final WalletBotHandler walletBotHandler;
     private final CustomerService customerService;
 
-    public BotShopTelegramBot(BotConfig botConfig, BotSessionService sessionService,
+    public BotShopTelegramBot(String botToken, String botUsername,
+            BotConfig botConfig, BotSessionService sessionService,
             MenuBotHandler menuBotHandler, ProductBotHandler productBotHandler,
             OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
             CustomerService customerService) {
-        super(botConfig.getToken());
+        super(botToken);
+        this.botUsername = botUsername;
         this.botConfig = botConfig;
         this.sessionService = sessionService;
         this.menuBotHandler = menuBotHandler;
@@ -37,11 +38,10 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
 
     @Override
     public String getBotUsername() {
-        String username = botConfig.getUsername();
-        if (username != null && username.startsWith("@")) {
-            return username.substring(1);
+        if (botUsername != null && botUsername.startsWith("@")) {
+            return botUsername.substring(1);
         }
-        return username;
+        return botUsername;
     }
 
     @Override

@@ -1,21 +1,23 @@
 package com.botshop.bot;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 
+import com.botshop.bot.gateway.TelegramMessageGateway;
+import com.botshop.bot.gateway.TelegramSendResult;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.send.SendPhoto;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.bots.AbsSender;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
-import java.util.ArrayList;
-import java.util.List;
 import com.botshop.order.entity.OrderTable;
-
 import com.botshop.user.User;
 import com.botshop.user.UserRepository;
 
@@ -24,10 +26,12 @@ public class BotMessageSender {
 
     private final BotConfig botConfig;
     private final UserRepository userRepository;
+    private final TelegramMessageGateway telegramGateway;
 
-    public BotMessageSender(BotConfig botConfig, UserRepository userRepository) {
+    public BotMessageSender(BotConfig botConfig, UserRepository userRepository, @Lazy TelegramMessageGateway telegramGateway) {
         this.botConfig = botConfig;
         this.userRepository = userRepository;
+        this.telegramGateway = telegramGateway;
     }
 
     public InlineKeyboardMarkup buildAdminContactKeyboard() {
@@ -75,11 +79,43 @@ public class BotMessageSender {
         return markup;
     }
 
+    public Integer sendMessageToUser(long chatId, String textToSend) {
+        return sendMessageWithMarkup(chatId, textToSend, null);
+    }
+
     public Integer sendMessageToUser(AbsSender sender, long chatId, String textToSend) {
         return sendMessageWithMarkup(sender, chatId, textToSend, null);
     }
 
+    public Integer sendMessageWithMarkup(long chatId, String textToSend, InlineKeyboardMarkup markup) {
+        SendMessage message = new SendMessage();
+        message.setChatId(String.valueOf(chatId));
+        message.setText(textToSend);
+        message.setParseMode("Markdown");
+        if (markup != null) {
+            message.setReplyMarkup(markup);
+        }
+
+        TelegramSendResult result = telegramGateway.sendMessage(message);
+        if (result.isSuccess() && result.getMessage() != null) {
+            return result.getMessage().getMessageId();
+        }
+
+        // Fallback: retry without Markdown
+        SendMessage fallback = new SendMessage();
+        fallback.setChatId(String.valueOf(chatId));
+        fallback.setText(textToSend.replaceAll("[*`_]", ""));
+        if (markup != null) {
+            fallback.setReplyMarkup(markup);
+        }
+        TelegramSendResult fallbackResult = telegramGateway.sendMessage(fallback);
+        return (fallbackResult.isSuccess() && fallbackResult.getMessage() != null) ? fallbackResult.getMessage().getMessageId() : null;
+    }
+
     public Integer sendMessageWithMarkup(AbsSender sender, long chatId, String textToSend, InlineKeyboardMarkup markup) {
+        if (sender == null) {
+            return sendMessageWithMarkup(chatId, textToSend, markup);
+        }
         SendMessage message = new SendMessage();
         message.setChatId(String.valueOf(chatId));
         message.setText(textToSend);
@@ -92,7 +128,6 @@ public class BotMessageSender {
             org.telegram.telegrambots.meta.api.objects.Message sent = sender.execute(message);
             return sent != null ? sent.getMessageId() : null;
         } catch (TelegramApiException e) {
-            // Fallback: thử gửi lại không có Markdown nếu parse fail
             try {
                 SendMessage fallback = new SendMessage();
                 fallback.setChatId(String.valueOf(chatId));
@@ -120,7 +155,11 @@ public class BotMessageSender {
         }
 
         try {
-            sender.execute(message);
+            if (sender != null) {
+                sender.execute(message);
+            } else {
+                telegramGateway.editMessageText(message);
+            }
         } catch (TelegramApiException e) {
             System.err.println("Lỗi sửa tin nhắn: " + e.getMessage());
         }
@@ -134,8 +173,12 @@ public class BotMessageSender {
         edit.setReplyMarkup(markup);
 
         try {
-            sender.execute(edit);
-        } catch (TelegramApiException e) {
+            if (sender != null) {
+                sender.execute(edit);
+            } else {
+                telegramGateway.execute(edit);
+            }
+        } catch (Exception e) {
             System.err.println("Lỗi sửa reply markup tin nhắn: " + e.getMessage());
         }
     }
@@ -144,13 +187,16 @@ public class BotMessageSender {
         org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage deleteMessage = 
             new org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage(String.valueOf(chatId), messageId);
         try {
-            sender.execute(deleteMessage);
-        } catch (TelegramApiException e) {
+            if (sender != null) {
+                sender.execute(deleteMessage);
+            } else {
+                telegramGateway.deleteMessage(deleteMessage);
+            }
+        } catch (Exception e) {
             System.err.println("Lỗi xóa tin nhắn Telegram: " + e.getMessage());
         }
     }
 
-    // Gửi ảnh QR Code (Sử dụng API miễn phí của vietqr.io)
     public Integer sendVietQR(AbsSender sender, long chatId, String bankName, String accNum, String accName, BigDecimal amount,
             String content, String caption, InlineKeyboardMarkup markup) {
         try {
@@ -170,8 +216,13 @@ public class BotMessageSender {
             if (markup != null) {
                 sendPhoto.setReplyMarkup(markup);
             }
-            org.telegram.telegrambots.meta.api.objects.Message sent = sender.execute(sendPhoto);
-            return sent != null ? sent.getMessageId() : null;
+            if (sender != null) {
+                org.telegram.telegrambots.meta.api.objects.Message sent = sender.execute(sendPhoto);
+                return sent != null ? sent.getMessageId() : null;
+            } else {
+                TelegramSendResult result = telegramGateway.sendPhoto(sendPhoto);
+                return (result.isSuccess() && result.getMessage() != null) ? result.getMessage().getMessageId() : null;
+            }
         } catch (Exception e) {
             System.err.println("Lỗi tạo/gửi ảnh QR, chuyển về gửi text: " + e.getMessage());
             return sendMessageToUser(sender, chatId, caption
@@ -200,14 +251,18 @@ public class BotMessageSender {
             markupInline.setKeyboard(rowsInline);
 
             SendMessage message = new SendMessage();
-            message.setChatId(String.valueOf(botConfig.getAdminChatId()));
+            message.setChatId(String.valueOf(adminId));
             message.setText(adminMsg);
             message.setParseMode("Markdown");
             message.setReplyMarkup(markupInline);
 
             try {
-                sender.execute(message);
-            } catch (TelegramApiException e) {
+                if (sender != null) {
+                    sender.execute(message);
+                } else {
+                    telegramGateway.sendMessage(message);
+                }
+            } catch (Exception e) {
                 System.err.println("Lỗi gửi thông báo cho admin: " + e.getMessage());
             }
         }

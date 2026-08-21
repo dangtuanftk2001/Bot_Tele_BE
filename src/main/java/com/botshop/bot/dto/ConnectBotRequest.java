@@ -10,8 +10,7 @@ public class ConnectBotRequest {
     @NotBlank(message = "Bot token is required")
     private String botToken;
 
-    @NotNull(message = "Mode is required")
-    private BotMode mode = BotMode.LONG_POLLING;
+    private BotMode mode;
 
     private String webhookUrl;
 

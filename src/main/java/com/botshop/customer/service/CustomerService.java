@@ -211,7 +211,7 @@ public class CustomerService {
 
         Long adminChatId = botConfig.getAdminChatId();
         if (adminChatId == null) {
-            throw new RuntimeException("Chưa cấu hình Telegram Admin Chat ID trong file application.yml (telegram.bot.admin-chat-id)");
+            throw new RuntimeException("Chưa cấu hình Admin Chat ID. Vui lòng vào trang Web Admin -> Cấu hình Bot để thiết lập.");
         }
 
         String otp = String.format("%06d", new java.util.Random().nextInt(1000000));

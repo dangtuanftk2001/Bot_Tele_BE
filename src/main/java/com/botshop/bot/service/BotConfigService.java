@@ -49,6 +49,15 @@ public class BotConfigService {
     private final ProductRepository productRepository;
     private final PaymentConfigRepository paymentConfigRepository;
 
+    @Value("${app.telegram.webhook-enabled:false}")
+    private boolean envWebhookEnabled;
+
+    @Value("${app.telegram.webhook-url:}")
+    private String envWebhookUrl;
+
+    @Value("${app.base-url:}")
+    private String appBaseUrl;
+
     @Transactional(readOnly = true)
     public BotConfigDto getActiveConfig() {
         return repository.findFirstByIsActiveTrue()
@@ -62,10 +71,26 @@ public class BotConfigService {
         String plainToken = request.getBotToken().trim();
         String botUsername = verifyTelegramToken(plainToken);
 
+        BotMode targetMode = request.getMode() != null 
+                ? request.getMode() 
+                : (envWebhookEnabled ? BotMode.WEBHOOK : BotMode.LONG_POLLING);
+
+        String targetWebhookUrl = request.getWebhookUrl() != null && !request.getWebhookUrl().isBlank()
+                ? request.getWebhookUrl().trim()
+                : null;
+
+        if (targetMode == BotMode.WEBHOOK && targetWebhookUrl == null) {
+            if (envWebhookUrl != null && !envWebhookUrl.isBlank()) {
+                targetWebhookUrl = envWebhookUrl.trim();
+            } else if (appBaseUrl != null && !appBaseUrl.isBlank()) {
+                targetWebhookUrl = appBaseUrl.replaceAll("/+$", "") + "/api/v1/telegram/webhook";
+            }
+        }
+
         String plainSecret = null;
         String encryptedSecret = null;
-        if (request.getMode() == BotMode.WEBHOOK) {
-            validateWebhookUrl(request.getWebhookUrl());
+        if (targetMode == BotMode.WEBHOOK) {
+            validateWebhookUrl(targetWebhookUrl);
             byte[] secretBytes = new byte[32];
             new SecureRandom().nextBytes(secretBytes);
             plainSecret = Base64.getUrlEncoder().withoutPadding().encodeToString(secretBytes);
@@ -76,8 +101,8 @@ public class BotConfigService {
                 .botTokenEncrypted(cryptoService.encrypt(plainToken))
                 .botUsername(botUsername)
                 .maskedToken(cryptoService.maskToken(plainToken))
-                .mode(request.getMode())
-                .webhookUrl(request.getWebhookUrl() != null ? request.getWebhookUrl().trim() : null)
+                .mode(targetMode)
+                .webhookUrl(targetWebhookUrl)
                 .webhookSecretEncrypted(encryptedSecret)
                 .status(BotStatus.STARTING)
                 .isActive(false)

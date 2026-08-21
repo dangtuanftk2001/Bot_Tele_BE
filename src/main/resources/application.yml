@@ -39,6 +39,9 @@ logging:
 
 app:
   base-url: ${APP_BASE_URL:}
+  telegram:
+    webhook-enabled: ${WEBHOOK_ENABLED:false}
+    webhook-url: ${TELEGRAM_WEBHOOK_URL:}
   seed-admin:
     enabled: ${SEED_ADMIN_ENABLED:false}
     username: ${SEED_ADMIN_USERNAME:admin}

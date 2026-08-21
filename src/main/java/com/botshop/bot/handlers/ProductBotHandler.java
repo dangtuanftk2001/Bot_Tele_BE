@@ -107,17 +107,22 @@ public class ProductBotHandler {
                 buyRow.add(buyButton);
                 rowsInline.add(buyRow);
 
-                // Nút Quay lại
-                List<InlineKeyboardButton> backRow = new ArrayList<>();
+                // Hàng điều hướng: Nút Cập nhật tồn kho + Nút Quay lại
+                List<InlineKeyboardButton> navRow = new ArrayList<>();
+                InlineKeyboardButton refreshBtn = new InlineKeyboardButton();
+                refreshBtn.setText("🔄 Cập nhật tồn kho");
+                refreshBtn.setCallbackData("P_" + product.getId());
+                navRow.add(refreshBtn);
+
                 InlineKeyboardButton backButton = new InlineKeyboardButton();
-                backButton.setText("⬅️ Quay lại danh sách");
+                backButton.setText("⬅️ Quay lại");
                 if (product.getCategory() != null) {
                     backButton.setCallbackData("C_" + product.getCategory().getId());
                 } else {
                     backButton.setCallbackData("MENU");
                 }
-                backRow.add(backButton);
-                rowsInline.add(backRow);
+                navRow.add(backButton);
+                rowsInline.add(navRow);
                 markupInline.setKeyboard(rowsInline);
 
                 messageSender.editMessage(sender, chatId, messageId, text, markupInline);

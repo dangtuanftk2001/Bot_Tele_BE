@@ -108,16 +108,19 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
     }
 
     private void handleCallbackQuery(Update update) {
+        String callData = update.getCallbackQuery().getData();
+        long messageId = update.getCallbackQuery().getMessage().getMessageId();
+        long chatId = update.getCallbackQuery().getMessage().getChatId();
+
         try {
             org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery answer = 
                 new org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery();
             answer.setCallbackQueryId(update.getCallbackQuery().getId());
+            if (callData != null && (callData.startsWith("P_") || callData.startsWith("C_") || callData.equals("ALL_PRODUCTS") || callData.equals("MENU"))) {
+                answer.setText("🔄 Đã làm mới dữ liệu!");
+            }
             this.execute(answer);
         } catch (Exception ignored) {}
-
-        String callData = update.getCallbackQuery().getData();
-        long messageId = update.getCallbackQuery().getMessage().getMessageId();
-        long chatId = update.getCallbackQuery().getMessage().getChatId();
 
         if (callData.equals("MENU") || callData.equals("ALL_PRODUCTS") || callData.startsWith("C_")) {
             productBotHandler.handleCategorySelection(this, chatId, messageId, callData);

@@ -9,8 +9,7 @@ import java.util.List;
 
 import com.botshop.product.entity.Product;
 import com.botshop.order.entity.OrderItem;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
+import com.botshop.account.converter.AccountDataJsonConverter;
 
 @Entity
 @Table(name = "account", uniqueConstraints = {
@@ -31,7 +30,7 @@ public class Account {
     @JoinColumn(name = "product_id", nullable = false)
     private Product product;
 
-    @JdbcTypeCode(SqlTypes.JSON)
+    @Convert(converter = AccountDataJsonConverter.class)
     @Column(nullable = false, columnDefinition = "json")
     private List<String> accountData;
 

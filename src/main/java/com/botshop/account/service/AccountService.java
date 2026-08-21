@@ -33,13 +33,16 @@ public class AccountService {
     private final AccountRepository accountRepository;
     private final ProductRepository productRepository;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
+    private final com.botshop.bot.BroadcastService broadcastService;
 
     public AccountService(AccountRepository accountRepository,
                           ProductRepository productRepository,
-                          org.springframework.context.ApplicationEventPublisher eventPublisher) {
+                          org.springframework.context.ApplicationEventPublisher eventPublisher,
+                          com.botshop.bot.BroadcastService broadcastService) {
         this.accountRepository = accountRepository;
         this.productRepository = productRepository;
         this.eventPublisher = eventPublisher;
+        this.broadcastService = broadcastService;
     }
 
     public static String calculateFingerprint(List<String> data) {
@@ -159,6 +162,10 @@ public class AccountService {
                     "INVENTORY",
                     String.valueOf(product.getId())
             ));
+
+            if (Boolean.TRUE.equals(request.getNotifyCustomers())) {
+                broadcastService.sendProductStockNotification(product, accounts.size());
+            }
         }
         return accounts.size();
     }

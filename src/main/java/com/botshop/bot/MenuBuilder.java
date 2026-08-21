@@ -32,6 +32,14 @@ public class MenuBuilder {
             rowsInline.add(rowInline);
         }
 
+        // Nút Làm mới menu danh mục
+        List<InlineKeyboardButton> actionRow = new ArrayList<>();
+        InlineKeyboardButton refreshBtn = new InlineKeyboardButton();
+        refreshBtn.setText("🔄 Làm mới menu");
+        refreshBtn.setCallbackData("MENU");
+        actionRow.add(refreshBtn);
+        rowsInline.add(actionRow);
+
         markupInline.setKeyboard(rowsInline);
         return markupInline;
     }
@@ -51,13 +59,20 @@ public class MenuBuilder {
             rowsInline.add(rowInline);
         }
 
-        // Back button to category list
-        List<InlineKeyboardButton> backRow = new ArrayList<>();
+        // Hàng điều hướng: Nút Làm mới + Nút Quay lại
+        List<InlineKeyboardButton> navRow = new ArrayList<>();
+        
+        InlineKeyboardButton refreshButton = new InlineKeyboardButton();
+        refreshButton.setText("🔄 Làm mới danh sách");
+        refreshButton.setCallbackData(categoryId != null ? "C_" + categoryId : "ALL_PRODUCTS");
+        navRow.add(refreshButton);
+
         InlineKeyboardButton backButton = new InlineKeyboardButton();
-        backButton.setText("⬅️ Quay lại Menu chính");
+        backButton.setText("⬅️ Menu chính");
         backButton.setCallbackData("MENU");
-        backRow.add(backButton);
-        rowsInline.add(backRow);
+        navRow.add(backButton);
+
+        rowsInline.add(navRow);
 
         markupInline.setKeyboard(rowsInline);
         return markupInline;

@@ -16,7 +16,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/v1/accounts")
-@PreAuthorize("hasAuthority('ADMIN') or hasRole('ADMIN')")
+@PreAuthorize("hasAnyAuthority('ADMIN', 'STAFF')")
 public class AccountController {
 
     @Autowired

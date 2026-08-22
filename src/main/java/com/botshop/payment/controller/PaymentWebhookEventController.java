@@ -14,7 +14,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/admin/payment-events")
-@PreAuthorize("hasAuthority('ADMIN') or hasRole('ADMIN')")
+@PreAuthorize("hasAnyAuthority('ADMIN', 'STAFF')")
 @RequiredArgsConstructor
 public class PaymentWebhookEventController {
 

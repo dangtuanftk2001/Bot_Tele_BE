@@ -85,7 +85,7 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers(PathRequest.toStaticResources().atCommonLocations()).permitAll()
                         .requestMatchers("/error").permitAll()
-                        .requestMatchers("/api/v1/admin/orders/**", "/api/v1/admin/payment-events/**", "/api/v1/admin/dashboard/**").hasAnyAuthority("ADMIN", "STAFF")
+                        .requestMatchers("/api/v1/admin/orders/**", "/api/v1/admin/payment-events/**", "/api/v1/admin/dashboard/**", "/api/v1/admin/notifications/**", "/api/v1/admin/customers/**").hasAnyAuthority("ADMIN", "STAFF")
                         .requestMatchers("/api/v1/admin/**").hasAuthority("ADMIN")
                         .requestMatchers("/api/v1/accounts/**").hasAnyAuthority("ADMIN", "STAFF")
                         .requestMatchers("/api/v1/users/me", "/api/v1/users/me/**").authenticated()

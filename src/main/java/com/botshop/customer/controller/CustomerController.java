@@ -48,7 +48,7 @@ public class CustomerController {
         return ResponseEntity.ok(customerService.getCustomerOrders(id));
     }
 
-    @PreAuthorize("hasAuthority('ADMIN') or hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("/{id}/adjust-wallet")
     public ResponseEntity<Map<String, String>> adjustCustomerWallet(
             @PathVariable Long id,
@@ -59,38 +59,42 @@ public class CustomerController {
         return ResponseEntity.ok(Collections.singletonMap("message", actionText + " thành công"));
     }
 
+    @PreAuthorize("hasAuthority('ADMIN')")
     @DeleteMapping("/{id}")
     public ResponseEntity<Map<String, String>> softDeleteCustomer(@PathVariable Long id) {
         customerService.softDeleteCustomer(id);
         return ResponseEntity.ok(Collections.singletonMap("message", "Đã xóa mềm khách hàng thành công"));
     }
 
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("/soft-delete-batch")
     public ResponseEntity<Map<String, String>> softDeleteCustomersBatch(@RequestBody List<Long> ids) {
         customerService.softDeleteCustomersBatch(ids);
         return ResponseEntity.ok(Collections.singletonMap("message", "Đã xóa mềm các khách hàng đã chọn"));
     }
 
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("/{id}/restore")
     public ResponseEntity<Map<String, String>> restoreCustomer(@PathVariable Long id) {
         customerService.restoreCustomer(id);
         return ResponseEntity.ok(Collections.singletonMap("message", "Đã khôi phục khách hàng thành công"));
     }
 
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("/restore-batch")
     public ResponseEntity<Map<String, String>> restoreCustomersBatch(@RequestBody List<Long> ids) {
         customerService.restoreCustomersBatch(ids);
         return ResponseEntity.ok(Collections.singletonMap("message", "Đã khôi phục các khách hàng đã chọn"));
     }
 
-    @PreAuthorize("hasAuthority('ADMIN') or hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("/{id}/request-hard-delete-otp")
     public ResponseEntity<Map<String, String>> requestHardDeleteOtp(@PathVariable Long id) {
         customerService.requestHardDeleteOtp(id);
         return ResponseEntity.ok(Collections.singletonMap("message", "Mã xác nhận bảo mật OTP đã được gửi về Telegram Admin"));
     }
 
-    @PreAuthorize("hasAuthority('ADMIN') or hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('ADMIN')")
     @DeleteMapping("/{id}/hard-delete")
     public ResponseEntity<Map<String, String>> hardDeleteCustomer(
             @PathVariable Long id,

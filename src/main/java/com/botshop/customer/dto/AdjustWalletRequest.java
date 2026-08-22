@@ -24,4 +24,7 @@ public class AdjustWalletRequest {
     @NotBlank(message = "Mã chống trùng requestId không được để trống")
     @Size(max = 100, message = "requestId không được vượt quá 100 ký tự")
     private String requestId;
+
+    @NotBlank(message = "Vui lòng nhập mật khẩu xác nhận của bạn để thực hiện thao tác này")
+    private String adminPassword;
 }

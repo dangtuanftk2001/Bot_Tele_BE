@@ -21,4 +21,6 @@ public class UserProfileUpdateRequest {
     private Boolean isSupportContact;
     
     private String newPassword;
+    
+    private String currentPassword;
 }

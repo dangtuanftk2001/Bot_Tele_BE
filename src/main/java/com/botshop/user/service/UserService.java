@@ -10,21 +10,26 @@ import com.botshop.user.dto.UserDTO;
 import com.botshop.user.dto.UserUpdateRequest;
 import com.botshop.user.dto.UserProfileUpdateRequest;
 import com.botshop.user.dto.ChangePasswordRequest;
+import com.botshop.common.security.SensitiveActionRateLimiter;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final SensitiveActionRateLimiter rateLimiter;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, SensitiveActionRateLimiter rateLimiter) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.rateLimiter = rateLimiter;
     }
 
     public PageResponse<UserDTO> getUsers(int page, int size) {
@@ -76,8 +81,21 @@ public class UserService {
             user.setIsSupportContact(request.getIsSupportContact());
         }
         if (request.getTelegramChatId() != null) {
-            String telegramChatId = request.getTelegramChatId().trim();
-            user.setTelegramChatId(telegramChatId.isEmpty() ? null : telegramChatId);
+            String newChatId = request.getTelegramChatId().trim();
+            String oldChatId = user.getTelegramChatId() != null ? user.getTelegramChatId().trim() : "";
+            if (!newChatId.equals(oldChatId)) {
+                if (request.getCurrentPassword() == null || request.getCurrentPassword().isBlank()) {
+                    throw new RuntimeException("Vui lòng nhập mật khẩu hiện tại để xác nhận thay đổi Telegram Chat ID nhận OTP.");
+                }
+                rateLimiter.checkAllowed(user.getUsername());
+                if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
+                    rateLimiter.recordFailedAttempt(user.getUsername());
+                    throw new RuntimeException("Mật khẩu hiện tại không chính xác.");
+                }
+                rateLimiter.reset(user.getUsername());
+                log.info("User {} successfully updated Telegram Chat ID from '{}' to '{}'", user.getUsername(), oldChatId, newChatId);
+            }
+            user.setTelegramChatId(newChatId.isEmpty() ? null : newChatId);
         }
 
         return mapToDTO(userRepository.save(user));

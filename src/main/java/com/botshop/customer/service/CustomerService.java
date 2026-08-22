@@ -16,6 +16,11 @@ import com.botshop.wallet.entity.Wallet;
 import com.botshop.wallet.repository.WalletRepository;
 import com.botshop.wallet.repository.WalletTransactionRepository;
 import com.botshop.wallet.service.WalletService;
+import com.botshop.user.User;
+import com.botshop.user.UserRepository;
+import com.botshop.security.SecurityUtil;
+import com.botshop.common.security.SensitiveActionRateLimiter;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -45,6 +50,9 @@ public class CustomerService {
     private final OrderRepository orderRepository;
     private final BotMessageSender messageSender;
     private final BotConfig botConfig;
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final SensitiveActionRateLimiter rateLimiter;
 
     private static class OtpEntry {
         String code;
@@ -66,7 +74,10 @@ public class CustomerService {
                            WalletService walletService,
                            OrderRepository orderRepository,
                            BotMessageSender messageSender,
-                           BotConfig botConfig) {
+                           BotConfig botConfig,
+                           UserRepository userRepository,
+                           PasswordEncoder passwordEncoder,
+                           SensitiveActionRateLimiter rateLimiter) {
         this.customerRepository = customerRepository;
         this.walletRepository = walletRepository;
         this.walletTransactionRepository = walletTransactionRepository;
@@ -74,6 +85,9 @@ public class CustomerService {
         this.orderRepository = orderRepository;
         this.messageSender = messageSender;
         this.botConfig = botConfig;
+        this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.rateLimiter = rateLimiter;
     }
 
     @Transactional
@@ -306,6 +320,21 @@ public class CustomerService {
 
     @Transactional
     public void adjustCustomerWallet(Long customerId, AdjustWalletRequest request) {
+        Long currentUserId = SecurityUtil.getCurrentUserId();
+        User currentUser = userRepository.findById(currentUserId)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản quản trị thực hiện thao tác"));
+
+        if (request.getAdminPassword() == null || request.getAdminPassword().isBlank()) {
+            throw new RuntimeException("Vui lòng nhập mật khẩu xác nhận của bạn để thực hiện thao tác này");
+        }
+
+        rateLimiter.checkAllowed(currentUser.getUsername());
+        if (!passwordEncoder.matches(request.getAdminPassword(), currentUser.getPassword())) {
+            rateLimiter.recordFailedAttempt(currentUser.getUsername());
+            throw new RuntimeException("Mật khẩu xác nhận không chính xác.");
+        }
+        rateLimiter.reset(currentUser.getUsername());
+
         BigDecimal amount = request.getAmount();
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new RuntimeException("Số tiền điều chỉnh phải lớn hơn 0");

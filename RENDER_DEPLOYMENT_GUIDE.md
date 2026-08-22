@@ -32,8 +32,10 @@ Trên Render, bạn chỉ cần nhập các biến cốt lõi sau:
 | `SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE` | Nên | `1` |
 | `ENCRYPTION_KEY` | Có | Chuỗi Base64 của đúng 32 bytes (AES-256) |
 | `JWT_SECRET` | Có | Chuỗi Base64 của tối thiểu 64 bytes (HS512) |
-| `WEBHOOK_ENABLED` | Có | Đặt `true` để tự động kích hoạt Webhook trên Render |
-| `TELEGRAM_WEBHOOK_URL` | Có | `https://<render-backend-app>.onrender.com/api/v1/telegram/webhook` |
+| `JWT_EXPIRATION_MS` | Có | Thời gian sống của JWT (Mặc định: `86400000` = 24 giờ) |
+| `WEBHOOK_ENABLED` | Tùy chọn | Đặt `true` nếu dùng Webhook, để trống hoặc `false` nếu dùng Long Polling |
+| `APP_BASE_URL` | Tùy chọn | `https://<render-backend-app>.onrender.com` (Dùng khi bật Webhook) |
+| `TELEGRAM_WEBHOOK_URL` | Tùy chọn | `https://<render-backend-app>.onrender.com/api/v1/telegram/webhook` |
 | `SPRING_JPA_HIBERNATE_DDL_AUTO` | Có | Đặt `none`; schema do Flyway quản lý |
 | `SPRING_FLYWAY_ENABLED` | Có | Đặt `true` |
 

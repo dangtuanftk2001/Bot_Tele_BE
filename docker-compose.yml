@@ -5,6 +5,7 @@ services:
     ports:
       - "8080:8080"
     environment:
+      - TZ=Asia/Ho_Chi_Minh
       - SPRING_PROFILES_ACTIVE=prod
       - BOT_TOKEN=${BOT_TOKEN}
       - BOT_USERNAME=${BOT_USERNAME}
@@ -22,6 +23,7 @@ services:
     ports:
       - "3306:3306"
     environment:
+      - TZ=Asia/Ho_Chi_Minh
       - MYSQL_DATABASE=botshop
       - MYSQL_ROOT_PASSWORD=${DB_PASSWORD}
     volumes:

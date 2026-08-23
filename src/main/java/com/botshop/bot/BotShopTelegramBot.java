@@ -84,6 +84,9 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             } else if (session.getState() == SessionState.AWAITING_DEPOSIT_AMOUNT) {
                 walletBotHandler.handleDepositInput(this, chatId, messageText, session, update);
                 return;
+            } else if (session.getState() == SessionState.AWAITING_VOUCHER_CODE) {
+                orderBotHandler.handleVoucherCodeInput(this, chatId, messageText, session, update);
+                return;
             }
         }
 
@@ -130,7 +133,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             productBotHandler.handleBuyProduct(this, chatId, callData);
         } else if (callData.equals("PAY_BANK")) {
             orderBotHandler.processBankPayment(this, update);
-        } else if (callData.equals("PAY_WALLET")) {
+        } else if (callData.equals("PAY_WALLET") || callData.equals("PAY_FREE")) {
             orderBotHandler.processWalletPayment(this, update);
         } else if (callData.equals("PAY_CANCEL")) {
             sessionService.clearSession(chatId);
@@ -145,6 +148,8 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             } catch (Exception ignored) {}
         } else if (callData.equals("WALLET_DEPOSIT")) {
             walletBotHandler.handleDepositRequest(this, chatId);
+        } else if (callData.equals("VOUCHER_INPUT")) {
+            orderBotHandler.handleVoucherRequest(this, chatId);
         } else if (callData.startsWith("CONFIRM_ORD_")) {
             orderBotHandler.handleOrderConfirmation(this, update, callData);
         } else if (callData.startsWith("CANCEL_ORD_")) {

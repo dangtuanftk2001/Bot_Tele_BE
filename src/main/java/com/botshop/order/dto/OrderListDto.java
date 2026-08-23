@@ -18,6 +18,8 @@ public class OrderListDto {
     private BigDecimal subtotalAmount;
     private BigDecimal feeAmount;
     private BigDecimal totalAmount;
+    private BigDecimal discountAmount;
+    private String voucherCode;
     private String status;
     private String deliveryMode;
     private String paymentMethod;
@@ -45,6 +47,8 @@ public class OrderListDto {
                 .subtotalAmount(entity.getSubtotalAmount())
                 .feeAmount(entity.getFeeAmount())
                 .totalAmount(entity.getTotalAmount())
+                .discountAmount(entity.getDiscountAmount())
+                .voucherCode(entity.getVoucherCode())
                 .status(entity.getStatus())
                 .deliveryMode(entity.getDeliveryMode())
                 .paymentMethod(entity.getPaymentMethod())

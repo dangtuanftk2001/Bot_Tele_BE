@@ -24,6 +24,7 @@ import org.telegram.telegrambots.meta.generics.BotSession;
 import org.telegram.telegrambots.updatesreceivers.DefaultBotSession;
 
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.ReentrantLock;
 
 @Service
@@ -45,48 +46,56 @@ public class BotRuntimeManager {
 
     @PostConstruct
     public void init() {
-        transitionLock.lock();
-        try {
-            startupRestore();
-        } finally {
-            transitionLock.unlock();
-        }
+        // Chạy bất đồng bộ để không chặn luồng khởi động chính của Spring Boot
+        CompletableFuture.runAsync(this::startupRestore);
     }
 
     private void startupRestore() {
         repository.findFirstByIsActiveTrue().ifPresent(activeConfig -> {
             log.info("Restoring active Telegram Bot on startup [ID: {}, Username: @{}]", activeConfig.getId(), activeConfig.getBotUsername());
-            try {
-                String plainToken = cryptoService.decrypt(activeConfig.getBotTokenEncrypted());
-                if (!verifyTokenHealth(plainToken)) {
-                    log.error("Active bot token for @{} is invalid or revoked on Telegram", activeConfig.getBotUsername());
-                    transactionTemplate.executeWithoutResult(status -> {
-                        activeConfig.setStatus(BotStatus.FAILED);
-                        activeConfig.setErrorMessage("Telegram bot token is revoked or invalid on startup");
-                        repository.save(activeConfig);
-                    });
-                    return;
+            int maxAttempts = 5;
+            for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+                transitionLock.lock();
+                try {
+                    String plainToken = cryptoService.decrypt(activeConfig.getBotTokenEncrypted());
+                    if (!verifyTokenHealth(plainToken)) {
+                        throw new IllegalStateException("Token health verification failed or timed out");
+                    }
+
+                    boolean reconcileOk = reconcileRemoteState(activeConfig, plainToken);
+                    if (!reconcileOk) {
+                        throw new IllegalStateException("Remote Webhook reconciliation failed or timed out");
+                    }
+
+                    TransitionResult result = startOrSwitchBot(activeConfig);
+                    if (result.success()) {
+                        log.info("Bot successfully restored on startup attempt {}/{}", attempt, maxAttempts);
+                        return;
+                    } else {
+                        throw new IllegalStateException("Start bot failed: " + result.errorMessage());
+                    }
+                } catch (Exception e) {
+                    log.warn("Startup restore attempt {}/{} failed: {}. Retrying...", attempt, maxAttempts, e.getMessage());
+                    if (attempt == maxAttempts) {
+                        log.error("Failed to restore active bot after {} attempts: {}", maxAttempts, e.getMessage());
+                        transactionTemplate.executeWithoutResult(status -> {
+                            activeConfig.setStatus(BotStatus.FAILED);
+                            activeConfig.setErrorMessage("Startup restore failed: " + sanitizeErrorMessage(e.getMessage()));
+                            repository.save(activeConfig);
+                        });
+                    }
+                } finally {
+                    transitionLock.unlock();
                 }
 
-                boolean reconcileOk = reconcileRemoteState(activeConfig, plainToken);
-                if (!reconcileOk) {
-                    log.error("Startup reconciliation failed for bot @{}. Runtime start aborted.", activeConfig.getBotUsername());
-                    transactionTemplate.executeWithoutResult(status -> {
-                        activeConfig.setStatus(BotStatus.FAILED);
-                        activeConfig.setErrorMessage("Startup remote reconciliation failed on Telegram");
-                        repository.save(activeConfig);
-                    });
-                    return;
+                if (attempt < maxAttempts) {
+                    try {
+                        Thread.sleep(attempt * 2000L);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
                 }
-
-                startOrSwitchBot(activeConfig);
-            } catch (Exception e) {
-                log.error("Failed to restore active bot on startup: {}", e.getMessage());
-                transactionTemplate.executeWithoutResult(status -> {
-                    activeConfig.setStatus(BotStatus.FAILED);
-                    activeConfig.setErrorMessage("Startup restore failed: " + sanitizeErrorMessage(e.getMessage()));
-                    repository.save(activeConfig);
-                });
             }
         });
     }
@@ -95,8 +104,8 @@ public class BotRuntimeManager {
     private boolean reconcileRemoteState(BotConfigEntity activeConfig, String plainToken) {
         try {
             SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-            factory.setConnectTimeout(3000);
-            factory.setReadTimeout(5000);
+            factory.setConnectTimeout(5000);
+            factory.setReadTimeout(8000);
 
             RestClient restClient = RestClient.builder().requestFactory(factory).build();
             Map<String, Object> response = restClient.get()
@@ -137,9 +146,6 @@ public class BotRuntimeManager {
         try {
             stopActiveLongPolling();
             stopCandidateLongPolling();
-            if (activeBotInstance != null && botConfig.getSnapshot() != null && botConfig.getSnapshot().getMode() == BotMode.WEBHOOK) {
-                executeRemoteDeleteWebhook(activeBotInstance);
-            }
             this.activeBotInstance = null;
             botConfig.clearSnapshot();
             log.info("BotRuntimeManager shutdown completed.");
@@ -461,8 +467,8 @@ public class BotRuntimeManager {
     private boolean verifyTokenHealth(String token) {
         try {
             SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-            requestFactory.setConnectTimeout(3000);
-            requestFactory.setReadTimeout(5000);
+            requestFactory.setConnectTimeout(5000);
+            requestFactory.setReadTimeout(8000);
 
             RestClient restClient = RestClient.builder().requestFactory(requestFactory).build();
             Map<String, Object> response = restClient.get()

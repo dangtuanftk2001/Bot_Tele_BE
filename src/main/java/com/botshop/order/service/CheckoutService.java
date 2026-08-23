@@ -13,4 +13,8 @@ public class CheckoutService {
     public OrderTable checkout(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId) {
         return checkoutFacade.checkout(telegramId, productId, quantity, paymentMethod, checkoutRequestId);
     }
+
+    public OrderTable checkout(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId, String voucherCode) {
+        return checkoutFacade.checkout(telegramId, productId, quantity, paymentMethod, checkoutRequestId, voucherCode);
+    }
 }

@@ -54,10 +54,11 @@ public class TelegramWebhookController {
             Update update = objectMapper.readValue(rawPayload, Update.class);
             updateId = (long) update.getUpdateId();
 
-            inboxRepository.insertIgnoreUpdate(updateId, rawPayload);
+            LocalDateTime now = LocalDateTime.now();
+            inboxRepository.insertIgnoreUpdate(updateId, rawPayload, now);
 
-            LocalDateTime lockedUntil = LocalDateTime.now().plusMinutes(5);
-            int claimed = inboxRepository.claimUpdate(updateId, lockedUntil);
+            LocalDateTime lockedUntil = now.plusMinutes(5);
+            int claimed = inboxRepository.claimUpdate(updateId, lockedUntil, now);
 
             if (claimed == 0) {
                 return ResponseEntity.ok("ALREADY_PROCESSED_OR_PROCESSING");
@@ -66,10 +67,10 @@ public class TelegramWebhookController {
             BotShopTelegramBot activeBot = botRuntimeManager.getActiveBotInstance();
             if (activeBot != null) {
                 activeBot.onUpdateReceived(update);
-                inboxRepository.updateStatus(updateId, "PROCESSED", null);
+                inboxRepository.updateStatus(updateId, "PROCESSED", null, now);
                 return ResponseEntity.ok("OK");
             } else {
-                inboxRepository.updateStatus(updateId, "FAILED", "Active bot instance is null");
+                inboxRepository.updateStatus(updateId, "FAILED", "Active bot instance is null", now);
                 return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body("Bot not initialized");
             }
 
@@ -77,8 +78,9 @@ public class TelegramWebhookController {
             log.error("Error processing Telegram webhook update", e);
             if (updateId != null) {
                 try {
-                    inboxRepository.updateStatus(updateId, "FAILED", e.getMessage());
-                } catch (Exception ignored) {}
+                    inboxRepository.updateStatus(updateId, "FAILED", e.getMessage(), LocalDateTime.now());
+                } catch (Exception ignored) {
+                }
             }
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Processing Error");
         }

@@ -17,7 +17,7 @@ import com.botshop.notification.dto.AppNotificationDto;
 
 @RestController
 @RequestMapping("/api/v1/admin/notifications")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyAuthority('ADMIN', 'STAFF')")
 @RequiredArgsConstructor
 public class NotificationController {
 

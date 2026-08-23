@@ -20,7 +20,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/admin/orders")
-@PreAuthorize("hasAuthority('ADMIN') or hasRole('ADMIN')")
+@PreAuthorize("hasAnyAuthority('ADMIN', 'STAFF')")
 public class OrderController {
 
     private final OrderRepository orderRepository;

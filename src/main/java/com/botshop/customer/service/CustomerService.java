@@ -2,7 +2,6 @@ package com.botshop.customer.service;
 
 import com.botshop.bot.BotConfig;
 import com.botshop.bot.BotMessageSender;
-import com.botshop.bot.BotShopTelegramBot;
 import com.botshop.common.dto.PageResponse;
 import com.botshop.customer.dto.AdjustWalletRequest;
 import com.botshop.customer.dto.TelegramCustomerDto;
@@ -17,8 +16,12 @@ import com.botshop.wallet.entity.Wallet;
 import com.botshop.wallet.repository.WalletRepository;
 import com.botshop.wallet.repository.WalletTransactionRepository;
 import com.botshop.wallet.service.WalletService;
+import com.botshop.user.User;
+import com.botshop.user.UserRepository;
+import com.botshop.security.SecurityUtil;
+import com.botshop.common.security.SensitiveActionRateLimiter;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -45,9 +48,11 @@ public class CustomerService {
     private final WalletTransactionRepository walletTransactionRepository;
     private final WalletService walletService;
     private final OrderRepository orderRepository;
-    private final BotShopTelegramBot bot;
     private final BotMessageSender messageSender;
     private final BotConfig botConfig;
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final SensitiveActionRateLimiter rateLimiter;
 
     private static class OtpEntry {
         String code;
@@ -68,17 +73,21 @@ public class CustomerService {
                            WalletTransactionRepository walletTransactionRepository,
                            WalletService walletService,
                            OrderRepository orderRepository,
-                           @Lazy BotShopTelegramBot bot,
                            BotMessageSender messageSender,
-                           BotConfig botConfig) {
+                           BotConfig botConfig,
+                           UserRepository userRepository,
+                           PasswordEncoder passwordEncoder,
+                           SensitiveActionRateLimiter rateLimiter) {
         this.customerRepository = customerRepository;
         this.walletRepository = walletRepository;
         this.walletTransactionRepository = walletTransactionRepository;
         this.walletService = walletService;
         this.orderRepository = orderRepository;
-        this.bot = bot;
         this.messageSender = messageSender;
         this.botConfig = botConfig;
+        this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.rateLimiter = rateLimiter;
     }
 
     @Transactional
@@ -216,7 +225,7 @@ public class CustomerService {
 
         Long adminChatId = botConfig.getAdminChatId();
         if (adminChatId == null) {
-            throw new RuntimeException("Chưa cấu hình Telegram Admin Chat ID trong file application.yml (telegram.bot.admin-chat-id)");
+            throw new RuntimeException("Chưa cấu hình Admin Chat ID. Vui lòng vào trang Web Admin -> Cấu hình Bot để thiết lập.");
         }
 
         String otp = String.format("%06d", new java.util.Random().nextInt(1000000));
@@ -236,7 +245,7 @@ public class CustomerService {
                 + "⚠️ *Lưu ý: Hành động này sẽ ẩn danh thông tin cá nhân của khách. Dữ liệu kế toán sổ cái được bảo toàn.*";
 
         try {
-            messageSender.sendMessageToUser(bot, adminChatId, message);
+            messageSender.sendMessageToUser(adminChatId, message);
         } catch (Exception e) {
             log.error("Lỗi gửi mã OTP xóa vĩnh viễn đến Telegram Admin: {}", e.getMessage());
             throw new RuntimeException("Không thể gửi tin nhắn OTP qua Telegram Bot: " + e.getMessage());
@@ -303,7 +312,7 @@ public class CustomerService {
                     + "Khách hàng cũ: **" + originalName + "** (ID: `" + originalTelegramId + "`)\n"
                     + "Thông tin cá nhân đã được ẩn danh an toàn. Toàn bộ lịch sử tài chính & đơn hàng được bảo toàn phục vụ đối soát kế toán.";
             try {
-                messageSender.sendMessageToUser(bot, adminChatId, notifyMsg);
+                messageSender.sendMessageToUser(adminChatId, notifyMsg);
             } catch (Exception ignored) {
             }
         }
@@ -311,6 +320,21 @@ public class CustomerService {
 
     @Transactional
     public void adjustCustomerWallet(Long customerId, AdjustWalletRequest request) {
+        Long currentUserId = SecurityUtil.getCurrentUserId();
+        User currentUser = userRepository.findById(currentUserId)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản quản trị thực hiện thao tác"));
+
+        if (request.getAdminPassword() == null || request.getAdminPassword().isBlank()) {
+            throw new RuntimeException("Vui lòng nhập mật khẩu xác nhận của bạn để thực hiện thao tác này");
+        }
+
+        rateLimiter.checkAllowed(currentUser.getUsername());
+        if (!passwordEncoder.matches(request.getAdminPassword(), currentUser.getPassword())) {
+            rateLimiter.recordFailedAttempt(currentUser.getUsername());
+            throw new RuntimeException("Mật khẩu xác nhận không chính xác.");
+        }
+        rateLimiter.reset(currentUser.getUsername());
+
         BigDecimal amount = request.getAmount();
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new RuntimeException("Số tiền điều chỉnh phải lớn hơn 0");
@@ -344,7 +368,7 @@ public class CustomerService {
                         "💰 Số dư ví hiện tại: **" + String.format("%,d", tx.getBalanceAfter().longValue()) + "đ**";
             }
             try {
-                messageSender.sendMessageToUser(bot, customer.getTelegramId(), botMessage);
+                messageSender.sendMessageToUser(customer.getTelegramId(), botMessage);
             } catch (Exception e) {
                 log.error("Không thể gửi tin nhắn Telegram cho khách hàng {}: {}", customer.getTelegramId(), e.getMessage());
             }

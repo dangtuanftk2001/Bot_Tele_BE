@@ -15,5 +15,7 @@ public class AccountBulkImportRequest {
     
     @NotEmpty
     private List<List<String>> accountDataList;
+
+    private Boolean notifyCustomers = false;
 }
 

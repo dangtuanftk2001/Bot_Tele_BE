@@ -1,14 +1,13 @@
 package com.botshop.order.scheduler;
 
 import com.botshop.bot.BotMessageSender;
-import com.botshop.bot.BotShopTelegramBot;
 import com.botshop.order.entity.OrderTable;
 import com.botshop.order.repository.OrderRepository;
 import com.botshop.order.service.OrderCancellationService;
 import com.botshop.payment.entity.PaymentConfig;
 import com.botshop.payment.repository.PaymentConfigRepository;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -18,25 +17,13 @@ import java.util.List;
 
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class OrderExpirationScheduler {
 
     private final OrderRepository orderRepository;
     private final PaymentConfigRepository paymentConfigRepository;
     private final BotMessageSender messageSender;
-    private final BotShopTelegramBot bot;
     private final OrderCancellationService cancellationService;
-
-    public OrderExpirationScheduler(OrderRepository orderRepository,
-                                    PaymentConfigRepository paymentConfigRepository,
-                                    BotMessageSender messageSender,
-                                    @Lazy BotShopTelegramBot bot,
-                                    OrderCancellationService cancellationService) {
-        this.orderRepository = orderRepository;
-        this.paymentConfigRepository = paymentConfigRepository;
-        this.messageSender = messageSender;
-        this.bot = bot;
-        this.cancellationService = cancellationService;
-    }
 
     @Scheduled(fixedRate = 30000) // Quét mỗi 30 giây
     public void scanAndCancelExpiredOrders() {
@@ -66,9 +53,9 @@ public class OrderExpirationScheduler {
             }
             if (chatId != null) {
                 if (order.getTelegramMessageId() != null) {
-                    messageSender.deleteMessage(bot, chatId, order.getTelegramMessageId());
+                    messageSender.deleteMessage(null, chatId, order.getTelegramMessageId());
                 }
-                messageSender.sendMessageToUser(bot, chatId,
+                messageSender.sendMessageToUser(chatId,
                         "⏰ **ĐƠN HÀNG ĐÃ HẾT HẠN!**\n\n"
                                 + "Mã đơn hàng: `" + order.getOrderCode() + "`\n"
                                 + "Đơn hàng đã tự động bị hủy do quá thời gian chờ thanh toán (" + timeoutMinutes + " phút).\n"

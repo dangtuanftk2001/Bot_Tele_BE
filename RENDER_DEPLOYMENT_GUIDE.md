@@ -1,6 +1,6 @@
 # Deploy backend BotShop lên Render
 
-Tài liệu này áp dụng cho Dockerfile và source code hiện tại của dự án.
+Tài liệu này hướng dẫn cách deploy Backend BotShop lên Render với kiến trúc **Dynamic Bot Config** (Cấu hình Bot lưu trong Database).
 
 ## 1. Tạo Web Service
 
@@ -12,133 +12,83 @@ Tài liệu này áp dụng cho Dockerfile và source code hiện tại của d�
    - Root Directory: để trống
    - Dockerfile Path: `Dockerfile`
    - Health Check Path: `/actuator/health`
-5. Nếu có thể, chọn region Singapore để gần TiDB `ap-southeast-1`.
+5. Khuyên dùng region Singapore để tối ưu độ trễ với TiDB `ap-southeast-1`.
 
-Render tự cấp biến `PORT`; không tạo biến `PORT` thủ công.
+*(Render sẽ tự cấp phát biến môi trường `PORT`, không cần cấu hình thủ công)*
 
-## 2. Biến môi trường cần thiết
+## 2. Biến môi trường bắt buộc (Environment Variables)
 
-Không đưa giá trị thật của token, password hoặc secret vào Git.
+Hệ thống mới **KHÔNG CẦN** cấu hình `BOT_TOKEN`, `BOT_USERNAME`, `ADMIN_CHAT_ID` hay `WEBHOOK_URL` trên Render. Tất cả sẽ được thiết lập thông qua Web Admin sau khi deploy.
 
-| Tên biến | Bắt buộc | Giá trị/gợi ý |
+Trên Render, bạn chỉ cần nhập các biến cốt lõi sau:
+
+| Tên biến | Bắt buộc | Giá trị / Gợi ý |
 | --- | --- | --- |
-| `BOT_TOKEN` | Có | Token mới lấy từ BotFather |
-| `BOT_USERNAME` | Có | Username bot, không cần ký tự `@` |
-| `ADMIN_CHAT_ID` | Nên có | Telegram chat ID của admin |
-| `JWT_SECRET` | Có | Chuỗi Base64 ngẫu nhiên, tối thiểu 64 byte trước khi encode |
-| `JWT_EXPIRATION_MS` | Không | Mặc định `86400000` (24 giờ) |
-| `DB_HOST` | Có | Host của Database MySQL (VD: c.aivencloud.com) |
-| `DB_NAME` | Có | Tên Database (VD: defaultdb) |
-| `DB_USERNAME` | Có | Tài khoản đăng nhập database |
-| `DB_PASSWORD` | Có | Mật khẩu database |
-| `SPRING_JPA_HIBERNATE_DDL_AUTO` | Nên có | Đặt `none`; schema do Flyway quản lý |
-| `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE` | Không | Khuyên dùng `3` trên Render instance nhỏ |
-| `SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE` | Không | Khuyên dùng `1` |
-| `WEBHOOK_ENABLED` | Có trên production | Đặt `true` để dùng Telegram webhook |
-| `TELEGRAM_WEBHOOK_URL` | Có khi bật webhook | URL đầy đủ, ví dụ `https://bot-tele-be.onrender.com/api/webhook/telegram` |
+| `SPRING_PROFILES_ACTIVE` | Có | Nhập: `prod` |
+| `SPRING_DATASOURCE_URL` | Có | Chuỗi kết nối JDBC TiDB/MySQL |
+| `SPRING_DATASOURCE_USERNAME` | Có | Tài khoản đăng nhập database |
+| `SPRING_DATASOURCE_PASSWORD` | Có | Mật khẩu database |
+| `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE` | Nên | `3` (Tối ưu cho gói Free/Hobby) |
+| `SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE` | Nên | `1` |
+| `ENCRYPTION_KEY` | Có | Chuỗi Base64 của đúng 32 bytes (AES-256) |
+| `JWT_SECRET` | Có | Chuỗi Base64 của tối thiểu 64 bytes (HS512) |
+| `JWT_EXPIRATION_MS` | Có | Thời gian sống của JWT (Mặc định: `86400000` = 24 giờ) |
+| `WEBHOOK_ENABLED` | Tùy chọn | Đặt `true` nếu dùng Webhook, để trống hoặc `false` nếu dùng Long Polling |
+| `APP_BASE_URL` | Tùy chọn | `https://<render-backend-app>.onrender.com` (Dùng khi bật Webhook) |
+| `TELEGRAM_WEBHOOK_URL` | Tùy chọn | `https://<render-backend-app>.onrender.com/api/v1/telegram/webhook` |
+| `SPRING_JPA_HIBERNATE_DDL_AUTO` | Có | Đặt `none`; schema do Flyway quản lý |
+| `SPRING_FLYWAY_ENABLED` | Có | Đặt `true` |
 
-Tạo `JWT_SECRET` bằng PowerShell:
+### Cách tạo `ENCRYPTION_KEY` và `JWT_SECRET` an toàn:
+Sử dụng **PowerShell** trên máy tính của bạn chạy các lệnh sau để tạo key chuẩn (Copy output dán vào Render):
 
+**Tạo ENCRYPTION_KEY (32 bytes):**
+```powershell
+$bytes = New-Object byte[] 32
+[System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+[Convert]::ToBase64String($bytes)
+```
+
+**Tạo JWT_SECRET (64 bytes):**
 ```powershell
 $bytes = New-Object byte[] 64
 [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
 [Convert]::ToBase64String($bytes)
 ```
 
-## 3. Biến tùy chọn
+## 3. Các biến tùy chọn (Tài khoản Admin)
 
-Các biến seed chỉ dùng khi cần tạo tài khoản admin ban đầu:
+Nếu database hoàn toàn mới và chưa có tài khoản đăng nhập Web Admin, bạn cần cấu hình thêm để khởi tạo tài khoản ban đầu:
 
-| Tên biến | Cách dùng |
+| Tên biến | Giá trị |
 | --- | --- |
-| `SEED_ADMIN_ENABLED` | Mặc định `false`; chỉ đặt `true` trong lần seed cần thiết |
-| `SEED_ADMIN_USERNAME` | Username admin muốn tạo |
-| `SEED_ADMIN_PASSWORD` | Password mạnh; không dùng `admin` |
+| `SEED_ADMIN_ENABLED` | `true` |
+| `SEED_ADMIN_USERNAME` | `admin` (hoặc tên tùy ý) |
+| `SEED_ADMIN_PASSWORD` | Mật khẩu mạnh để đăng nhập |
 
-Sau khi seed thành công, đặt `SEED_ADMIN_ENABLED=false` hoặc xóa cả ba biến rồi deploy lại.
+*(Lưu ý: Sau khi đăng nhập thành công vào Web Admin, hãy vào Render đổi `SEED_ADMIN_ENABLED` thành `false`)*
 
-`CONTACT_PHONE` và `CONTACT_TELEGRAM` hiện chưa được source code đọc. Có thể giữ trên Render để chuẩn bị cho tính năng liên hệ sau này; chúng không ảnh hưởng hiệu năng, database hoặc webhook.
+## 4. Thiết lập Telegram Bot & Webhook (Sau khi Deploy)
 
-## 4. Các biến có thể bỏ
+Sau khi deploy thành công (Health Check báo HTTP 200), bạn thực hiện kết nối Bot như sau:
 
-Source và Spring Boot hiện tại không cần khai báo riêng:
+1. Đăng nhập vào trang Web Admin.
+2. Vào mục **Cấu hình Bot (Bot Configuration)**.
+3. Nhập Token lấy từ BotFather.
+4. Chọn chế độ hoạt động: **Webhook**.
+5. Cập nhật **Admin Chat ID** để nhận thông báo.
+6. Hệ thống sẽ tự động gọi API Telegram để đăng ký Webhook URL (mặc định là `https://<render-domain>/api/v1/telegram/webhook`) và khởi động Bot tức thì.
 
-```text
-SPRING_DATASOURCE_DRIVER_CLASS_NAME
-SPRING_FLYWAY_ENABLED
-SPRING_FLYWAY_BASELINE_ON_MIGRATE
-SPRING_PROFILES_ACTIVE
-```
+*Lợi ích:* Bạn có thể thay đổi Bot, đổi Token hoặc Ngắt kết nối bất cứ lúc nào qua giao diện mà **không cần phải Redeploy** ứng dụng!
 
-- MySQL driver được tự phát hiện.
-- Flyway tự bật vì dependency đã có trong `pom.xml`.
-- Cấu hình chung đã dùng trực tiếp trong `application.yml`.
+## 5. Cấu hình SePay Webhook
 
-## 5. Telegram webhook
+Cấu hình SePay độc lập hoàn toàn với Telegram.
+- URL Webhook để cấu hình trên SePay: `https://<render-domain>/api/webhook/sepay`
+- API Key để bảo mật được lưu trong database (Bảng `payment_config`). SePay cần gửi Header `Authorization: Apikey <webhook_api_key>` mỗi khi gọi webhook.
 
-Với:
+## 6. Bảo mật & Lưu ý
 
-```text
-WEBHOOK_ENABLED=true
-TELEGRAM_WEBHOOK_URL=https://<render-domain>/api/webhook/telegram
-```
-
-ứng dụng sẽ đăng ký webhook với Telegram sau khi Spring khởi động. Kiểm tra trạng thái:
-
-```text
-https://api.telegram.org/bot<BOT_TOKEN>/getWebhookInfo
-```
-
-Không chia sẻ URL trên vì nó chứa bot token. Nếu đổi domain hoặc bot token, cập nhật biến Render rồi deploy lại.
-
-## 6. SePay webhook
-
-Webhook SePay độc lập với `WEBHOOK_ENABLED`; biến này chỉ điều khiển Telegram.
-
-Đặt URL trong SePay:
-
-```text
-https://<render-domain>/api/webhook/sepay
-```
-
-SePay API key không lấy từ biến môi trường. Source đọc cấu hình mặc định trong bảng `payment_config`:
-
-```text
-webhook_provider = SEPAY
-webhook_api_key = <API key cấu hình trên SePay>
-is_active = 1
-is_default = 1
-```
-
-Request hợp lệ phải gửi header:
-
-```text
-Authorization: Apikey <webhook_api_key>
-```
-
-Xóa các biến môi trường dư không làm mất cấu hình SePay, miễn là kết nối database và bản ghi `payment_config` còn hoạt động.
-
-## 7. Database và Flyway
-
-- Không xóa các biến `DB_HOST`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`.
-- Giữ `SPRING_JPA_HIBERNATE_DDL_AUTO=none` để tránh Hibernate quét/validate schema TiDB lần nữa khi startup.
-- Flyway chạy migration trong `src/main/resources/db/migration` khi ứng dụng khởi động.
-- Không chọn **Clear build cache** cho mọi deployment; chỉ dùng khi cache Docker thực sự có vấn đề.
-
-## 8. Deploy và kiểm tra
-
-1. Chọn **Manual Deploy > Deploy latest commit**.
-2. Kiểm tra log có `Tomcat started on port ...`.
-3. Mở `https://<render-domain>/actuator/health`; kết quả mong đợi là HTTP 200.
-4. Kiểm tra Telegram bằng `getWebhookInfo`.
-5. Gửi một webhook thử từ SePay hoặc môi trường thử nghiệm và kiểm tra lịch sử giao dịch.
-
-Nếu Render báo `No open ports detected`, kiểm tra commit đang deploy, biến database, region và tài nguyên instance trước khi xóa cache.
-
-## 9. Bảo mật
-
-- Nếu token/password xuất hiện trong ảnh, log hoặc commit, coi như đã bị lộ và đổi ngay.
-- Không lưu `BOT_TOKEN`, `JWT_SECRET`, database password hoặc SePay API key trong repository.
-- Khi đổi `BOT_TOKEN`, deploy lại để ứng dụng đăng ký Telegram webhook bằng token mới.
-- Khi đổi mật khẩu database, cập nhật Render trước khi restart service.
-
+- **Tuyệt đối KHÔNG LƯU** `ENCRYPTION_KEY`, `JWT_SECRET`, hay thông tin kết nối Database vào Git/Source Code.
+- Nếu token hay password bị lộ, phải đổi ngay lập tức. Cập nhật lại trên giao diện Admin hoặc Render tùy vào loại mật khẩu.
+- Khi đổi `ENCRYPTION_KEY`, toàn bộ các Token Bot mã hóa cũ trong Database sẽ không thể giải mã. Hãy cẩn trọng khi đổi biến này!

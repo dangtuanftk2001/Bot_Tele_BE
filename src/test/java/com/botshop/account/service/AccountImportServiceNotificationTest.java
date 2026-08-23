@@ -3,6 +3,7 @@ package com.botshop.account.service;
 import com.botshop.account.entity.AccountImportLog;
 import com.botshop.account.repository.AccountImportLogRepository;
 import com.botshop.account.repository.AccountRepository;
+import com.botshop.bot.BroadcastService;
 import com.botshop.notification.event.AdminNotificationEvent;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
@@ -45,6 +46,8 @@ class AccountImportServiceNotificationTest {
     private AccountService accountService;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
+    private BroadcastService broadcastService;
 
     @InjectMocks
     private AccountImportService accountImportService;
@@ -86,7 +89,7 @@ class AccountImportServiceNotificationTest {
         when(importLogRepository.save(any(AccountImportLog.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(accountRepository.existsByProductIdAndCredentialFingerprint(eq(30L), anyString())).thenReturn(false);
 
-        AccountImportLog result = accountImportService.importFromExcel(30L, file, "admin");
+        AccountImportLog result = accountImportService.importFromExcel(30L, file, "admin", false);
 
         assertNotNull(result);
         assertEquals(2, result.getSuccessCount());

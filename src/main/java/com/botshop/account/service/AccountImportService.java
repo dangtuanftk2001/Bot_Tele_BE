@@ -34,23 +34,26 @@ public class AccountImportService {
     private final UserRepository userRepository;
     private final AccountService accountService;
     private final ApplicationEventPublisher eventPublisher;
+    private final com.botshop.bot.BroadcastService broadcastService;
 
     public AccountImportService(AccountRepository accountRepository,
                                 ProductRepository productRepository,
                                 AccountImportLogRepository importLogRepository,
                                 UserRepository userRepository,
                                 AccountService accountService,
-                                ApplicationEventPublisher eventPublisher) {
+                                ApplicationEventPublisher eventPublisher,
+                                com.botshop.bot.BroadcastService broadcastService) {
         this.accountRepository = accountRepository;
         this.productRepository = productRepository;
         this.importLogRepository = importLogRepository;
         this.userRepository = userRepository;
         this.accountService = accountService;
         this.eventPublisher = eventPublisher;
+        this.broadcastService = broadcastService;
     }
 
     @Transactional
-    public AccountImportLog importFromExcel(Long productId, MultipartFile file, String username) throws Exception {
+    public AccountImportLog importFromExcel(Long productId, MultipartFile file, String username, Boolean notifyCustomers) throws Exception {
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new RuntimeException("Product not found"));
 
@@ -119,6 +122,10 @@ public class AccountImportService {
                     "INVENTORY",
                     String.valueOf(product.getId())
             ));
+
+            if (Boolean.TRUE.equals(notifyCustomers)) {
+                broadcastService.sendProductStockNotification(product, successCount);
+            }
         }
 
         return savedLog;

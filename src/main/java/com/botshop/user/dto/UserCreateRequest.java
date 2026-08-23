@@ -28,4 +28,7 @@ public class UserCreateRequest {
     private String telegramUsername;
 
     private Boolean isSupportContact;
+
+    // Mật khẩu xác nhận của Super Admin (bắt buộc khi tạo tài khoản ADMIN)
+    private String adminPassword;
 }

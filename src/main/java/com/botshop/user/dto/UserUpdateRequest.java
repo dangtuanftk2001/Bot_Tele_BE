@@ -30,4 +30,7 @@ public class UserUpdateRequest {
     private String telegramUsername;
     
     private Boolean isSupportContact;
+
+    // Mật khẩu xác nhận của Admin (bắt buộc khi nâng quyền ADMIN hoặc đổi mật khẩu người khác)
+    private String adminPassword;
 }

@@ -16,7 +16,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/v1/accounts")
-@PreAuthorize("hasAuthority('ADMIN') or hasRole('ADMIN')")
+@PreAuthorize("hasAnyAuthority('ADMIN', 'STAFF')")
 public class AccountController {
 
     @Autowired
@@ -50,10 +50,11 @@ public class AccountController {
     @PostMapping("/import/excel")
     public ResponseEntity<?> importFromExcel(@RequestParam("productId") Long productId,
                                              @RequestParam("file") MultipartFile file,
+                                             @RequestParam(value = "notifyCustomers", defaultValue = "false") Boolean notifyCustomers,
                                              Authentication authentication) {
         try {
             String username = authentication.getName();
-            AccountImportLog log = accountImportService.importFromExcel(productId, file, username);
+            AccountImportLog log = accountImportService.importFromExcel(productId, file, username, notifyCustomers);
             return ResponseEntity.ok(log);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(java.util.Collections.singletonMap("error", "Import failed: " + e.getMessage()));

@@ -267,6 +267,49 @@ CREATE TABLE IF NOT EXISTS `maintenance_job` (
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `bot_config` (
+    `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `bot_token_encrypted` VARCHAR(255) NOT NULL,
+    `bot_username` VARCHAR(100) NOT NULL,
+    `masked_token` VARCHAR(50) NOT NULL,
+    `mode` VARCHAR(20) NOT NULL,
+    `webhook_url` VARCHAR(255) NULL,
+    `webhook_secret_encrypted` VARCHAR(500) NULL,
+    `admin_chat_id` BIGINT NULL,
+    `contact_telegram` VARCHAR(100) NULL,
+    `contact_phone` VARCHAR(50) NULL,
+    `status` VARCHAR(20) NOT NULL DEFAULT 'DISCONNECTED',
+    `is_active` BOOLEAN NOT NULL DEFAULT FALSE,
+    `active_guard` TINYINT(1) GENERATED ALWAYS AS (IF(`is_active` = 1, 1, NULL)) STORED,
+    `error_message` TEXT NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT `uk_bot_active_single` UNIQUE (`active_guard`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `telegram_update_inbox` (
+    `update_id` BIGINT PRIMARY KEY,
+    `status` VARCHAR(20) NOT NULL DEFAULT 'RECEIVED',
+    `payload_json` JSON NOT NULL,
+    `attempts` INT NOT NULL DEFAULT 0,
+    `last_error` TEXT NULL,
+    `locked_until` TIMESTAMP NULL,
+    `processed_at` TIMESTAMP NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_inbox_status_locked` (`status`, `locked_until`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `bot_config_audit_log` (
+    `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `bot_config_id` BIGINT NOT NULL,
+    `action` VARCHAR(50) NOT NULL,
+    `performed_by` VARCHAR(100) NOT NULL,
+    `details` TEXT NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_audit_config_id` (`bot_config_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ========================================================
 -- PHẦN 2: DỮ LIỆU BAN ĐẦU (SEED DATA)
 -- ========================================================

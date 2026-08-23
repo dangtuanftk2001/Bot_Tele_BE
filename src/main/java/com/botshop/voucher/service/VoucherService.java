@@ -34,6 +34,7 @@ public class VoucherService {
     private final VoucherUsageRepository voucherUsageRepository;
     private final ProductRepository productRepository;
     private final TelegramCustomerRepository customerRepository;
+    private final com.botshop.order.repository.OrderRepository orderRepository;
 
     // =============================================
     // CRUD cho Admin Web
@@ -140,12 +141,12 @@ public class VoucherService {
     }
 
     // =============================================
-    // KIỂM TRA & ÁP DỤNG MÃ (Gọi từ CheckoutProcessor)
+    // KIỂM TRA & ÁP DỤNG MÃ (Gọi từ CheckoutProcessor / Bot)
     // =============================================
 
-    @Transactional(readOnly = true)
-    public BigDecimal validateAndCalculateDiscount(String code, Long customerId, Long productId, BigDecimal subtotal) {
-        Voucher voucher = voucherRepository.findByCode(code.toUpperCase().trim())
+    @Transactional
+    public BigDecimal validateAndCalculateDiscount(String code, Long customerId, Long customerTelegramId, Long productId, BigDecimal subtotal) {
+        Voucher voucher = voucherRepository.findByCodeForUpdate(code.toUpperCase().trim())
                 .orElseThrow(() -> new RuntimeException("Mã giảm giá không tồn tại"));
 
         // 1. Kiểm tra kích hoạt
@@ -162,9 +163,10 @@ public class VoucherService {
             throw new RuntimeException("Mã giảm giá đã hết hạn");
         }
 
-        // 3. Kiểm tra số lượt còn lại
-        if (voucher.getTotalQuantity() != null && voucher.getUsedCount() >= voucher.getTotalQuantity()) {
-            throw new RuntimeException("Mã giảm giá đã hết lượt sử dụng");
+        // 3. Kiểm tra số lượt còn lại (Bao gồm cả các đơn PENDING đang giữ chỗ)
+        long pendingOrdersCount = orderRepository.countByVoucherIdAndStatus(voucher.getId(), "PENDING");
+        if (voucher.getTotalQuantity() != null && (voucher.getUsedCount() + pendingOrdersCount) >= voucher.getTotalQuantity()) {
+            throw new RuntimeException("Mã giảm giá đã hết lượt sử dụng (hoặc đang có đơn chờ thanh toán)");
         }
 
         // 4. Kiểm tra phạm vi khách hàng
@@ -185,10 +187,13 @@ public class VoucherService {
             }
         }
 
-        // 6. Kiểm tra lượt dùng/khách
+        // 6. Kiểm tra lượt dùng/khách (Bao gồm cả đơn PENDING của khách)
         long usageCount = voucherUsageRepository.countByVoucherIdAndCustomerId(voucher.getId(), customerId);
-        if (usageCount >= voucher.getMaxUsagePerCustomer()) {
-            throw new RuntimeException("Bạn đã sử dụng hết lượt cho mã này");
+        long pendingCustomerCount = customerTelegramId != null
+                ? orderRepository.countByVoucherIdAndCustomerTelegramIdAndStatus(voucher.getId(), customerTelegramId, "PENDING")
+                : 0;
+        if ((usageCount + pendingCustomerCount) >= voucher.getMaxUsagePerCustomer()) {
+            throw new RuntimeException("Bạn đã sử dụng hết lượt cho mã này (hoặc đang có đơn chờ thanh toán)");
         }
 
         // 7. Kiểm tra đơn tối thiểu
@@ -218,7 +223,12 @@ public class VoucherService {
 
     @Transactional
     public void recordUsage(Long voucherId, Long customerId, Long orderId, BigDecimal discountAmount) {
-        Voucher voucher = voucherRepository.findById(voucherId)
+        recordUsageWithLock(voucherId, customerId, orderId, discountAmount);
+    }
+
+    @Transactional
+    public void recordUsageWithLock(Long voucherId, Long customerId, Long orderId, BigDecimal discountAmount) {
+        Voucher voucher = voucherRepository.findByIdForUpdate(voucherId)
                 .orElseThrow(() -> new RuntimeException("Voucher không tồn tại"));
 
         voucher.setUsedCount(voucher.getUsedCount() + 1);
@@ -232,7 +242,7 @@ public class VoucherService {
                 .build();
         voucherUsageRepository.save(usage);
 
-        log.info("Voucher usage recorded: voucherId={}, customerId={}, orderId={}, discount={}",
+        log.info("Voucher usage recorded with lock: voucherId={}, customerId={}, orderId={}, discount={}",
                 voucherId, customerId, orderId, discountAmount);
     }
 }

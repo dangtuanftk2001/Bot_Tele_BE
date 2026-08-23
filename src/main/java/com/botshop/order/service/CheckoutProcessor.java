@@ -102,7 +102,7 @@ public class CheckoutProcessor {
         Long appliedVoucherId = null;
         String appliedVoucherCode = null;
         if (voucherCode != null && !voucherCode.isBlank()) {
-            discount = voucherService.validateAndCalculateDiscount(voucherCode, customer.getId(), productId, subtotal);
+            discount = voucherService.validateAndCalculateDiscount(voucherCode, customer.getId(), telegramId, productId, subtotal);
             com.botshop.voucher.entity.Voucher v = voucherRepository.findByCode(voucherCode.toUpperCase().trim()).orElse(null);
             if (v != null) {
                 appliedVoucherId = v.getId();
@@ -110,7 +110,8 @@ public class CheckoutProcessor {
             }
         }
         BigDecimal total = subtotal.add(fee).subtract(discount);
-        if (total.compareTo(BigDecimal.ZERO) < 0) total = BigDecimal.ZERO;
+        boolean isZeroAmountOrder = total.compareTo(BigDecimal.ZERO) <= 0;
+        if (isZeroAmountOrder) total = BigDecimal.ZERO;
         // ---- END VOUCHER ----
 
         OrderTable order = new OrderTable();
@@ -123,7 +124,7 @@ public class CheckoutProcessor {
         order.setSubtotalAmount(subtotal);
         order.setFeeAmount(fee);
         order.setTotalAmount(total);
-        order.setPaymentMethod(method);
+        order.setPaymentMethod(isZeroAmountOrder ? "FREE_VOUCHER" : method);
         order.setDeliveryMode(product.getDeliveryMode());
         order.setStatus("PENDING");
         order.setVoucherId(appliedVoucherId);
@@ -131,11 +132,6 @@ public class CheckoutProcessor {
         order.setDiscountAmount(discount);
 
         order = orderRepository.saveAndFlush(order);
-
-        // Keep this metric in the order transaction so duplicate checkout retries
-        // cannot increment it twice.
-        customer.setTotalOrders((customer.getTotalOrders() != null ? customer.getTotalOrders() : 0) + 1);
-        customerRepository.save(customer);
 
         OrderItem item = new OrderItem();
         item.setOrder(order);
@@ -167,7 +163,12 @@ public class CheckoutProcessor {
             }
         }
 
-        if ("WALLET".equalsIgnoreCase(method)) {
+        if (isZeroAmountOrder) {
+            OrderService.ConfirmPaymentResult confirmResult = orderService.confirmPayment(order.getOrderCode());
+            if (confirmResult == OrderService.ConfirmPaymentResult.REVIEW_REQUIRED) {
+                log.warn("Zero amount order processed but requires review: orderCode={}", order.getOrderCode());
+            }
+        } else if ("WALLET".equalsIgnoreCase(method)) {
             boolean success = walletService.purchase(telegramId, total, order);
             if (!success) {
                 throw new RuntimeException("Số dư ví không đủ để thanh toán");

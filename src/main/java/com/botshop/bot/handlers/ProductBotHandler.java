@@ -154,6 +154,7 @@ public class ProductBotHandler {
         UserSession session = sessionService.getSession(chatId);
         session.setState(SessionState.AWAITING_QUANTITY);
         session.setProductId(productId);
+        session.setVoucherCode(null);
         sessionService.updateSession(chatId, session);
 
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();

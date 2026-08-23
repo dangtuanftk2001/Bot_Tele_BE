@@ -52,6 +52,7 @@ public class OrderBotHandler {
     private final BotConfig botConfig;
     private final CheckoutFacade checkoutFacade;
     private final OrderCancellationService cancellationService;
+    private final com.botshop.voucher.service.VoucherService voucherService;
 
     public OrderBotHandler(ProductRepository productRepository,
                            ProductService productService,
@@ -66,7 +67,8 @@ public class OrderBotHandler {
                            BotMessageSender messageSender,
                            BotConfig botConfig,
                            CheckoutFacade checkoutFacade,
-                           OrderCancellationService cancellationService) {
+                           OrderCancellationService cancellationService,
+                           com.botshop.voucher.service.VoucherService voucherService) {
         this.productRepository = productRepository;
         this.productService = productService;
         this.sessionService = sessionService;
@@ -81,6 +83,7 @@ public class OrderBotHandler {
         this.botConfig = botConfig;
         this.checkoutFacade = checkoutFacade;
         this.cancellationService = cancellationService;
+        this.voucherService = voucherService;
     }
 
     public void handleQuantityInput(AbsSender sender, long chatId, String messageText, UserSession session, Update update) {
@@ -147,6 +150,142 @@ public class OrderBotHandler {
             row2.add(walletButton);
 
             List<InlineKeyboardButton> row3 = new ArrayList<>();
+            InlineKeyboardButton voucherButton = new InlineKeyboardButton();
+            voucherButton.setText("🎟️ Nhập mã giảm giá");
+            voucherButton.setCallbackData("VOUCHER_INPUT");
+            row3.add(voucherButton);
+
+            List<InlineKeyboardButton> row4 = new ArrayList<>();
+            InlineKeyboardButton cancelButton = new InlineKeyboardButton();
+            cancelButton.setText("❌ Hủy đơn");
+            cancelButton.setCallbackData("PAY_CANCEL");
+            row4.add(cancelButton);
+
+            rowsInline.add(row1);
+            rowsInline.add(row2);
+            rowsInline.add(row3);
+            rowsInline.add(row4);
+            markupInline.setKeyboard(rowsInline);
+
+            SendMessage message = new SendMessage();
+            message.setChatId(String.valueOf(chatId));
+            message.setText(text);
+            message.setParseMode("Markdown");
+            message.setReplyMarkup(markupInline);
+
+            try {
+                sender.execute(message);
+            } catch (Exception e) {
+                System.err.println("Lỗi gửi tin nhắn: " + e.getMessage());
+            }
+
+        } catch (NumberFormatException e) {
+            messageSender.sendMessageToUser(sender, chatId, "Vui lòng chỉ nhập số (VD: 2).");
+        }
+    }
+
+    public void handleVoucherRequest(AbsSender sender, long chatId) {
+        UserSession session = sessionService.getSession(chatId);
+        if (session.getProductId() == null || session.getQuantity() == null) {
+            messageSender.sendMessageToUser(sender, chatId, "Phiên giao dịch đã hết hạn, vui lòng đặt lại đơn hàng.");
+            return;
+        }
+
+        session.setState(SessionState.AWAITING_VOUCHER_CODE);
+        sessionService.updateSession(chatId, session);
+
+        InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
+        List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
+        List<InlineKeyboardButton> row1 = new ArrayList<>();
+        InlineKeyboardButton cancelBtn = new InlineKeyboardButton();
+        cancelBtn.setText("❌ Bỏ qua / Hủy");
+        cancelBtn.setCallbackData("PAY_CANCEL");
+        row1.add(cancelBtn);
+        rowsInline.add(row1);
+        markupInline.setKeyboard(rowsInline);
+
+        SendMessage message = new SendMessage();
+        message.setChatId(String.valueOf(chatId));
+        message.setText("🎟️ **NHẬP MÃ GIẢM GIÁ**\n\nVui lòng gửi mã giảm giá của bạn vào chat:");
+        message.setParseMode("Markdown");
+        message.setReplyMarkup(markupInline);
+
+        try {
+            sender.execute(message);
+        } catch (Exception e) {
+            System.err.println("Lỗi gửi tin nhắn: " + e.getMessage());
+        }
+    }
+
+    public void handleVoucherCodeInput(AbsSender sender, long chatId, String messageText, UserSession session, Update update) {
+        if (session.getProductId() == null || session.getQuantity() == null) {
+            messageSender.sendMessageToUser(sender, chatId, "Phiên giao dịch đã hết hạn, vui lòng đặt lại đơn hàng.");
+            return;
+        }
+
+        String code = messageText.trim().toUpperCase();
+        Product product = productRepository.findById(session.getProductId()).orElse(null);
+        if (product == null) {
+            messageSender.sendMessageToUser(sender, chatId, "Sản phẩm không tồn tại hoặc đã bị xóa.");
+            sessionService.clearSession(chatId);
+            return;
+        }
+
+        TelegramCustomer customer = customerRepository.findByTelegramId(chatId).orElseGet(() -> {
+            TelegramCustomer newCustomer = TelegramCustomer.builder()
+                    .telegramId(chatId)
+                    .isDeleted(false)
+                    .totalOrders(0)
+                    .totalSpent(BigDecimal.ZERO)
+                    .build();
+            if (update.hasMessage() && update.getMessage().getFrom() != null) {
+                newCustomer.setFirstName(update.getMessage().getFrom().getFirstName());
+                newCustomer.setLastName(update.getMessage().getFrom().getLastName());
+                newCustomer.setUsername(update.getMessage().getFrom().getUserName());
+            }
+            return customerRepository.save(newCustomer);
+        });
+
+        BigDecimal subtotal = product.getPrice().multiply(BigDecimal.valueOf(session.getQuantity()));
+
+        try {
+            BigDecimal discount = voucherService.validateAndCalculateDiscount(code, customer.getId(), product.getId(), subtotal);
+            session.setVoucherCode(code);
+            session.setState(SessionState.IDLE);
+            sessionService.updateSession(chatId, session);
+
+            BigDecimal finalTotal = subtotal.subtract(discount);
+            if (finalTotal.compareTo(BigDecimal.ZERO) < 0) finalTotal = BigDecimal.ZERO;
+
+            String formattedSubtotal = String.format("%,d", subtotal.longValue());
+            String formattedDiscount = String.format("%,d", discount.longValue());
+            String formattedTotal = String.format("%,d", finalTotal.longValue());
+            String formattedBalance = String.format("%,d", walletService.getBalance(chatId).longValue());
+
+            String text = "🎉 **ÁP DỤNG MÃ GIẢM GIÁ THÀNH CÔNG!**\n\n"
+                    + "Mã giảm giá: `" + code + "`\n"
+                    + "Tiền hàng: " + formattedSubtotal + "đ\n"
+                    + "Giảm giá: **-" + formattedDiscount + "đ**\n"
+                    + "Tổng thanh toán: **" + formattedTotal + "đ**\n\n"
+                    + "Số dư ví hiện tại: **" + formattedBalance + "đ**\n\n"
+                    + "Vui lòng chọn hình thức thanh toán bên dưới:";
+
+            InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
+            List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
+
+            List<InlineKeyboardButton> row1 = new ArrayList<>();
+            InlineKeyboardButton bankButton = new InlineKeyboardButton();
+            bankButton.setText("🏦 Chuyển khoản Ngân hàng");
+            bankButton.setCallbackData("PAY_BANK");
+            row1.add(bankButton);
+
+            List<InlineKeyboardButton> row2 = new ArrayList<>();
+            InlineKeyboardButton walletButton = new InlineKeyboardButton();
+            walletButton.setText("💳 Thanh toán qua Ví Bot");
+            walletButton.setCallbackData("PAY_WALLET");
+            row2.add(walletButton);
+
+            List<InlineKeyboardButton> row3 = new ArrayList<>();
             InlineKeyboardButton cancelButton = new InlineKeyboardButton();
             cancelButton.setText("❌ Hủy đơn");
             cancelButton.setCallbackData("PAY_CANCEL");
@@ -169,14 +308,19 @@ public class OrderBotHandler {
                 System.err.println("Lỗi gửi tin nhắn: " + e.getMessage());
             }
 
-        } catch (NumberFormatException e) {
-            messageSender.sendMessageToUser(sender, chatId, "Vui lòng chỉ nhập số (VD: 2).");
+        } catch (Exception e) {
+            session.setState(SessionState.IDLE);
+            sessionService.updateSession(chatId, session);
+
+            messageSender.sendMessageToUser(sender, chatId, "❌ " + e.getMessage() + "\n👉 Vui lòng chọn phương thức thanh toán hoặc nhấn [❌ Hủy đơn] để đặt lại.");
         }
     }
 
     public void processBankPayment(AbsSender sender, Update update) {
         long chatId = update.getCallbackQuery().getMessage().getChatId();
         long messageId = update.getCallbackQuery().getMessage().getMessageId();
+
+        messageSender.editMessage(sender, chatId, messageId, "⏳ Đang tạo mã QR thanh toán, vui lòng chờ trong giây lát...", null);
 
         UserSession session = sessionService.getSession(chatId);
         if (session.getProductId() == null || session.getQuantity() == null) {
@@ -203,7 +347,7 @@ public class OrderBotHandler {
         String checkoutRequestId = update.getCallbackQuery().getId();
         OrderTable order;
         try {
-            order = checkoutFacade.checkout(chatId, product.getId(), session.getQuantity(), "BANK_TRANSFER", checkoutRequestId);
+            order = checkoutFacade.checkout(chatId, product.getId(), session.getQuantity(), "BANK_TRANSFER", checkoutRequestId, session.getVoucherCode());
         } catch (Exception e) {
             messageSender.sendMessageToUser(sender, chatId, "❌ Lỗi tạo đơn hàng: " + e.getMessage());
             return;
@@ -226,23 +370,26 @@ public class OrderBotHandler {
                 : 5;
 
         String bankInfo;
-        if (fee != null && fee.compareTo(BigDecimal.ZERO) > 0) {
-            bankInfo = "💳 **HƯỚNG DẪN THANH TOÁN ĐƠN HÀNG**\n\n"
-                    + "Mã đơn hàng: `" + orderCode + "`\n"
-                    + "Tiền hàng: **" + String.format("%,d", subtotal.longValue()) + "đ**\n"
-                    + "Phí giao dịch: **" + String.format("%,d", fee.longValue()) + "đ**\n"
-                    + "Tổng thanh toán: **" + String.format("%,d", total.longValue()) + "đ**\n\n"
-                    + "🏦 **THÔNG TIN CHUYỂN KHOẢN:**\n" + "- Ngân hàng: " + bankName + "\n" + "- Số TK: `" + accNum + "`\n"
-                    + "- Chủ TK: " + accName + "\n" + "- Số tiền: `" + total.longValue() + "`\n" + "- Nội dung CK: `" + orderCode + "`\n\n"
-                    + "_(⚠️ Vui lòng chuyển khoản đúng số tiền và nội dung trong vòng " + timeout + " phút)_";
-        } else {
-            bankInfo = "💳 **HƯỚNG DẪN THANH TOÁN ĐƠN HÀNG**\n\n"
-                    + "Mã đơn hàng: `" + orderCode + "`\n"
-                    + "Tổng số tiền cần thanh toán: **" + String.format("%,d", total.longValue()) + "đ**\n\n"
-                    + "🏦 **THÔNG TIN CHUYỂN KHOẢN:**\n" + "- Ngân hàng: " + bankName + "\n" + "- Số TK: `" + accNum + "`\n"
-                    + "- Chủ TK: " + accName + "\n" + "- Số tiền: `" + total.longValue() + "`\n" + "- Nội dung CK: `" + orderCode + "`\n\n"
-                    + "_(⚠️ Vui lòng chuyển khoản trong vòng " + timeout + " phút. Sau " + timeout + " phút đơn sẽ tự động hủy và hoàn trả tồn kho)_";
+        BigDecimal discount = order.getDiscountAmount() != null ? order.getDiscountAmount() : BigDecimal.ZERO;
+
+        StringBuilder sb = new StringBuilder("💳 **HƯỚNG DẪN THANH TOÁN ĐƠN HÀNG**\n\n");
+        sb.append("Mã đơn hàng: `").append(orderCode).append("`\n");
+        sb.append("Tiền hàng: **").append(String.format("%,d", subtotal.longValue())).append("đ**\n");
+        if (discount.compareTo(BigDecimal.ZERO) > 0) {
+            sb.append("Mã giảm giá (").append(order.getVoucherCode()).append("): **-").append(String.format("%,d", discount.longValue())).append("đ**\n");
         }
+        if (fee != null && fee.compareTo(BigDecimal.ZERO) > 0) {
+            sb.append("Phí giao dịch: **").append(String.format("%,d", fee.longValue())).append("đ**\n");
+        }
+        sb.append("Tổng thanh toán: **").append(String.format("%,d", total.longValue())).append("đ**\n\n");
+        sb.append("🏦 **THÔNG TIN CHUYỂN KHOẢN:**\n");
+        sb.append("- Ngân hàng: ").append(bankName).append("\n");
+        sb.append("- Số TK: `").append(accNum).append("`\n");
+        sb.append("- Chủ TK: ").append(accName).append("\n");
+        sb.append("- Số tiền: `").append(total.longValue()).append("`\n");
+        sb.append("- Nội dung CK: `").append(orderCode).append("`\n\n");
+        sb.append("_(⚠️ Vui lòng chuyển khoản đúng số tiền và nội dung trong vòng ").append(timeout).append(" phút. Sau ").append(timeout).append(" phút đơn sẽ tự động hủy và hoàn trả tồn kho)_");
+        bankInfo = sb.toString();
 
         messageSender.deleteMessage(sender, chatId, (int) messageId);
 
@@ -274,6 +421,8 @@ public class OrderBotHandler {
         long chatId = update.getCallbackQuery().getMessage().getChatId();
         long messageId = update.getCallbackQuery().getMessage().getMessageId();
 
+        messageSender.editMessage(sender, chatId, messageId, "⏳ Đang xử lý thanh toán ví, vui lòng chờ trong giây lát...", null);
+
         UserSession session = sessionService.getSession(chatId);
         if (session.getProductId() == null || session.getQuantity() == null) {
             messageSender.sendMessageToUser(sender, chatId, "Phiên giao dịch đã hết hạn, vui lòng đặt lại đơn hàng.");
@@ -304,7 +453,7 @@ public class OrderBotHandler {
         String checkoutRequestId = update.getCallbackQuery().getId();
         OrderTable order;
         try {
-            order = checkoutFacade.checkout(chatId, product.getId(), session.getQuantity(), "WALLET", checkoutRequestId);
+            order = checkoutFacade.checkout(chatId, product.getId(), session.getQuantity(), "WALLET", checkoutRequestId, session.getVoucherCode());
         } catch (Exception e) {
             log.error("Lỗi thanh toán ví: telegramId={}, productId={}, quantity={}",
                     chatId, session.getProductId(), session.getQuantity(), e);

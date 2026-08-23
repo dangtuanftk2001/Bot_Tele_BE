@@ -78,6 +78,15 @@ public class OrderTable {
     @Column(columnDefinition = "TEXT")
     private String adminNote;
 
+    private Long voucherId;
+
+    @Column(length = 50)
+    private String voucherCode;
+
+    @Builder.Default
+    @Column(nullable = false, precision = 19, scale = 2)
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
     @CreationTimestamp
     @Column(updatable = false)
     private LocalDateTime createdAt;

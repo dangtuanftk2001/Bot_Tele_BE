@@ -33,17 +33,17 @@ public class TelegramInboxRetryScheduler {
 
         for (TelegramUpdateInbox item : stalledList) {
             LocalDateTime newLock = now.plusMinutes(5);
-            int claimed = inboxRepository.claimUpdate(item.getUpdateId(), newLock);
+            int claimed = inboxRepository.claimUpdate(item.getUpdateId(), newLock, now);
             if (claimed == 0) continue;
 
             try {
                 Update update = objectMapper.readValue(item.getPayloadJson(), Update.class);
                 activeBot.onUpdateReceived(update);
-                inboxRepository.updateStatus(item.getUpdateId(), "PROCESSED", null);
+                inboxRepository.updateStatus(item.getUpdateId(), "PROCESSED", null, now);
                 log.info("Successfully re-processed stalled Telegram update ID: {}", item.getUpdateId());
             } catch (Exception e) {
                 log.warn("Retry failed for Telegram update ID: {}, attempt: {}", item.getUpdateId(), item.getAttempts() + 1);
-                inboxRepository.updateStatus(item.getUpdateId(), "FAILED", e.getMessage());
+                inboxRepository.updateStatus(item.getUpdateId(), "FAILED", e.getMessage(), now);
             }
         }
     }

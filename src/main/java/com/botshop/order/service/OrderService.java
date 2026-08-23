@@ -57,6 +57,7 @@ public class OrderService {
     private final BotMessageSender messageSender;
     private final com.botshop.account.service.AccountReservationService accountReservationService;
     private final TelegramCustomerRepository customerRepository;
+    private final com.botshop.voucher.service.VoucherService voucherService;
 
     public OrderService(OrderRepository orderRepository,
                         OrderItemRepository orderItemRepository,
@@ -67,7 +68,8 @@ public class OrderService {
                         NotificationService notificationService,
                         BotMessageSender messageSender,
                         com.botshop.account.service.AccountReservationService accountReservationService,
-                        TelegramCustomerRepository customerRepository) {
+                        TelegramCustomerRepository customerRepository,
+                        com.botshop.voucher.service.VoucherService voucherService) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.accountRepository = accountRepository;
@@ -78,6 +80,7 @@ public class OrderService {
         this.messageSender = messageSender;
         this.accountReservationService = accountReservationService;
         this.customerRepository = customerRepository;
+        this.voucherService = voucherService;
     }
 
     @Transactional(readOnly = true)
@@ -158,6 +161,8 @@ public class OrderService {
                 .subtotalAmount(order.getSubtotalAmount())
                 .feeAmount(order.getFeeAmount())
                 .totalAmount(order.getTotalAmount())
+                .discountAmount(order.getDiscountAmount())
+                .voucherCode(order.getVoucherCode())
                 .status(order.getStatus())
                 .deliveryMode(order.getDeliveryMode())
                 .paymentMethod(order.getPaymentMethod())
@@ -247,6 +252,12 @@ public class OrderService {
                 deliveryOutboxRepository.save(outbox);
 
                 updateCustomerTotalSpent(customerTelegramId, order.getTotalAmount(), false);
+                if (order.getVoucherId() != null && order.getDiscountAmount() != null && order.getDiscountAmount().compareTo(BigDecimal.ZERO) > 0) {
+                    Long custId = order.getCustomer() != null ? order.getCustomer().getId() : null;
+                    if (custId != null) {
+                        voucherService.recordUsage(order.getVoucherId(), custId, order.getId(), order.getDiscountAmount());
+                    }
+                }
                 return ConfirmPaymentResult.DELIVERY_PENDING;
             } else {
                 order.setStatus("DELIVERY_REVIEW_REQUIRED");
@@ -263,6 +274,12 @@ public class OrderService {
             }
             if (customerTelegramId != null) {
                 updateCustomerTotalSpent(customerTelegramId, order.getTotalAmount(), false);
+                if (order.getVoucherId() != null && order.getDiscountAmount() != null && order.getDiscountAmount().compareTo(BigDecimal.ZERO) > 0) {
+                    Long custId = order.getCustomer() != null ? order.getCustomer().getId() : null;
+                    if (custId != null) {
+                        voucherService.recordUsage(order.getVoucherId(), custId, order.getId(), order.getDiscountAmount());
+                    }
+                }
                 sendManualOrderPaidTelegramNotification(customerTelegramId, order, items);
             }
 

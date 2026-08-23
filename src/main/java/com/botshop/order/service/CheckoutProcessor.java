@@ -41,9 +41,16 @@ public class CheckoutProcessor {
     private final WalletService walletService;
     private final PaymentConfigRepository paymentConfigRepository;
     private final AccountRepository accountRepository;
+    private final com.botshop.voucher.service.VoucherService voucherService;
+    private final com.botshop.voucher.repository.VoucherRepository voucherRepository;
 
     @Transactional
     public OrderTable processCheckoutInTransaction(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId) {
+        return processCheckoutInTransaction(telegramId, productId, quantity, paymentMethod, checkoutRequestId, null);
+    }
+
+    @Transactional
+    public OrderTable processCheckoutInTransaction(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId, String voucherCode) {
         if (quantity <= 0) {
             throw new IllegalArgumentException("Số lượng phải lớn hơn 0");
         }
@@ -90,7 +97,21 @@ public class CheckoutProcessor {
             }
         }
 
-        BigDecimal total = subtotal.add(fee);
+        // ---- VOUCHER DISCOUNT ----
+        BigDecimal discount = BigDecimal.ZERO;
+        Long appliedVoucherId = null;
+        String appliedVoucherCode = null;
+        if (voucherCode != null && !voucherCode.isBlank()) {
+            discount = voucherService.validateAndCalculateDiscount(voucherCode, customer.getId(), productId, subtotal);
+            com.botshop.voucher.entity.Voucher v = voucherRepository.findByCode(voucherCode.toUpperCase().trim()).orElse(null);
+            if (v != null) {
+                appliedVoucherId = v.getId();
+                appliedVoucherCode = v.getCode();
+            }
+        }
+        BigDecimal total = subtotal.add(fee).subtract(discount);
+        if (total.compareTo(BigDecimal.ZERO) < 0) total = BigDecimal.ZERO;
+        // ---- END VOUCHER ----
 
         OrderTable order = new OrderTable();
         order.setOrderCode("ORD_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
@@ -105,6 +126,9 @@ public class CheckoutProcessor {
         order.setPaymentMethod(method);
         order.setDeliveryMode(product.getDeliveryMode());
         order.setStatus("PENDING");
+        order.setVoucherId(appliedVoucherId);
+        order.setVoucherCode(appliedVoucherCode);
+        order.setDiscountAmount(discount);
 
         order = orderRepository.saveAndFlush(order);
 

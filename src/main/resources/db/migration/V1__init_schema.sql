@@ -93,6 +93,9 @@ CREATE TABLE IF NOT EXISTS `order_table` (
     `manually_delivered_by` VARCHAR(100) NULL,
     `manually_delivered_at` DATETIME NULL,
     `admin_note` TEXT,
+    `voucher_id` BIGINT NULL,
+    `voucher_code` VARCHAR(50) NULL,
+    `discount_amount` DECIMAL(19, 2) NOT NULL DEFAULT 0.00,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (`customer_id`) REFERENCES `telegram_customer`(`id`),
@@ -308,6 +311,61 @@ CREATE TABLE IF NOT EXISTS `bot_config_audit_log` (
     `details` TEXT NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX `idx_audit_config_id` (`bot_config_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ========================================================
+-- BẢNG VOUCHER & QUẢN LÝ MÃ GIẢM GIÁ
+-- ========================================================
+
+CREATE TABLE IF NOT EXISTS `voucher` (
+    `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `code` VARCHAR(50) NOT NULL UNIQUE,
+    `description` VARCHAR(255),
+    `discount_type` VARCHAR(10) NOT NULL,           -- 'PERCENT' | 'FIXED'
+    `discount_value` DECIMAL(19, 2) NOT NULL,
+    `max_discount_amount` DECIMAL(19, 2) NULL,      -- Cap giảm tối đa (khi PERCENT)
+    `min_order_amount` DECIMAL(19, 2) NOT NULL DEFAULT 0.00,
+    `scope` VARCHAR(20) NOT NULL DEFAULT 'ALL',      -- 'ALL' | 'PRODUCTS'
+    `target` VARCHAR(20) NOT NULL DEFAULT 'PUBLIC',   -- 'PUBLIC' | 'SPECIFIC'
+    `total_quantity` INT NULL,                       -- NULL = vô hạn
+    `used_count` INT NOT NULL DEFAULT 0,
+    `max_usage_per_customer` INT NOT NULL DEFAULT 1,
+    `start_date` DATETIME NULL,
+    `end_date` DATETIME NULL,
+    `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_voucher_code` (`code`),
+    INDEX `idx_voucher_active` (`is_active`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `voucher_product` (
+    `voucher_id` BIGINT NOT NULL,
+    `product_id` BIGINT NOT NULL,
+    PRIMARY KEY (`voucher_id`, `product_id`),
+    FOREIGN KEY (`voucher_id`) REFERENCES `voucher`(`id`) ON DELETE CASCADE,
+    FOREIGN KEY (`product_id`) REFERENCES `product`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `voucher_customer` (
+    `voucher_id` BIGINT NOT NULL,
+    `customer_id` BIGINT NOT NULL,
+    PRIMARY KEY (`voucher_id`, `customer_id`),
+    FOREIGN KEY (`voucher_id`) REFERENCES `voucher`(`id`) ON DELETE CASCADE,
+    FOREIGN KEY (`customer_id`) REFERENCES `telegram_customer`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `voucher_usage` (
+    `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `voucher_id` BIGINT NOT NULL,
+    `customer_id` BIGINT NOT NULL,
+    `order_id` BIGINT NOT NULL,
+    `discount_amount` DECIMAL(19, 2) NOT NULL,
+    `used_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (`voucher_id`) REFERENCES `voucher`(`id`),
+    FOREIGN KEY (`customer_id`) REFERENCES `telegram_customer`(`id`),
+    FOREIGN KEY (`order_id`) REFERENCES `order_table`(`id`),
+    INDEX `idx_usage_voucher_customer` (`voucher_id`, `customer_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ========================================================

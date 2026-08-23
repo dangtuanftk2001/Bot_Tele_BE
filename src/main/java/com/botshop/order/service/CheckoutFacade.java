@@ -17,8 +17,12 @@ public class CheckoutFacade {
 
     // Không @Transactional ở Facade để bắt lỗi trùng checkout_request_id sau rollback an toàn
     public OrderTable checkout(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId) {
+        return checkout(telegramId, productId, quantity, paymentMethod, checkoutRequestId, null);
+    }
+
+    public OrderTable checkout(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId, String voucherCode) {
         try {
-            return processor.processCheckoutInTransaction(telegramId, productId, quantity, paymentMethod, checkoutRequestId);
+            return processor.processCheckoutInTransaction(telegramId, productId, quantity, paymentMethod, checkoutRequestId, voucherCode);
         } catch (DataIntegrityViolationException ex) {
             if (checkoutRequestId != null) {
                 OrderTable existingOrder = orderRepository.findByCheckoutRequestId(checkoutRequestId.trim()).orElse(null);

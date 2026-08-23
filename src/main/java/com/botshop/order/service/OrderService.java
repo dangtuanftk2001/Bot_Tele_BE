@@ -215,19 +215,27 @@ public class OrderService {
                 credentialBuilder.append("📦 <b>").append(escapeTelegramHtml(item.getProduct().getName()))
                         .append("</b> (x").append(item.getQuantity()).append("):\n");
 
+                String displayType = item.getProduct() != null ? item.getProduct().getDisplayType() : "MULTI_LINE";
+                boolean isSingleLine = "RAW".equalsIgnoreCase(displayType) || "SINGLE_LINE".equalsIgnoreCase(displayType);
+
                 for (Account acc : reservedAccounts) {
                     acc.setStatus("SOLD");
                     acc.setSoldAt(LocalDateTime.now());
                     accountRepository.save(acc);
 
                     List<String> dataList = acc.getAccountData() != null ? acc.getAccountData() : List.of();
-                    for (int j = 0; j < dataList.size(); j++) {
-                        String label = j < schema.length ? schema[j] : ("Trường " + (j + 1));
-                        String val = dataList.get(j);
-                        credentialBuilder.append("• <b>").append(escapeTelegramHtml(label)).append(":</b> <code>")
-                                .append(escapeTelegramHtml(val)).append("</code>\n");
+                    if (isSingleLine) {
+                        String singleLine = String.join("|", dataList);
+                        credentialBuilder.append("<code>").append(escapeTelegramHtml(singleLine)).append("</code>\n");
+                    } else {
+                        for (int j = 0; j < dataList.size(); j++) {
+                            String label = j < schema.length ? schema[j] : ("Trường " + (j + 1));
+                            String val = dataList.get(j);
+                            credentialBuilder.append("• <b>").append(escapeTelegramHtml(label)).append(":</b> <code>")
+                                    .append(escapeTelegramHtml(val)).append("</code>\n");
+                        }
+                        credentialBuilder.append("\n");
                     }
-                    credentialBuilder.append("\n");
                 }
             }
 

@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -153,7 +154,7 @@ public class VoucherService {
         }
 
         // 2. Kiểm tra thời hạn
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
         if (voucher.getStartDate() != null && now.isBefore(voucher.getStartDate())) {
             throw new RuntimeException("Mã giảm giá chưa đến thời gian sử dụng");
         }

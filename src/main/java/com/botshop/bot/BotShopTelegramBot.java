@@ -133,7 +133,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             productBotHandler.handleBuyProduct(this, chatId, callData);
         } else if (callData.equals("PAY_BANK")) {
             orderBotHandler.processBankPayment(this, update);
-        } else if (callData.equals("PAY_WALLET")) {
+        } else if (callData.equals("PAY_WALLET") || callData.equals("PAY_FREE")) {
             orderBotHandler.processWalletPayment(this, update);
         } else if (callData.equals("PAY_CANCEL")) {
             sessionService.clearSession(chatId);

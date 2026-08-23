@@ -234,7 +234,7 @@ public class PaymentWebhookProcessor {
                             matchedCode
                     );
                 }
-            } else if ("DELIVERY_PENDING".equals(status) || "COMPLETED".equals(status) || "CANCELLED".equals(status) || "EXPIRED".equals(status)) {
+            } else if ("DELIVERY_PENDING".equals(status) || "COMPLETED".equals(status) || "CANCELLED".equals(status) || "EXPIRED".equals(status) || "CANCELLED_UNDERPAID".equals(status)) {
                 if (order.getCustomerTelegramId() != null) {
                     walletService.deposit(
                             order.getCustomerTelegramId(),

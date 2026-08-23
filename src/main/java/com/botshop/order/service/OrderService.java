@@ -251,11 +251,11 @@ public class OrderService {
                 outbox.setStatus("PENDING");
                 deliveryOutboxRepository.save(outbox);
 
-                updateCustomerTotalSpent(customerTelegramId, order.getTotalAmount(), false);
+                updateCustomerMetricsOnPayment(customerTelegramId, order.getTotalAmount());
                 if (order.getVoucherId() != null && order.getDiscountAmount() != null && order.getDiscountAmount().compareTo(BigDecimal.ZERO) > 0) {
                     Long custId = order.getCustomer() != null ? order.getCustomer().getId() : null;
                     if (custId != null) {
-                        voucherService.recordUsage(order.getVoucherId(), custId, order.getId(), order.getDiscountAmount());
+                        voucherService.recordUsageWithLock(order.getVoucherId(), custId, order.getId(), order.getDiscountAmount());
                     }
                 }
                 return ConfirmPaymentResult.DELIVERY_PENDING;
@@ -273,11 +273,11 @@ public class OrderService {
                 customerTelegramId = order.getCustomer().getTelegramId();
             }
             if (customerTelegramId != null) {
-                updateCustomerTotalSpent(customerTelegramId, order.getTotalAmount(), false);
+                updateCustomerMetricsOnPayment(customerTelegramId, order.getTotalAmount());
                 if (order.getVoucherId() != null && order.getDiscountAmount() != null && order.getDiscountAmount().compareTo(BigDecimal.ZERO) > 0) {
                     Long custId = order.getCustomer() != null ? order.getCustomer().getId() : null;
                     if (custId != null) {
-                        voucherService.recordUsage(order.getVoucherId(), custId, order.getId(), order.getDiscountAmount());
+                        voucherService.recordUsageWithLock(order.getVoucherId(), custId, order.getId(), order.getDiscountAmount());
                     }
                 }
                 sendManualOrderPaidTelegramNotification(customerTelegramId, order, items);
@@ -400,7 +400,7 @@ public class OrderService {
         order = orderRepository.save(order);
 
         // Giảm lại metric tổng chi tiêu khi đơn hàng bị hoàn tiền
-        updateCustomerTotalSpent(customerTelegramId, refundAmount, true);
+        updateCustomerMetricsOnRefund(customerTelegramId, refundAmount);
 
         // 9. Tạo thông báo nội bộ
         notificationService.createNotification(
@@ -416,19 +416,36 @@ public class OrderService {
         return order;
     }
 
-    private void updateCustomerTotalSpent(Long customerTelegramId, BigDecimal amount, boolean isRefund) {
-        if (customerTelegramId == null || amount == null || amount.signum() <= 0) {
+    private void updateCustomerMetricsOnPayment(Long customerTelegramId, BigDecimal amount) {
+        if (customerTelegramId == null) {
             return;
         }
         try {
             customerRepository.findByTelegramId(customerTelegramId).ifPresent(c -> {
                 BigDecimal currentSpent = c.getTotalSpent() != null ? c.getTotalSpent() : BigDecimal.ZERO;
-                BigDecimal updatedSpent = isRefund ? currentSpent.subtract(amount) : currentSpent.add(amount);
+                BigDecimal addAmount = (amount != null && amount.signum() > 0) ? amount : BigDecimal.ZERO;
+                c.setTotalSpent(currentSpent.add(addAmount));
+                c.setTotalOrders((c.getTotalOrders() != null ? c.getTotalOrders() : 0) + 1);
+                customerRepository.save(c);
+            });
+        } catch (Exception ex) {
+            log.error("Không thể cập nhật metrics thanh toán cho customer {}: {}", customerTelegramId, ex.getMessage());
+        }
+    }
+
+    private void updateCustomerMetricsOnRefund(Long customerTelegramId, BigDecimal refundAmount) {
+        if (customerTelegramId == null || refundAmount == null || refundAmount.signum() <= 0) {
+            return;
+        }
+        try {
+            customerRepository.findByTelegramId(customerTelegramId).ifPresent(c -> {
+                BigDecimal currentSpent = c.getTotalSpent() != null ? c.getTotalSpent() : BigDecimal.ZERO;
+                BigDecimal updatedSpent = currentSpent.subtract(refundAmount);
                 c.setTotalSpent(updatedSpent.compareTo(BigDecimal.ZERO) >= 0 ? updatedSpent : BigDecimal.ZERO);
                 customerRepository.save(c);
             });
         } catch (Exception ex) {
-            log.error("Không thể cập nhật totalSpent cho customer {}: {}", customerTelegramId, ex.getMessage());
+            log.error("Không thể cập nhật metrics hoàn tiền cho customer {}: {}", customerTelegramId, ex.getMessage());
         }
     }
 

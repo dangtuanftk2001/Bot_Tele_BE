@@ -249,7 +249,7 @@ public class OrderBotHandler {
         BigDecimal subtotal = product.getPrice().multiply(BigDecimal.valueOf(session.getQuantity()));
 
         try {
-            BigDecimal discount = voucherService.validateAndCalculateDiscount(code, customer.getId(), product.getId(), subtotal);
+            BigDecimal discount = voucherService.validateAndCalculateDiscount(code, customer.getId(), chatId, product.getId(), subtotal);
             session.setVoucherCode(code);
             session.setState(SessionState.IDLE);
             sessionService.updateSession(chatId, session);
@@ -273,27 +273,44 @@ public class OrderBotHandler {
             InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
             List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
 
-            List<InlineKeyboardButton> row1 = new ArrayList<>();
-            InlineKeyboardButton bankButton = new InlineKeyboardButton();
-            bankButton.setText("🏦 Chuyển khoản Ngân hàng");
-            bankButton.setCallbackData("PAY_BANK");
-            row1.add(bankButton);
+            if (finalTotal.compareTo(BigDecimal.ZERO) == 0) {
+                List<InlineKeyboardButton> row1 = new ArrayList<>();
+                InlineKeyboardButton freeButton = new InlineKeyboardButton();
+                freeButton.setText("🎁 Nhận tài khoản ngay (0đ)");
+                freeButton.setCallbackData("PAY_FREE");
+                row1.add(freeButton);
 
-            List<InlineKeyboardButton> row2 = new ArrayList<>();
-            InlineKeyboardButton walletButton = new InlineKeyboardButton();
-            walletButton.setText("💳 Thanh toán qua Ví Bot");
-            walletButton.setCallbackData("PAY_WALLET");
-            row2.add(walletButton);
+                List<InlineKeyboardButton> row2 = new ArrayList<>();
+                InlineKeyboardButton cancelButton = new InlineKeyboardButton();
+                cancelButton.setText("❌ Hủy đơn");
+                cancelButton.setCallbackData("PAY_CANCEL");
+                row2.add(cancelButton);
 
-            List<InlineKeyboardButton> row3 = new ArrayList<>();
-            InlineKeyboardButton cancelButton = new InlineKeyboardButton();
-            cancelButton.setText("❌ Hủy đơn");
-            cancelButton.setCallbackData("PAY_CANCEL");
-            row3.add(cancelButton);
+                rowsInline.add(row1);
+                rowsInline.add(row2);
+            } else {
+                List<InlineKeyboardButton> row1 = new ArrayList<>();
+                InlineKeyboardButton bankButton = new InlineKeyboardButton();
+                bankButton.setText("🏦 Chuyển khoản Ngân hàng");
+                bankButton.setCallbackData("PAY_BANK");
+                row1.add(bankButton);
 
-            rowsInline.add(row1);
-            rowsInline.add(row2);
-            rowsInline.add(row3);
+                List<InlineKeyboardButton> row2 = new ArrayList<>();
+                InlineKeyboardButton walletButton = new InlineKeyboardButton();
+                walletButton.setText("💳 Thanh toán qua Ví Bot");
+                walletButton.setCallbackData("PAY_WALLET");
+                row2.add(walletButton);
+
+                List<InlineKeyboardButton> row3 = new ArrayList<>();
+                InlineKeyboardButton cancelButton = new InlineKeyboardButton();
+                cancelButton.setText("❌ Hủy đơn");
+                cancelButton.setCallbackData("PAY_CANCEL");
+                row3.add(cancelButton);
+
+                rowsInline.add(row1);
+                rowsInline.add(row2);
+                rowsInline.add(row3);
+            }
             markupInline.setKeyboard(rowsInline);
 
             SendMessage message = new SendMessage();

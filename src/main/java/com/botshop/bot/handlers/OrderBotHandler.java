@@ -55,20 +55,20 @@ public class OrderBotHandler {
     private final com.botshop.voucher.service.VoucherService voucherService;
 
     public OrderBotHandler(ProductRepository productRepository,
-                           ProductService productService,
-                           BotSessionService sessionService,
-                           WalletService walletService,
-                           TelegramCustomerRepository customerRepository,
-                           OrderRepository orderRepository,
-                           OrderItemRepository orderItemRepository,
-                           @Lazy OrderService orderService,
-                           PaymentConfigRepository paymentConfigRepository,
-                           NotificationService notificationService,
-                           BotMessageSender messageSender,
-                           BotConfig botConfig,
-                           CheckoutFacade checkoutFacade,
-                           OrderCancellationService cancellationService,
-                           com.botshop.voucher.service.VoucherService voucherService) {
+            ProductService productService,
+            BotSessionService sessionService,
+            WalletService walletService,
+            TelegramCustomerRepository customerRepository,
+            OrderRepository orderRepository,
+            OrderItemRepository orderItemRepository,
+            @Lazy OrderService orderService,
+            PaymentConfigRepository paymentConfigRepository,
+            NotificationService notificationService,
+            BotMessageSender messageSender,
+            BotConfig botConfig,
+            CheckoutFacade checkoutFacade,
+            OrderCancellationService cancellationService,
+            com.botshop.voucher.service.VoucherService voucherService) {
         this.productRepository = productRepository;
         this.productService = productService;
         this.sessionService = sessionService;
@@ -86,7 +86,8 @@ public class OrderBotHandler {
         this.voucherService = voucherService;
     }
 
-    public void handleQuantityInput(AbsSender sender, long chatId, String messageText, UserSession session, Update update) {
+    public void handleQuantityInput(AbsSender sender, long chatId, String messageText, UserSession session,
+            Update update) {
         try {
             int quantity = Integer.parseInt(messageText.trim());
             if (quantity <= 0) {
@@ -96,7 +97,8 @@ public class OrderBotHandler {
 
             Product product = productRepository.findById(session.getProductId()).orElse(null);
             if (product == null || productService.getAvailableStock(product) <= 0) {
-                messageSender.sendMessageToUser(sender, chatId, "❌ **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
+                messageSender.sendMessageToUser(sender, chatId,
+                        "❌ **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
                 sessionService.clearSession(chatId);
                 return;
             }
@@ -105,7 +107,8 @@ public class OrderBotHandler {
             if (availableStock <= 0) {
                 String remainingTime = productService.getPendingRemainingTimeStr(product.getId());
                 messageSender.sendMessageToUser(sender, chatId, "⏳ **SẢN PHẨM ĐANG ĐƯỢC GIỮ CHỖ THANH TOÁN!**\n\n"
-                        + "Tất cả sản phẩm đang được khách hàng khác giữ chỗ thanh toán (còn khoảng **" + remainingTime + "**).\n"
+                        + "Tất cả sản phẩm đang được khách hàng khác giữ chỗ thanh toán (còn khoảng **" + remainingTime
+                        + "**).\n"
                         + "👉 Vui lòng quay lại kiểm tra sau **" + remainingTime + "** nhé!");
                 sessionService.clearSession(chatId);
                 return;
@@ -217,7 +220,8 @@ public class OrderBotHandler {
         }
     }
 
-    public void handleVoucherCodeInput(AbsSender sender, long chatId, String messageText, UserSession session, Update update) {
+    public void handleVoucherCodeInput(AbsSender sender, long chatId, String messageText, UserSession session,
+            Update update) {
         if (session.getProductId() == null || session.getQuantity() == null) {
             messageSender.sendMessageToUser(sender, chatId, "Phiên giao dịch đã hết hạn, vui lòng đặt lại đơn hàng.");
             return;
@@ -249,13 +253,15 @@ public class OrderBotHandler {
         BigDecimal subtotal = product.getPrice().multiply(BigDecimal.valueOf(session.getQuantity()));
 
         try {
-            BigDecimal discount = voucherService.validateAndCalculateDiscount(code, customer.getId(), chatId, product.getId(), subtotal);
+            BigDecimal discount = voucherService.validateAndCalculateDiscount(code, customer.getId(), chatId,
+                    product.getId(), subtotal);
             session.setVoucherCode(code);
             session.setState(SessionState.IDLE);
             sessionService.updateSession(chatId, session);
 
             BigDecimal finalTotal = subtotal.subtract(discount);
-            if (finalTotal.compareTo(BigDecimal.ZERO) < 0) finalTotal = BigDecimal.ZERO;
+            if (finalTotal.compareTo(BigDecimal.ZERO) < 0)
+                finalTotal = BigDecimal.ZERO;
 
             String formattedSubtotal = String.format("%,d", subtotal.longValue());
             String formattedDiscount = String.format("%,d", discount.longValue());
@@ -329,7 +335,8 @@ public class OrderBotHandler {
             session.setState(SessionState.IDLE);
             sessionService.updateSession(chatId, session);
 
-            messageSender.sendMessageToUser(sender, chatId, "❌ " + e.getMessage() + "\n👉 Vui lòng chọn phương thức thanh toán hoặc nhấn [❌ Hủy đơn] để đặt lại.");
+            messageSender.sendMessageToUser(sender, chatId, "❌ " + e.getMessage()
+                    + "\n👉 Vui lòng chọn phương thức thanh toán hoặc nhấn [❌ Hủy đơn] để đặt lại.");
         }
     }
 
@@ -337,7 +344,8 @@ public class OrderBotHandler {
         long chatId = update.getCallbackQuery().getMessage().getChatId();
         long messageId = update.getCallbackQuery().getMessage().getMessageId();
 
-        messageSender.editMessage(sender, chatId, messageId, "⏳ Đang tạo mã QR thanh toán, vui lòng chờ trong giây lát...", null);
+        messageSender.editMessage(sender, chatId, messageId,
+                "⏳ Đang tạo mã QR thanh toán, vui lòng chờ trong giây lát...", null);
 
         UserSession session = sessionService.getSession(chatId);
         if (session.getProductId() == null || session.getQuantity() == null) {
@@ -348,7 +356,8 @@ public class OrderBotHandler {
         Product product = productRepository.findById(session.getProductId()).orElse(null);
         int availableStock = productService.getAvailableStock(product);
         if (product == null || availableStock < session.getQuantity()) {
-            messageSender.sendMessageToUser(sender, chatId, "Xin lỗi, sản phẩm hiện chỉ còn " + availableStock + " sản phẩm khả dụng. Vui lòng đặt lại đơn hàng.");
+            messageSender.sendMessageToUser(sender, chatId, "Xin lỗi, sản phẩm hiện chỉ còn " + availableStock
+                    + " sản phẩm khả dụng. Vui lòng đặt lại đơn hàng.");
             return;
         }
 
@@ -364,7 +373,8 @@ public class OrderBotHandler {
         String checkoutRequestId = update.getCallbackQuery().getId();
         OrderTable order;
         try {
-            order = checkoutFacade.checkout(chatId, product.getId(), session.getQuantity(), "BANK_TRANSFER", checkoutRequestId, session.getVoucherCode());
+            order = checkoutFacade.checkout(chatId, product.getId(), session.getQuantity(), "BANK_TRANSFER",
+                    checkoutRequestId, session.getVoucherCode());
         } catch (Exception e) {
             messageSender.sendMessageToUser(sender, chatId, "❌ Lỗi tạo đơn hàng: " + e.getMessage());
             return;
@@ -382,9 +392,10 @@ public class OrderBotHandler {
         String accNum = config != null ? config.getAccountNumber() : "Chưa cấu hình";
         String accName = config != null ? config.getAccountHolder() : "Chưa cấu hình";
 
-        int timeout = (config != null && config.getPaymentTimeoutMinutes() != null && config.getPaymentTimeoutMinutes() > 0)
-                ? config.getPaymentTimeoutMinutes()
-                : 5;
+        int timeout = (config != null && config.getPaymentTimeoutMinutes() != null
+                && config.getPaymentTimeoutMinutes() > 0)
+                        ? config.getPaymentTimeoutMinutes()
+                        : 5;
 
         String bankInfo;
         BigDecimal discount = order.getDiscountAmount() != null ? order.getDiscountAmount() : BigDecimal.ZERO;
@@ -393,7 +404,8 @@ public class OrderBotHandler {
         sb.append("Mã đơn hàng: `").append(orderCode).append("`\n");
         sb.append("Tiền hàng: **").append(String.format("%,d", subtotal.longValue())).append("đ**\n");
         if (discount.compareTo(BigDecimal.ZERO) > 0) {
-            sb.append("Mã giảm giá (").append(order.getVoucherCode()).append("): **-").append(String.format("%,d", discount.longValue())).append("đ**\n");
+            sb.append("Mã giảm giá (").append(order.getVoucherCode()).append("): **-")
+                    .append(String.format("%,d", discount.longValue())).append("đ**\n");
         }
         if (fee != null && fee.compareTo(BigDecimal.ZERO) > 0) {
             sb.append("Phí giao dịch: **").append(String.format("%,d", fee.longValue())).append("đ**\n");
@@ -405,7 +417,8 @@ public class OrderBotHandler {
         sb.append("- Chủ TK: ").append(accName).append("\n");
         sb.append("- Số tiền: `").append(total.longValue()).append("`\n");
         sb.append("- Nội dung CK: `").append(orderCode).append("`\n\n");
-        sb.append("_(⚠️ Vui lòng chuyển khoản đúng số tiền và nội dung trong vòng ").append(timeout).append(" phút. Sau ").append(timeout).append(" phút đơn sẽ tự động hủy và hoàn trả tồn kho)_");
+        sb.append("_(⚠️ Vui lòng chuyển khoản đúng số tiền và nội dung trong vòng ").append(timeout)
+                .append(" phút. Sau ").append(timeout).append(" phút đơn sẽ tự động hủy và hoàn trả tồn kho)_");
         bankInfo = sb.toString();
 
         messageSender.deleteMessage(sender, chatId, (int) messageId);
@@ -420,25 +433,26 @@ public class OrderBotHandler {
         qrRows.add(qrRow1);
         qrMarkup.setKeyboard(qrRows);
 
-        Integer qrMsgId = messageSender.sendVietQR(sender, chatId, bankName, accNum, accName, order.getTotalAmount(), orderCode, bankInfo, qrMarkup);
+        Integer qrMsgId = messageSender.sendVietQR(sender, chatId, bankName, accNum, accName, order.getTotalAmount(),
+                orderCode, bankInfo, qrMarkup);
         if (qrMsgId != null) {
             order.setTelegramMessageId(qrMsgId);
             orderRepository.save(order);
         }
 
         notificationService.createNotification(
-            "Đơn hàng mới",
-            "Đơn hàng " + orderCode + " vừa được đặt qua Ngân hàng.",
-            "ORDER",
-            orderCode
-        );
+                "Đơn hàng mới",
+                "Đơn hàng " + orderCode + " vừa được đặt qua Ngân hàng.",
+                "ORDER",
+                orderCode);
     }
 
     public void processWalletPayment(AbsSender sender, Update update) {
         long chatId = update.getCallbackQuery().getMessage().getChatId();
         long messageId = update.getCallbackQuery().getMessage().getMessageId();
 
-        messageSender.editMessage(sender, chatId, messageId, "⏳ Đang xử lý thanh toán ví, vui lòng chờ trong giây lát...", null);
+        messageSender.editMessage(sender, chatId, messageId,
+                "⏳ Đang xử lý thanh toán ví, vui lòng chờ trong giây lát...", null);
 
         UserSession session = sessionService.getSession(chatId);
         if (session.getProductId() == null || session.getQuantity() == null) {
@@ -448,13 +462,15 @@ public class OrderBotHandler {
 
         Product product = productRepository.findById(session.getProductId()).orElse(null);
         if (product == null) {
-            messageSender.sendMessageToUser(sender, chatId, "❌ Sản phẩm không tồn tại hoặc đã bị xóa. Vui lòng đặt lại đơn hàng.");
+            messageSender.sendMessageToUser(sender, chatId,
+                    "❌ Sản phẩm không tồn tại hoặc đã bị xóa. Vui lòng đặt lại đơn hàng.");
             return;
         }
 
         int availableStock = productService.getAvailableStock(product);
         if (availableStock < session.getQuantity()) {
-            messageSender.sendMessageToUser(sender, chatId, "Xin lỗi, sản phẩm hiện chỉ còn " + availableStock + " sản phẩm khả dụng. Vui lòng đặt lại đơn hàng.");
+            messageSender.sendMessageToUser(sender, chatId, "Xin lỗi, sản phẩm hiện chỉ còn " + availableStock
+                    + " sản phẩm khả dụng. Vui lòng đặt lại đơn hàng.");
             return;
         }
 
@@ -470,7 +486,8 @@ public class OrderBotHandler {
         String checkoutRequestId = update.getCallbackQuery().getId();
         OrderTable order;
         try {
-            order = checkoutFacade.checkout(chatId, product.getId(), session.getQuantity(), "WALLET", checkoutRequestId, session.getVoucherCode());
+            order = checkoutFacade.checkout(chatId, product.getId(), session.getQuantity(), "WALLET", checkoutRequestId,
+                    session.getVoucherCode());
         } catch (Exception e) {
             log.error("Lỗi thanh toán ví: telegramId={}, productId={}, quantity={}",
                     chatId, session.getProductId(), session.getQuantity(), e);
@@ -486,13 +503,16 @@ public class OrderBotHandler {
         sessionService.clearSession(chatId);
 
         String formattedPaidAmount = String.format("%,d", order.getTotalAmount().longValue());
-        messageSender.editMessage(sender, chatId, messageId, "✅ Đã thanh toán " + formattedPaidAmount + "đ từ Ví cho đơn hàng `" + order.getOrderCode() + "` thành công!\nHệ thống đang tự động gửi hàng cho bạn...", null);
+        messageSender
+                .editMessage(
+                        sender, chatId, messageId, "✅ Đã thanh toán " + formattedPaidAmount + "đ từ Ví cho đơn hàng `"
+                                + order.getOrderCode() + "` thành công!\nHệ thống đang tự động gửi hàng cho bạn...",
+                        null);
         notificationService.createNotification(
-            "Đơn hàng mới (Ví)",
-            "Đơn hàng " + order.getOrderCode() + " vừa được thanh toán bằng Ví Bot.",
-            "ORDER",
-            order.getOrderCode()
-        );
+                "Đơn hàng mới (Ví)",
+                "Đơn hàng " + order.getOrderCode() + " vừa được thanh toán bằng Ví Bot.",
+                "ORDER",
+                order.getOrderCode());
     }
 
     public void handleOrderConfirmation(AbsSender sender, Update update, String callData) {
@@ -504,13 +524,20 @@ public class OrderBotHandler {
 
         String orderCode = callData.substring("CONFIRM_ORD_".length());
         OrderService.ConfirmPaymentResult result = orderService.confirmPayment(orderCode);
+        // xóa thông báo duyệt đơn hàng
+        OrderTable order = orderRepository.findByOrderCode(orderCode).orElse(null);
+        if (order != null && order.getCustomerTelegramId() != null && order.getTelegramMessageId() != null) {
+            messageSender.deleteMessage(sender, order.getCustomerTelegramId(), order.getTelegramMessageId());
+        }
         long chatId = update.getCallbackQuery().getMessage().getChatId();
         long messageId = update.getCallbackQuery().getMessage().getMessageId();
 
         String statusMessage = switch (result) {
             case DELIVERY_PENDING -> "✅ Đã xác nhận thanh toán đơn " + orderCode + ". Hệ thống đang tự động giao hàng!";
-            case MANUAL_PENDING -> "✅ Đã xác nhận thanh toán đơn " + orderCode + " (Chế độ thủ công). Vui lòng gửi hàng cho khách!";
-            case REVIEW_REQUIRED -> "⚠️ Đơn " + orderCode + " thanh toán thành công nhưng thiếu tài khoản khả dụng. Vui lòng kiểm tra mục Sự kiện thanh toán!";
+            case MANUAL_PENDING ->
+                "✅ Đã xác nhận thanh toán đơn " + orderCode + " (Chế độ thủ công). Vui lòng gửi hàng cho khách!";
+            case REVIEW_REQUIRED -> "⚠️ Đơn " + orderCode
+                    + " thanh toán thành công nhưng thiếu tài khoản khả dụng. Vui lòng kiểm tra mục Sự kiện thanh toán!";
             case ALREADY_PROCESSED -> "ℹ️ Đơn hàng " + orderCode + " đã được xử lý trước đó.";
         };
 
@@ -521,7 +548,8 @@ public class OrderBotHandler {
         Long clickerId = update.getCallbackQuery().getFrom().getId();
         String orderCode = callData.substring("CANCEL_ORD_".length());
         OrderTable order = orderRepository.findByOrderCode(orderCode).orElse(null);
-        if (order == null) return;
+        if (order == null)
+            return;
 
         boolean isOwner = order.getCustomerTelegramId() != null && order.getCustomerTelegramId().equals(clickerId);
         boolean isAdmin = botConfig.isAdminUser(clickerId);
@@ -543,7 +571,8 @@ public class OrderBotHandler {
             messageSender.deleteMessage(sender, chatId, targetMsgId);
             messageSender.sendMessageToUser(sender, chatId, "❌ Đơn hàng `" + orderCode + "` đã được hủy trước đó.");
         } else {
-            messageSender.sendMessageToUser(sender, chatId, "⚠️ Không thể hủy đơn hàng này (đơn đã được thanh toán hoặc không ở trạng thái chờ).");
+            messageSender.sendMessageToUser(sender, chatId,
+                    "⚠️ Không thể hủy đơn hàng này (đơn đã được thanh toán hoặc không ở trạng thái chờ).");
         }
     }
 }

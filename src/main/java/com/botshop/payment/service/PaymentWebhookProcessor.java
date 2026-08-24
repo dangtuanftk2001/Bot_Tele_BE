@@ -205,7 +205,7 @@ public class PaymentWebhookProcessor {
 
                 if (amount.compareTo(totalAmount) > 0 && order.getCustomerTelegramId() != null) {
                     BigDecimal surplus = amount.subtract(totalAmount);
-                    walletService.deposit(
+                    WalletTransaction surplusTx = walletService.deposit(
                             order.getCustomerTelegramId(),
                             surplus,
                             matchedCode + "_SURPLUS",
@@ -233,6 +233,8 @@ public class PaymentWebhookProcessor {
                                     + "). Đã cộng tiền thừa vào ví.",
                             "ORDER",
                             matchedCode);
+
+                    sendSurplusTelegramNotification(order.getCustomerTelegramId(), matchedCode, surplus, surplusTx);
                 } else if (amount.compareTo(totalAmount) > 0) {
                     BigDecimal surplus = amount.subtract(totalAmount);
                     appendAdminNote(order, String.format(
@@ -253,7 +255,7 @@ public class PaymentWebhookProcessor {
             } else if ("DELIVERY_PENDING".equals(status) || "COMPLETED".equals(status) || "CANCELLED".equals(status)
                     || "EXPIRED".equals(status) || "CANCELLED_UNDERPAID".equals(status)) {
                 if (order.getCustomerTelegramId() != null) {
-                    walletService.deposit(
+                    WalletTransaction extraTx = walletService.deposit(
                             order.getCustomerTelegramId(),
                             amount,
                             matchedCode + "_EXTRA",
@@ -275,6 +277,8 @@ public class PaymentWebhookProcessor {
                                     + "). Tiền đã được tự động cộng vào ví.",
                             "ORDER",
                             matchedCode);
+
+                    sendExtraPaymentTelegramNotification(order.getCustomerTelegramId(), matchedCode, amount, statusVietnamese, extraTx);
                 } else {
                     String statusVietnamese = getStatusLabel(status);
                     appendAdminNote(order, String.format(
@@ -394,6 +398,67 @@ public class PaymentWebhookProcessor {
             messageSender.sendMessageToUser(customerTelegramId, message);
         } catch (Exception ex) {
             log.error("Không thể gửi tin nhắn Telegram thông báo Underpaid cho customer {}: {}", customerTelegramId,
+                    ex.getMessage());
+        }
+    }
+
+    private void sendExtraPaymentTelegramNotification(Long customerTelegramId,
+            String orderCode,
+            BigDecimal amount,
+            String statusVietnamese,
+            WalletTransaction extraTx) {
+        if (customerTelegramId == null || messageSender == null) {
+            return;
+        }
+        try {
+            BigDecimal currentBalance = (extraTx != null && extraTx.getBalanceAfter() != null)
+                    ? extraTx.getBalanceAfter()
+                    : walletService.getBalance(customerTelegramId);
+
+            String message = String.format(
+                    "💰 **TIỀN ĐÃ ĐƯỢC CỘNG VÀO VÍ BOT!**\n\n"
+                            + "• **Mã đơn hàng:** `%s` (%s)\n"
+                            + "• **Số tiền nhận:** +%,d đ\n\n"
+                            + "👉 Do đơn hàng này %s, số tiền bạn vừa chuyển đã được hệ thống tự động cộng trực tiếp vào **Ví Bot** của bạn.\n"
+                            + "💵 **Số dư ví hiện tại:** %,d đ\n\n"
+                            + "_Bạn có thể sử dụng số dư ví để đặt mua sản phẩm mới bất kỳ lúc nào!_",
+                    orderCode,
+                    statusVietnamese,
+                    amount.longValue(),
+                    statusVietnamese,
+                    currentBalance.longValue());
+            messageSender.sendMessageToUser(customerTelegramId, message);
+        } catch (Exception ex) {
+            log.error("Không thể gửi tin nhắn Telegram thông báo Extra Payment cho customer {}: {}", customerTelegramId,
+                    ex.getMessage());
+        }
+    }
+
+    private void sendSurplusTelegramNotification(Long customerTelegramId,
+            String orderCode,
+            BigDecimal surplus,
+            WalletTransaction surplusTx) {
+        if (customerTelegramId == null || messageSender == null) {
+            return;
+        }
+        try {
+            BigDecimal currentBalance = (surplusTx != null && surplusTx.getBalanceAfter() != null)
+                    ? surplusTx.getBalanceAfter()
+                    : walletService.getBalance(customerTelegramId);
+
+            String message = String.format(
+                    "💵 **TIỀN THỪA ĐÃ ĐƯỢC CỘNG VÀO VÍ BOT!**\n\n"
+                            + "• **Mã đơn hàng:** `%s`\n"
+                            + "• **Số tiền chuyển thừa:** +%,d đ\n\n"
+                            + "👉 Số tiền thừa đã được tự động cộng vào **Ví Bot** của bạn.\n"
+                            + "💰 **Số dư ví hiện tại:** %,d đ\n\n"
+                            + "_Bạn có thể sử dụng số dư ví để mua hàng bất kỳ lúc nào!_",
+                    orderCode,
+                    surplus.longValue(),
+                    currentBalance.longValue());
+            messageSender.sendMessageToUser(customerTelegramId, message);
+        } catch (Exception ex) {
+            log.error("Không thể gửi tin nhắn Telegram thông báo tiền thừa cho customer {}: {}", customerTelegramId,
                     ex.getMessage());
         }
     }

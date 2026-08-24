@@ -33,17 +33,17 @@ public class PaymentWebhookProcessor {
     private final BotMessageSender messageSender;
     private final com.botshop.notification.service.NotificationService notificationService;
 
-    private static final Pattern PAYMENT_CODE_PATTERN =
-            Pattern.compile("(?<![A-Z0-9])(NAP|ORD)_?([A-F0-9]{8})(?![A-Z0-9])");
+    private static final Pattern PAYMENT_CODE_PATTERN = Pattern
+            .compile("(?<![A-Z0-9])(NAP|ORD)_?([A-F0-9]{8})(?![A-Z0-9])");
 
     public PaymentWebhookProcessor(PaymentWebhookEventRepository webhookEventRepository,
-                                   WalletService walletService,
-                                   WalletTransactionRepository walletTransactionRepository,
-                                   OrderService orderService,
-                                   OrderRepository orderRepository,
-                                   OrderCancellationService cancellationService,
-                                   BotMessageSender messageSender,
-                                   com.botshop.notification.service.NotificationService notificationService) {
+            WalletService walletService,
+            WalletTransactionRepository walletTransactionRepository,
+            OrderService orderService,
+            OrderRepository orderRepository,
+            OrderCancellationService cancellationService,
+            BotMessageSender messageSender,
+            com.botshop.notification.service.NotificationService notificationService) {
         this.webhookEventRepository = webhookEventRepository;
         this.walletService = walletService;
         this.walletTransactionRepository = walletTransactionRepository;
@@ -55,7 +55,8 @@ public class PaymentWebhookProcessor {
     }
 
     @Transactional
-    public PaymentWebhookFacade.WebhookResult processWebhookInTransaction(BigDecimal amount, String content, String transactionId) {
+    public PaymentWebhookFacade.WebhookResult processWebhookInTransaction(BigDecimal amount, String content,
+            String transactionId) {
         String cleanTxId = transactionId != null ? transactionId.trim() : "";
         PaymentWebhookEvent event = PaymentWebhookEvent.builder()
                 .provider("SEPAY")
@@ -91,19 +92,21 @@ public class PaymentWebhookProcessor {
                 Long customerTelegramId = tx.getWallet().getCustomer().getTelegramId();
                 String customerUsername = tx.getWallet().getCustomer().getUsername();
 
-                WalletTransaction depositTx = walletService.deposit(customerTelegramId, amount, matchedCode, "SEPAY_DEP_" + cleanTxId);
+                WalletTransaction depositTx = walletService.deposit(customerTelegramId, amount, matchedCode,
+                        "SEPAY_DEP_" + cleanTxId);
                 event.setStatus("COMPLETED");
                 event.setReferenceCode(matchedCode);
                 webhookEventRepository.save(event);
 
                 // 1. Tạo thông báo cho Admin trên Web (bắn SSE real-time)
-                String usernameDisplay = customerUsername != null ? "@" + customerUsername : "ID: " + customerTelegramId;
+                String usernameDisplay = customerUsername != null ? "@" + customerUsername
+                        : "ID: " + customerTelegramId;
                 notificationService.createNotification(
                         "Nạp tiền thành công",
-                        "Khách hàng " + usernameDisplay + " vừa nạp thành công " + String.format("%,d", amount.longValue()) + "đ vào ví.",
+                        "Khách hàng " + usernameDisplay + " vừa nạp thành công "
+                                + String.format("%,d", amount.longValue()) + "đ vào ví.",
                         "DEPOSIT",
-                        matchedCode
-                );
+                        matchedCode);
 
                 // 2. Gửi tin nhắn Telegram cho khách hàng
                 sendDepositSuccessTelegramNotification(customerTelegramId, matchedCode, amount, depositTx);
@@ -133,8 +136,7 @@ public class PaymentWebhookProcessor {
                         order.setStatus("PAID_REVIEW_REQUIRED");
                         appendAdminNote(order, String.format(
                                 "Khách chuyển thiếu %,dđ (Tổng đơn %,dđ) nhưng không tìm thấy thông tin Telegram để hoàn ví. Yêu cầu Admin đối soát.",
-                                amount.longValue(), totalAmount.longValue()
-                        ));
+                                amount.longValue(), totalAmount.longValue()));
                         orderRepository.save(order);
                         event.setStatus("REVIEW_REQUIRED");
                         event.setErrorCode("CUSTOMER_NOT_FOUND");
@@ -142,45 +144,58 @@ public class PaymentWebhookProcessor {
 
                         notificationService.createNotification(
                                 "Giao dịch cần đối soát",
-                                "Đơn #" + matchedCode + " nhận " + String.format("%,d", amount.longValue()) + "đ (Thiếu " + String.format("%,d", totalAmount.subtract(amount).longValue()) + "đ) nhưng không tìm thấy khách hàng để hoàn ví.",
+                                "Đơn #" + matchedCode + " nhận " + String.format("%,d", amount.longValue())
+                                        + "đ (Thiếu " + String.format("%,d", totalAmount.subtract(amount).longValue())
+                                        + "đ) nhưng không tìm thấy khách hàng để hoàn ví.",
                                 "ORDER",
-                                matchedCode
-                        );
+                                matchedCode);
                         return PaymentWebhookFacade.WebhookResult.SUCCESS;
                     }
                     WalletTransaction underpaidTx = walletService.deposit(
                             order.getCustomerTelegramId(),
                             amount,
                             matchedCode + "_UNDERPAID",
-                            "SEPAY_UNDERPAID_" + cleanTxId
-                    );
+                            "SEPAY_UNDERPAID_" + cleanTxId);
                     cancellationService.releaseOnlyReservedAccounts(order);
-                    
+
                     BigDecimal missingAmount = totalAmount.subtract(amount);
                     appendAdminNote(order, String.format(
                             "Khách thanh toán thiếu: Đơn hàng %,dđ nhưng chỉ chuyển %,dđ (Thiếu %,dđ). Hệ thống đã tự động hoàn %,dđ vào số dư ví của khách (Mã GD ví: %s).",
-                            totalAmount.longValue(), amount.longValue(), missingAmount.longValue(), amount.longValue(), "SEPAY_UNDERPAID_" + cleanTxId
-                    ));
+                            totalAmount.longValue(), amount.longValue(), missingAmount.longValue(), amount.longValue(),
+                            "SEPAY_UNDERPAID_" + cleanTxId));
                     order.setStatus("CANCELLED_UNDERPAID");
                     orderRepository.save(order);
-                    
+
                     event.setStatus("UNDERPAID_TO_WALLET");
                     event.setReferenceCode(matchedCode);
                     webhookEventRepository.save(event);
+                    // xóa order message
 
-                    sendUnderpaidTelegramNotification(order.getCustomerTelegramId(), matchedCode, totalAmount, amount, underpaidTx);
-                    
-                    String usernameDisplay = order.getCustomerUsername() != null ? "@" + order.getCustomerUsername() : (order.getCustomerTelegramId() != null ? "ID: " + order.getCustomerTelegramId() : "Khách");
+                    if (order.getCustomerTelegramId() != null && order.getTelegramMessageId() != null) {
+                        messageSender.deleteMessage(null, order.getCustomerTelegramId(), order.getTelegramMessageId());
+                    }
+                    // gửi thông báo cho khách hàng
+                    sendUnderpaidTelegramNotification(order.getCustomerTelegramId(), matchedCode, totalAmount, amount,
+                            underpaidTx);
+
+                    String usernameDisplay = order.getCustomerUsername() != null ? "@" + order.getCustomerUsername()
+                            : (order.getCustomerTelegramId() != null ? "ID: " + order.getCustomerTelegramId()
+                                    : "Khách");
                     notificationService.createNotification(
                             "Đơn hàng thiếu tiền",
-                            "Đơn #" + matchedCode + " của " + usernameDisplay + " bị hủy do chuyển thiếu (" + String.format("%,d", amount.longValue()) + "đ / " + String.format("%,d", totalAmount.longValue()) + "đ). Đã tự động hoàn tiền vào ví.",
+                            "Đơn #" + matchedCode + " của " + usernameDisplay + " bị hủy do chuyển thiếu ("
+                                    + String.format("%,d", amount.longValue()) + "đ / "
+                                    + String.format("%,d", totalAmount.longValue())
+                                    + "đ). Đã tự động hoàn tiền vào ví.",
                             "ORDER",
-                            matchedCode
-                    );
+                            matchedCode);
                     return PaymentWebhookFacade.WebhookResult.SUCCESS;
                 }
 
                 OrderService.ConfirmPaymentResult confirmResult = orderService.confirmPayment(matchedCode);
+                if (order.getCustomerTelegramId() != null && order.getTelegramMessageId() != null) {
+                    messageSender.deleteMessage(null, order.getCustomerTelegramId(), order.getTelegramMessageId());
+                }
                 switch (confirmResult) {
                     case DELIVERY_PENDING, MANUAL_PENDING -> event.setStatus("PAYMENT_APPLIED");
                     case REVIEW_REQUIRED, ALREADY_PROCESSED -> event.setStatus("REVIEW_REQUIRED");
@@ -194,8 +209,7 @@ public class PaymentWebhookProcessor {
                             order.getCustomerTelegramId(),
                             surplus,
                             matchedCode + "_SURPLUS",
-                            "SEPAY_SURPLUS_" + cleanTxId
-                    );
+                            "SEPAY_SURPLUS_" + cleanTxId);
 
                     boolean paymentApplied = confirmResult == OrderService.ConfirmPaymentResult.DELIVERY_PENDING
                             || confirmResult == OrderService.ConfirmPaymentResult.MANUAL_PENDING;
@@ -205,23 +219,25 @@ public class PaymentWebhookProcessor {
 
                     appendAdminNote(order, String.format(
                             "Khách chuyển thừa %,dđ (Đơn %,dđ, chuyển %,dđ). %s và hệ thống đã tự động cộng %,dđ tiền thừa vào ví khách.",
-                            surplus.longValue(), totalAmount.longValue(), amount.longValue(), resultDescription, surplus.longValue()
-                    ));
+                            surplus.longValue(), totalAmount.longValue(), amount.longValue(), resultDescription,
+                            surplus.longValue()));
                     orderRepository.save(order);
 
-                    String usernameDisplay = order.getCustomerUsername() != null ? "@" + order.getCustomerUsername() : (order.getCustomerTelegramId() != null ? "ID: " + order.getCustomerTelegramId() : "Khách");
+                    String usernameDisplay = order.getCustomerUsername() != null ? "@" + order.getCustomerUsername()
+                            : (order.getCustomerTelegramId() != null ? "ID: " + order.getCustomerTelegramId()
+                                    : "Khách");
                     notificationService.createNotification(
                             "Đơn hàng chuyển thừa tiền",
-                            "Đơn #" + matchedCode + " của " + usernameDisplay + " chuyển thừa " + String.format("%,d", surplus.longValue()) + "đ (" + resultDescription + "). Đã cộng tiền thừa vào ví.",
+                            "Đơn #" + matchedCode + " của " + usernameDisplay + " chuyển thừa "
+                                    + String.format("%,d", surplus.longValue()) + "đ (" + resultDescription
+                                    + "). Đã cộng tiền thừa vào ví.",
                             "ORDER",
-                            matchedCode
-                    );
+                            matchedCode);
                 } else if (amount.compareTo(totalAmount) > 0) {
                     BigDecimal surplus = amount.subtract(totalAmount);
                     appendAdminNote(order, String.format(
                             "Khách chuyển thừa %,dđ nhưng không tìm thấy thông tin Telegram để cộng phần tiền thừa vào ví. Yêu cầu Admin đối soát.",
-                            surplus.longValue()
-                    ));
+                            surplus.longValue()));
                     orderRepository.save(order);
                     event.setStatus("REVIEW_REQUIRED");
                     event.setErrorCode("CUSTOMER_NOT_FOUND_FOR_SURPLUS");
@@ -229,41 +245,42 @@ public class PaymentWebhookProcessor {
 
                     notificationService.createNotification(
                             "Giao dịch cần đối soát",
-                            "Đơn #" + matchedCode + " chuyển thừa " + String.format("%,d", surplus.longValue()) + "đ nhưng không tìm thấy thông tin khách hàng để cộng vào ví.",
+                            "Đơn #" + matchedCode + " chuyển thừa " + String.format("%,d", surplus.longValue())
+                                    + "đ nhưng không tìm thấy thông tin khách hàng để cộng vào ví.",
                             "ORDER",
-                            matchedCode
-                    );
+                            matchedCode);
                 }
-            } else if ("DELIVERY_PENDING".equals(status) || "COMPLETED".equals(status) || "CANCELLED".equals(status) || "EXPIRED".equals(status) || "CANCELLED_UNDERPAID".equals(status)) {
+            } else if ("DELIVERY_PENDING".equals(status) || "COMPLETED".equals(status) || "CANCELLED".equals(status)
+                    || "EXPIRED".equals(status) || "CANCELLED_UNDERPAID".equals(status)) {
                 if (order.getCustomerTelegramId() != null) {
                     walletService.deposit(
                             order.getCustomerTelegramId(),
                             amount,
                             matchedCode + "_EXTRA",
-                            "SEPAY_EXTRA_" + cleanTxId
-                    );
+                            "SEPAY_EXTRA_" + cleanTxId);
                     String statusVietnamese = getStatusLabel(status);
                     appendAdminNote(order, String.format(
                             "Khách chuyển tiền khi đơn %s: Nhận %,dđ. Đã tự động cộng vào số dư ví của khách.",
-                            statusVietnamese, amount.longValue()
-                    ));
+                            statusVietnamese, amount.longValue()));
                     orderRepository.save(order);
                     event.setStatus("EXTRA_PAID_TO_WALLET");
 
-                    String usernameDisplay = order.getCustomerUsername() != null ? "@" + order.getCustomerUsername() : (order.getCustomerTelegramId() != null ? "ID: " + order.getCustomerTelegramId() : "Khách");
+                    String usernameDisplay = order.getCustomerUsername() != null ? "@" + order.getCustomerUsername()
+                            : (order.getCustomerTelegramId() != null ? "ID: " + order.getCustomerTelegramId()
+                                    : "Khách");
                     notificationService.createNotification(
                             "Thanh toán đơn " + statusVietnamese,
-                            "Khách " + usernameDisplay + " vừa chuyển " + String.format("%,d", amount.longValue()) + "đ vào đơn #" + matchedCode + " (" + statusVietnamese + "). Tiền đã được tự động cộng vào ví.",
+                            "Khách " + usernameDisplay + " vừa chuyển " + String.format("%,d", amount.longValue())
+                                    + "đ vào đơn #" + matchedCode + " (" + statusVietnamese
+                                    + "). Tiền đã được tự động cộng vào ví.",
                             "ORDER",
-                            matchedCode
-                    );
+                            matchedCode);
                 } else {
                     String statusVietnamese = getStatusLabel(status);
                     appendAdminNote(order, String.format(
                             "Đơn %s nhận %,dđ nhưng không tìm thấy thông tin Telegram để cộng tiền vào ví. Yêu cầu Admin đối soát.",
                             statusVietnamese,
-                            amount.longValue()
-                    ));
+                            amount.longValue()));
                     orderRepository.save(order);
                     event.setStatus("REVIEW_REQUIRED");
                     event.setErrorCode("CUSTOMER_NOT_FOUND");
@@ -271,10 +288,11 @@ public class PaymentWebhookProcessor {
 
                     notificationService.createNotification(
                             "Giao dịch cần đối soát",
-                            "Đơn #" + matchedCode + " nhận " + String.format("%,d", amount.longValue()) + "đ (đơn ở trạng thái " + statusVietnamese + ") nhưng không tìm thấy khách hàng để cộng vào ví.",
+                            "Đơn #" + matchedCode + " nhận " + String.format("%,d", amount.longValue())
+                                    + "đ (đơn ở trạng thái " + statusVietnamese
+                                    + ") nhưng không tìm thấy khách hàng để cộng vào ví.",
                             "ORDER",
-                            matchedCode
-                    );
+                            matchedCode);
                 }
                 event.setReferenceCode(matchedCode);
                 webhookEventRepository.save(event);
@@ -294,12 +312,12 @@ public class PaymentWebhookProcessor {
         order.setAdminNote(
                 existing == null || existing.isBlank()
                         ? formattedNote
-                        : existing + "\n\n" + formattedNote
-        );
+                        : existing + "\n\n" + formattedNote);
     }
 
     private String getStatusLabel(String status) {
-        if (status == null) return "chưa xác định";
+        if (status == null)
+            return "chưa xác định";
         return switch (status) {
             case "PENDING" -> "chờ thanh toán";
             case "PAID" -> "đã thanh toán";
@@ -318,9 +336,9 @@ public class PaymentWebhookProcessor {
     }
 
     private void sendDepositSuccessTelegramNotification(Long customerTelegramId,
-                                                        String depositCode,
-                                                        BigDecimal amount,
-                                                        WalletTransaction depositTx) {
+            String depositCode,
+            BigDecimal amount,
+            WalletTransaction depositTx) {
         if (customerTelegramId == null || messageSender == null) {
             return;
         }
@@ -337,19 +355,19 @@ public class PaymentWebhookProcessor {
                             + "✨ _Cảm ơn bạn đã sử dụng dịch vụ! Bạn có thể dùng số dư ví để mua hàng bất kỳ lúc nào._",
                     depositCode,
                     amount.longValue(),
-                    currentBalance.longValue()
-            );
+                    currentBalance.longValue());
             messageSender.sendMessageToUser(customerTelegramId, message);
         } catch (Exception ex) {
-            log.error("Không thể gửi tin nhắn Telegram thông báo nạp tiền cho customer {}: {}", customerTelegramId, ex.getMessage());
+            log.error("Không thể gửi tin nhắn Telegram thông báo nạp tiền cho customer {}: {}", customerTelegramId,
+                    ex.getMessage());
         }
     }
 
     private void sendUnderpaidTelegramNotification(Long customerTelegramId,
-                                                   String orderCode,
-                                                   BigDecimal totalAmount,
-                                                   BigDecimal receivedAmount,
-                                                   WalletTransaction underpaidTx) {
+            String orderCode,
+            BigDecimal totalAmount,
+            BigDecimal receivedAmount,
+            WalletTransaction underpaidTx) {
         if (customerTelegramId == null || messageSender == null) {
             return;
         }
@@ -372,11 +390,11 @@ public class PaymentWebhookProcessor {
                     receivedAmount.longValue(),
                     missingAmount.longValue(),
                     receivedAmount.longValue(),
-                    currentBalance.longValue()
-            );
+                    currentBalance.longValue());
             messageSender.sendMessageToUser(customerTelegramId, message);
         } catch (Exception ex) {
-            log.error("Không thể gửi tin nhắn Telegram thông báo Underpaid cho customer {}: {}", customerTelegramId, ex.getMessage());
+            log.error("Không thể gửi tin nhắn Telegram thông báo Underpaid cho customer {}: {}", customerTelegramId,
+                    ex.getMessage());
         }
     }
 }

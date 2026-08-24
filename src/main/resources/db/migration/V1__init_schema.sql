@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS `product` (
     `attributes` JSON,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (`category_id`) REFERENCES `category`(`id`)
+    CONSTRAINT `fk_product_category` FOREIGN KEY (`category_id`) REFERENCES `category`(`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `telegram_customer` (
@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS `wallet` (
     `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (`customer_id`) REFERENCES `telegram_customer`(`id`)
+    CONSTRAINT `fk_wallet_customer` FOREIGN KEY (`customer_id`) REFERENCES `telegram_customer`(`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `order_table` (
@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS `order_table` (
     `discount_amount` DECIMAL(19, 2) NOT NULL DEFAULT 0.00,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (`customer_id`) REFERENCES `telegram_customer`(`id`),
+    CONSTRAINT `fk_order_customer` FOREIGN KEY (`customer_id`) REFERENCES `telegram_customer`(`id`),
     CONSTRAINT `uk_order_checkout_request` UNIQUE (`checkout_request_id`),
     INDEX `idx_order_checkout_req` (`checkout_request_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -115,8 +115,8 @@ CREATE TABLE IF NOT EXISTS `wallet_transaction` (
     `order_id` BIGINT,
     `description` TEXT,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (`wallet_id`) REFERENCES `wallet`(`id`),
-    FOREIGN KEY (`order_id`) REFERENCES `order_table`(`id`),
+    CONSTRAINT `fk_wallet_tx_wallet` FOREIGN KEY (`wallet_id`) REFERENCES `wallet`(`id`),
+    CONSTRAINT `fk_wallet_tx_order` FOREIGN KEY (`order_id`) REFERENCES `order_table`(`id`),
     CONSTRAINT `uk_wallet_transaction_idempotency` UNIQUE (`idempotency_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -128,8 +128,8 @@ CREATE TABLE IF NOT EXISTS `order_item` (
     `unit_price` DECIMAL(19, 2) NOT NULL,
     `subtotal` DECIMAL(19, 2) NOT NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (`order_id`) REFERENCES `order_table`(`id`),
-    FOREIGN KEY (`product_id`) REFERENCES `product`(`id`)
+    CONSTRAINT `fk_order_item_order` FOREIGN KEY (`order_id`) REFERENCES `order_table`(`id`),
+    CONSTRAINT `fk_order_item_product` FOREIGN KEY (`product_id`) REFERENCES `product`(`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `account_import_log` (
@@ -144,8 +144,8 @@ CREATE TABLE IF NOT EXISTS `account_import_log` (
     `status` VARCHAR(50) NOT NULL DEFAULT 'PROCESSING',
     `created_by` BIGINT NOT NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (`product_id`) REFERENCES `product`(`id`),
-    FOREIGN KEY (`created_by`) REFERENCES `user`(`id`)
+    CONSTRAINT `fk_import_log_product` FOREIGN KEY (`product_id`) REFERENCES `product`(`id`),
+    CONSTRAINT `fk_import_log_user` FOREIGN KEY (`created_by`) REFERENCES `user`(`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `account` (
@@ -159,9 +159,9 @@ CREATE TABLE IF NOT EXISTS `account` (
     `import_log_id` BIGINT,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `sold_at` TIMESTAMP NULL,
-    FOREIGN KEY (`product_id`) REFERENCES `product`(`id`),
-    FOREIGN KEY (`order_item_id`) REFERENCES `order_item`(`id`),
-    FOREIGN KEY (`import_log_id`) REFERENCES `account_import_log`(`id`),
+    CONSTRAINT `fk_account_product` FOREIGN KEY (`product_id`) REFERENCES `product`(`id`),
+    CONSTRAINT `fk_account_order_item` FOREIGN KEY (`order_item_id`) REFERENCES `order_item`(`id`),
+    CONSTRAINT `fk_account_import_log` FOREIGN KEY (`import_log_id`) REFERENCES `account_import_log`(`id`),
     CONSTRAINT `uk_account_product_fingerprint` UNIQUE (`product_id`, `credential_fingerprint`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -202,8 +202,8 @@ CREATE TABLE IF NOT EXISTS `payment` (
     `expired_at` DATETIME NULL,
     `confirmed_at` DATETIME NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (`order_id`) REFERENCES `order_table`(`id`),
-    FOREIGN KEY (`payment_config_id`) REFERENCES `payment_config`(`id`)
+    CONSTRAINT `fk_payment_order` FOREIGN KEY (`order_id`) REFERENCES `order_table`(`id`),
+    CONSTRAINT `fk_payment_config` FOREIGN KEY (`payment_config_id`) REFERENCES `payment_config`(`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `app_notifications` (
@@ -221,8 +221,8 @@ CREATE TABLE IF NOT EXISTS `user_notification_read` (
     `user_id` BIGINT NOT NULL,
     `notification_id` BIGINT NOT NULL,
     `read_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE,
-    FOREIGN KEY (`notification_id`) REFERENCES `app_notifications`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_notif_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_notif_notification` FOREIGN KEY (`notification_id`) REFERENCES `app_notifications`(`id`) ON DELETE CASCADE,
     UNIQUE KEY `uk_user_notification` (`user_id`, `notification_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -343,16 +343,16 @@ CREATE TABLE IF NOT EXISTS `voucher_product` (
     `voucher_id` BIGINT NOT NULL,
     `product_id` BIGINT NOT NULL,
     PRIMARY KEY (`voucher_id`, `product_id`),
-    FOREIGN KEY (`voucher_id`) REFERENCES `voucher`(`id`) ON DELETE CASCADE,
-    FOREIGN KEY (`product_id`) REFERENCES `product`(`id`) ON DELETE CASCADE
+    CONSTRAINT `fk_voucher_product_voucher` FOREIGN KEY (`voucher_id`) REFERENCES `voucher`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_voucher_product_product` FOREIGN KEY (`product_id`) REFERENCES `product`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `voucher_customer` (
     `voucher_id` BIGINT NOT NULL,
     `customer_id` BIGINT NOT NULL,
     PRIMARY KEY (`voucher_id`, `customer_id`),
-    FOREIGN KEY (`voucher_id`) REFERENCES `voucher`(`id`) ON DELETE CASCADE,
-    FOREIGN KEY (`customer_id`) REFERENCES `telegram_customer`(`id`) ON DELETE CASCADE
+    CONSTRAINT `fk_voucher_customer_voucher` FOREIGN KEY (`voucher_id`) REFERENCES `voucher`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_voucher_customer_customer` FOREIGN KEY (`customer_id`) REFERENCES `telegram_customer`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `voucher_usage` (
@@ -362,9 +362,9 @@ CREATE TABLE IF NOT EXISTS `voucher_usage` (
     `order_id` BIGINT NOT NULL,
     `discount_amount` DECIMAL(19, 2) NOT NULL,
     `used_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (`voucher_id`) REFERENCES `voucher`(`id`),
-    FOREIGN KEY (`customer_id`) REFERENCES `telegram_customer`(`id`),
-    FOREIGN KEY (`order_id`) REFERENCES `order_table`(`id`),
+    CONSTRAINT `fk_voucher_usage_voucher` FOREIGN KEY (`voucher_id`) REFERENCES `voucher`(`id`),
+    CONSTRAINT `fk_voucher_usage_customer` FOREIGN KEY (`customer_id`) REFERENCES `telegram_customer`(`id`),
+    CONSTRAINT `fk_voucher_usage_order` FOREIGN KEY (`order_id`) REFERENCES `order_table`(`id`),
     INDEX `idx_usage_voucher_customer` (`voucher_id`, `customer_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

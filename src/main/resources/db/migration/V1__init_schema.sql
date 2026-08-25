@@ -376,6 +376,21 @@ CREATE TABLE IF NOT EXISTS `voucher_usage` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ========================================================
+-- BẢNG NHẬT KÝ THAO TÁC QUẢN TRỊ (ADMIN AUDIT LOG)
+-- ========================================================
+
+CREATE TABLE IF NOT EXISTS `admin_audit_log` (
+    `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `admin_username` VARCHAR(100) NOT NULL,
+    `action_type` VARCHAR(50) NOT NULL,
+    `target_id` VARCHAR(100),
+    `details` TEXT,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_admin_audit_action` (`action_type`),
+    INDEX `idx_admin_audit_username` (`admin_username`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ========================================================
 -- PHẦN 2: DỮ LIỆU BAN ĐẦU (SEED DATA)
 -- ========================================================
 

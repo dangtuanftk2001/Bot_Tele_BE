@@ -10,13 +10,17 @@ CREATE TABLE IF NOT EXISTS `user` (
     `email` VARCHAR(255),
     `role` VARCHAR(50) NOT NULL DEFAULT 'STAFF',
     `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+    `is_deleted` BOOLEAN NOT NULL DEFAULT FALSE,
+    `deleted_at` DATETIME NULL,
     `telegram_chat_id` VARCHAR(100) NULL,
     `phone_number` VARCHAR(50) NULL,
     `zalo` VARCHAR(255) NULL,
     `telegram_username` VARCHAR(100) NULL,
     `is_support_contact` BOOLEAN NOT NULL DEFAULT TRUE,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_user_deleted` (`is_deleted`),
+    INDEX `idx_user_active` (`is_active`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `category` (
@@ -94,7 +98,7 @@ CREATE TABLE IF NOT EXISTS `order_table` (
     `manually_delivered_at` DATETIME NULL,
     `admin_note` TEXT,
     `voucher_id` BIGINT NULL,
-    `voucher_code` VARCHAR(50) NULL,
+    `voucher_code` VARCHAR(100) NULL,
     `discount_amount` DECIMAL(19, 2) NOT NULL DEFAULT 0.00,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -319,7 +323,7 @@ CREATE TABLE IF NOT EXISTS `bot_config_audit_log` (
 
 CREATE TABLE IF NOT EXISTS `voucher` (
     `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
-    `code` VARCHAR(50) NOT NULL UNIQUE,
+    `code` VARCHAR(100) NOT NULL UNIQUE,
     `description` VARCHAR(255),
     `discount_type` VARCHAR(10) NOT NULL,           -- 'PERCENT' | 'FIXED'
     `discount_value` DECIMAL(19, 2) NOT NULL,
@@ -333,10 +337,13 @@ CREATE TABLE IF NOT EXISTS `voucher` (
     `start_date` DATETIME NULL,
     `end_date` DATETIME NULL,
     `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+    `is_deleted` BOOLEAN NOT NULL DEFAULT FALSE,
+    `deleted_at` DATETIME NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX `idx_voucher_code` (`code`),
-    INDEX `idx_voucher_active` (`is_active`)
+    INDEX `idx_voucher_active` (`is_active`),
+    INDEX `idx_voucher_deleted` (`is_deleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `voucher_product` (

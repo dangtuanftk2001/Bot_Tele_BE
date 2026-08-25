@@ -41,9 +41,9 @@ public class VoucherService {
     // =============================================
 
     @Transactional(readOnly = true)
-    public PageResponse<VoucherDto> getVouchers(String keyword, Boolean isActive, int page, int size) {
+    public PageResponse<VoucherDto> getVouchers(String keyword, String status, int page, int size) {
         org.springframework.data.jpa.domain.Specification<Voucher> spec =
-                com.botshop.voucher.specification.VoucherSpecification.filter(keyword, isActive);
+                com.botshop.voucher.specification.VoucherSpecification.filter(keyword, status);
         Page<Voucher> voucherPage = voucherRepository.findAll(spec, PageRequest.of(page, size));
         Page<VoucherDto> dtoPage = voucherPage.map(VoucherDto::fromEntity);
         return PageResponse.of(dtoPage);
@@ -58,12 +58,13 @@ public class VoucherService {
 
     @Transactional
     public VoucherDto createVoucher(VoucherCreateRequest request) {
-        if (voucherRepository.findByCode(request.getCode().toUpperCase()).isPresent()) {
+        String cleanCode = request.getCode().toUpperCase().trim();
+        if (voucherRepository.findByCodeAndIsDeletedFalse(cleanCode).isPresent()) {
             throw new RuntimeException("Mã '" + request.getCode() + "' đã tồn tại");
         }
 
         Voucher voucher = Voucher.builder()
-                .code(request.getCode().toUpperCase().trim())
+                .code(cleanCode)
                 .description(request.getDescription())
                 .discountType(request.getDiscountType())
                 .discountValue(request.getDiscountValue())
@@ -97,6 +98,10 @@ public class VoucherService {
     public VoucherDto updateVoucher(Long id, VoucherUpdateRequest request) {
         Voucher voucher = voucherRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy voucher"));
+
+        if (Boolean.TRUE.equals(voucher.getIsDeleted())) {
+            throw new RuntimeException("Không thể chỉnh sửa voucher đang nằm trong Thùng rác! Vui lòng khôi phục trước.");
+        }
 
         if (request.getDescription() != null) voucher.setDescription(request.getDescription());
         if (request.getDiscountType() != null) voucher.setDiscountType(request.getDiscountType());
@@ -136,8 +141,88 @@ public class VoucherService {
     public void toggleActive(Long id) {
         Voucher voucher = voucherRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy voucher"));
+
+        if (Boolean.TRUE.equals(voucher.getIsDeleted())) {
+            throw new RuntimeException("Không thể thay đổi trạng thái của voucher đang ở trong Thùng rác! Vui lòng khôi phục trước.");
+        }
+
         voucher.setIsActive(!voucher.getIsActive());
         voucherRepository.save(voucher);
+    }
+
+    // 1. Chuyển vào Thùng rác (Soft Delete)
+    @Transactional
+    public void moveToTrash(Long id) {
+        Voucher voucher = voucherRepository.findByIdAndIsDeletedFalse(id)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy voucher"));
+
+        long pendingOrdersCount = orderRepository.countByVoucherIdAndStatus(voucher.getId(), "PENDING");
+        if (pendingOrdersCount > 0) {
+            throw new RuntimeException("Không thể xóa voucher đang có " + pendingOrdersCount + " đơn hàng chờ thanh toán!");
+        }
+
+        String originalCode = voucher.getCode();
+        voucher.setIsDeleted(true);
+        voucher.setIsActive(false);
+        voucher.setDeletedAt(LocalDateTime.now());
+        voucher.setCode(originalCode + "_DEL_" + System.currentTimeMillis());
+        voucherRepository.save(voucher);
+
+        log.info("Voucher [{}] đã được chuyển vào Thùng rác", originalCode);
+    }
+
+    // 2. Khôi phục từ Thùng rác (Restore)
+    @Transactional
+    public VoucherDto restoreFromTrash(Long id) {
+        Voucher voucher = voucherRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy voucher trong thùng rác"));
+
+        if (!Boolean.TRUE.equals(voucher.getIsDeleted())) {
+            throw new RuntimeException("Voucher này đang hoạt động, không cần khôi phục!");
+        }
+
+        // Lấy lại mã code gốc (cắt bỏ phần _DEL_<timestamp>)
+        String rawCode = voucher.getCode();
+        String originalCode = rawCode.contains("_DEL_")
+                ? rawCode.substring(0, rawCode.lastIndexOf("_DEL_"))
+                : rawCode;
+
+        // Kiểm tra xem mã code gốc có bị voucher nào khác đang dùng không
+        if (voucherRepository.findByCodeAndIsDeletedFalse(originalCode).isPresent()) {
+            throw new RuntimeException("Mã '" + originalCode + "' hiện đã được tạo bởi một voucher khác. Vui lòng xóa hoặc đổi mã voucher kia trước khi khôi phục!");
+        }
+
+        voucher.setCode(originalCode);
+        voucher.setIsDeleted(false);
+        voucher.setIsActive(false); // Để isActive = false để admin chủ động kiểm tra trước khi bật
+        voucher.setDeletedAt(null);
+        voucher = voucherRepository.save(voucher);
+
+        log.info("Đã khôi phục voucher [{}] từ Thùng rác", originalCode);
+        return VoucherDto.fromEntity(voucher);
+    }
+
+    // 3. Xóa vĩnh viễn (Hard Delete)
+    @Transactional
+    public void hardDelete(Long id) {
+        Voucher voucher = voucherRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy voucher trong thùng rác"));
+
+        if (!Boolean.TRUE.equals(voucher.getIsDeleted())) {
+            throw new RuntimeException("Vui lòng chuyển voucher vào Thùng rác trước khi xóa vĩnh viễn!");
+        }
+
+        // Kiểm tra xem đã có đơn hàng nào áp dụng voucher này chưa
+        long usageCount = voucherUsageRepository.countByVoucherId(id);
+        if (usageCount > 0 || (voucher.getUsedCount() != null && voucher.getUsedCount() > 0)) {
+            throw new RuntimeException("Không thể xóa vĩnh viễn! Voucher này đã có " + usageCount + " lượt áp dụng đơn hàng. Dữ liệu bắt buộc phải lưu trữ trong Thùng rác để đối soát kế toán!");
+        }
+
+        voucher.getApplicableProducts().clear();
+        voucher.getTargetCustomers().clear();
+        voucherRepository.delete(voucher);
+
+        log.info("Đã XÓA VĨNH VIỄN voucher ID: {} khỏi Database", id);
     }
 
     // =============================================

@@ -16,11 +16,15 @@ public interface VoucherRepository extends JpaRepository<Voucher, Long>, JpaSpec
 
     Optional<Voucher> findByCode(String code);
 
+    Optional<Voucher> findByCodeAndIsDeletedFalse(String code);
+
+    Optional<Voucher> findByIdAndIsDeletedFalse(Long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT v FROM Voucher v WHERE v.id = :id")
+    @Query("SELECT v FROM Voucher v WHERE v.id = :id AND v.isDeleted = false")
     Optional<Voucher> findByIdForUpdate(@Param("id") Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT v FROM Voucher v WHERE v.code = :code")
+    @Query("SELECT v FROM Voucher v WHERE v.code = :code AND v.isDeleted = false")
     Optional<Voucher> findByCodeForUpdate(@Param("code") String code);
 }

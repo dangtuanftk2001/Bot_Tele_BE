@@ -10,13 +10,17 @@ import com.botshop.user.dto.UserDTO;
 import com.botshop.user.dto.UserUpdateRequest;
 import com.botshop.user.dto.UserProfileUpdateRequest;
 import com.botshop.user.dto.ChangePasswordRequest;
+import com.botshop.user.dto.DeleteUserRequest;
 import com.botshop.common.security.SensitiveActionRateLimiter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
 
 @Slf4j
 @Service
@@ -25,15 +29,43 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final SensitiveActionRateLimiter rateLimiter;
+    private final com.botshop.order.repository.OrderRepository orderRepository;
+    private final com.botshop.payment.repository.PaymentWebhookEventRepository paymentWebhookEventRepository;
+    private final com.botshop.bot.repository.BotConfigAuditLogRepository botConfigAuditLogRepository;
+    private final com.botshop.account.repository.AccountImportLogRepository accountImportLogRepository;
+    private final com.botshop.notification.repository.UserNotificationReadRepository userNotificationReadRepository;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, SensitiveActionRateLimiter rateLimiter) {
+    public UserService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            SensitiveActionRateLimiter rateLimiter,
+            com.botshop.order.repository.OrderRepository orderRepository,
+            com.botshop.payment.repository.PaymentWebhookEventRepository paymentWebhookEventRepository,
+            com.botshop.bot.repository.BotConfigAuditLogRepository botConfigAuditLogRepository,
+            com.botshop.account.repository.AccountImportLogRepository accountImportLogRepository,
+            com.botshop.notification.repository.UserNotificationReadRepository userNotificationReadRepository) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.rateLimiter = rateLimiter;
+        this.orderRepository = orderRepository;
+        this.paymentWebhookEventRepository = paymentWebhookEventRepository;
+        this.botConfigAuditLogRepository = botConfigAuditLogRepository;
+        this.accountImportLogRepository = accountImportLogRepository;
+        this.userNotificationReadRepository = userNotificationReadRepository;
     }
 
-    public PageResponse<UserDTO> getUsers(int page, int size) {
-        Page<User> users = userRepository.findAll(PageRequest.of(page, size));
+    public PageResponse<UserDTO> getUsers(String status, int page, int size) {
+        Pageable pageable = PageRequest.of(page, size);
+        Page<User> users;
+        if ("TRASH".equalsIgnoreCase(status)) {
+            users = userRepository.findAllByIsDeletedTrue(pageable);
+        } else if ("ACTIVE".equalsIgnoreCase(status)) {
+            users = userRepository.findAllByIsDeletedFalseAndIsActiveTrue(pageable);
+        } else if ("LOCKED".equalsIgnoreCase(status)) {
+            users = userRepository.findAllByIsDeletedFalseAndIsActiveFalse(pageable);
+        } else {
+            users = userRepository.findAllByIsDeletedFalse(pageable);
+        }
         return PageResponse.of(users.map(this::mapToDTO));
     }
 
@@ -68,7 +100,7 @@ public class UserService {
             rateLimiter.reset(superAdmin.getUsername());
         }
 
-        if (userRepository.findByUsername(request.getUsername()).isPresent()) {
+        if (userRepository.findByUsernameAndIsDeletedFalse(request.getUsername()).isPresent()) {
             throw new RuntimeException("Tên đăng nhập đã tồn tại!");
         }
 
@@ -83,6 +115,7 @@ public class UserService {
                 .telegramUsername(request.getTelegramUsername())
                 .isSupportContact(request.getIsSupportContact() != null ? request.getIsSupportContact() : true)
                 .isActive(true)
+                .isDeleted(false)
                 .build();
 
         return mapToDTO(userRepository.save(user));
@@ -127,6 +160,10 @@ public class UserService {
     public UserDTO updateUser(Long id, UserUpdateRequest request) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản"));
+
+        if (Boolean.TRUE.equals(user.getIsDeleted())) {
+            throw new RuntimeException("Không thể chỉnh sửa tài khoản đang nằm trong Thùng rác! Vui lòng khôi phục trước.");
+        }
 
         Long currentUserId = SecurityUtil.getCurrentUserId();
 
@@ -185,27 +222,114 @@ public class UserService {
         return mapToDTO(userRepository.save(user));
     }
 
-    @Transactional
-    public void deleteUser(Long id) {
-        if (id == 1L) {
-            throw new RuntimeException("Tuyệt đối không thể khóa/xóa tài khoản SUPER_ADMIN!");
-        }
-
+    private void verifySuperAdminAuth(String adminPassword) {
         Long currentUserId = SecurityUtil.getCurrentUserId();
-        if (currentUserId.equals(id)) {
-            throw new RuntimeException("Bạn không thể tự xóa/khóa tài khoản của chính mình!");
+        if (currentUserId != 1L) {
+            throw new RuntimeException("Chỉ có SUPER ADMIN mới có quyền thực hiện thao tác này!");
         }
+        User superAdmin = userRepository.findByIdAndIsDeletedFalse(1L)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản Super Admin"));
 
-        User targetUser = userRepository.findById(id)
+        if (adminPassword == null || adminPassword.isBlank()) {
+            throw new RuntimeException("Vui lòng nhập mật khẩu xác nhận của Super Admin.");
+        }
+        rateLimiter.checkAllowed(superAdmin.getUsername());
+        if (!passwordEncoder.matches(adminPassword, superAdmin.getPassword())) {
+            rateLimiter.recordFailedAttempt(superAdmin.getUsername());
+            throw new RuntimeException("Mật khẩu xác nhận của Super Admin không chính xác.");
+        }
+        rateLimiter.reset(superAdmin.getUsername());
+    }
+
+    // 1. Chuyển vào Thùng rác
+    @Transactional
+    public void moveToTrash(Long id, DeleteUserRequest request) {
+        if (id == 1L || SecurityUtil.getCurrentUserId().equals(id)) {
+            throw new RuntimeException("Tuyệt đối không thể xóa tài khoản SUPER ADMIN!");
+        }
+        verifySuperAdminAuth(request != null ? request.getAdminPassword() : null);
+
+        User targetUser = userRepository.findByIdAndIsDeletedFalse(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản"));
 
-        if (currentUserId != 1L && targetUser.getRole() == Role.ADMIN) {
-            throw new RuntimeException("Bạn không có quyền khóa một ADMIN khác!");
+        String oldUsername = targetUser.getUsername();
+        targetUser.setIsDeleted(true);
+        targetUser.setIsActive(false);
+        targetUser.setDeletedAt(LocalDateTime.now());
+        targetUser.setUsername(oldUsername + "_DEL_" + System.currentTimeMillis());
+        userRepository.save(targetUser);
+
+        log.info("Tài khoản [{}] (ID: {}) đã được chuyển vào Thùng rác", oldUsername, id);
+    }
+
+    // 2. Khôi phục từ Thùng rác
+    @Transactional
+    public UserDTO restoreFromTrash(Long id, DeleteUserRequest request) {
+        verifySuperAdminAuth(request != null ? request.getAdminPassword() : null);
+
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản trong thùng rác"));
+
+        if (!Boolean.TRUE.equals(user.getIsDeleted())) {
+            throw new RuntimeException("Tài khoản này đang hoạt động, không cần khôi phục!");
         }
 
-        // Soft Delete
-        targetUser.setIsActive(false);
-        userRepository.save(targetUser);
+        String rawUsername = user.getUsername();
+        String originalUsername = rawUsername.contains("_DEL_")
+                ? rawUsername.substring(0, rawUsername.lastIndexOf("_DEL_"))
+                : rawUsername;
+
+        if (userRepository.existsByUsernameAndIsDeletedFalse(originalUsername)) {
+            throw new RuntimeException("Tên đăng nhập '" + originalUsername + "' hiện đã được sử dụng bởi một tài khoản khác. Không thể khôi phục!");
+        }
+
+        user.setUsername(originalUsername);
+        user.setIsDeleted(false);
+        user.setIsActive(false); // Khôi phục ở trạng thái khóa để Super Admin chủ động mở lại
+        user.setDeletedAt(null);
+        user = userRepository.save(user);
+
+        log.info("Đã khôi phục tài khoản [{}] từ Thùng rác", originalUsername);
+        return mapToDTO(user);
+    }
+
+    // 3. Xóa vĩnh viễn khỏi Database
+    @Transactional
+    public void hardDelete(Long id, DeleteUserRequest request) {
+        if (id == 1L) {
+            throw new RuntimeException("Tuyệt đối không thể xóa tài khoản SUPER ADMIN!");
+        }
+        verifySuperAdminAuth(request != null ? request.getAdminPassword() : null);
+
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản trong thùng rác"));
+
+        if (!Boolean.TRUE.equals(user.getIsDeleted())) {
+            throw new RuntimeException("Vui lòng chuyển tài khoản vào Thùng rác trước khi xóa vĩnh viễn!");
+        }
+
+        String rawUsername = user.getUsername();
+        String originalUsername = rawUsername.contains("_DEL_")
+                ? rawUsername.substring(0, rawUsername.lastIndexOf("_DEL_"))
+                : rawUsername;
+
+        // Kiểm tra xem user này đã từng có hoạt động nào chưa
+        boolean hasImportLog = accountImportLogRepository.existsByCreatedBy_Id(id);
+        boolean hasManualDelivery = orderRepository.existsByManuallyDeliveredBy(originalUsername) 
+                                 || orderRepository.existsByManuallyDeliveredBy(rawUsername);
+        boolean hasResolvedPayment = paymentWebhookEventRepository.existsByResolvedBy(originalUsername)
+                                  || paymentWebhookEventRepository.existsByResolvedBy(rawUsername);
+        boolean hasAuditLog = botConfigAuditLogRepository.existsByPerformedBy(originalUsername)
+                           || botConfigAuditLogRepository.existsByPerformedBy(rawUsername);
+
+        if (hasImportLog || hasManualDelivery || hasResolvedPayment || hasAuditLog) {
+            throw new RuntimeException("Không thể xóa vĩnh viễn! Tài khoản này đã từng có lịch sử nhập kho / xử lý đơn / kiểm toán. Dữ liệu bắt buộc phải lưu trữ trong Thùng rác để phục vụ đối soát an ninh!");
+        }
+
+        userNotificationReadRepository.deleteByUserId(id);
+        userRepository.delete(user);
+
+        log.info("Đã XÓA VĨNH VIỄN tài khoản ID: {} khỏi Database", id);
     }
 
     @Transactional
@@ -230,6 +354,8 @@ public class UserService {
                 .email(user.getEmail())
                 .role(user.getRole())
                 .isActive(user.getIsActive())
+                .isDeleted(user.getIsDeleted())
+                .deletedAt(user.getDeletedAt())
                 .telegramChatId(user.getTelegramChatId())
                 .phoneNumber(user.getPhoneNumber())
                 .zalo(user.getZalo())

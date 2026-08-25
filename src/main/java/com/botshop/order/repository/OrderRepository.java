@@ -38,6 +38,7 @@ public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpe
     long countByStatus(String status);
     long countByVoucherIdAndStatus(Long voucherId, String status);
     long countByVoucherIdAndCustomerTelegramIdAndStatus(Long voucherId, Long customerTelegramId, String status);
+    boolean existsByManuallyDeliveredBy(String manuallyDeliveredBy);
     
     @Query("SELECT COALESCE(SUM(o.totalAmount),0) FROM OrderTable o WHERE o.status = 'COMPLETED'")
     BigDecimal sumTotalRevenue();

@@ -9,4 +9,5 @@ import java.util.List;
 @Repository
 public interface BotConfigAuditLogRepository extends JpaRepository<BotConfigAuditLog, Long> {
     List<BotConfigAuditLog> findByBotConfigIdOrderByCreatedAtDesc(Long botConfigId);
+    boolean existsByPerformedBy(String performedBy);
 }

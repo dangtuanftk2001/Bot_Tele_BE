@@ -35,7 +35,14 @@ public class User {
     private Role role; // ADMIN, STAFF
 
     @Column(nullable = false)
+    @Builder.Default
     private Boolean isActive = true;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private Boolean isDeleted = false;
+
+    private LocalDateTime deletedAt;
 
     @CreationTimestamp
     @Column(updatable = false)

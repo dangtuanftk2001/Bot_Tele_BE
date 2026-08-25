@@ -395,9 +395,9 @@ CREATE TABLE IF NOT EXISTS `admin_audit_log` (
 -- ========================================================
 
 -- 1. Tài khoản quản trị mặc định (admin / admin)
-INSERT INTO `user` (`username`, `password`, `full_name`, `email`, `role`, `is_active`) 
-VALUES ('admin', '$2a$10$t2GkjzrieJIwOX5J.eTDxedxY3kg9pCOTf3AHxJRyAZTyn3z/hEzy', 'Administrator', 'admin@botshop.com', 'ADMIN', TRUE)
-ON DUPLICATE KEY UPDATE `id`=`id`;
+-- INSERT INTO `user` (`username`, `password`, `full_name`, `email`, `role`, `is_active`) 
+-- VALUES ('admin', '$2a$10$t2GkjzrieJIwOX5J.eTDxedxY3kg9pCOTf3AHxJRyAZTyn3z/hEzy', 'Administrator', 'admin@botshop.com', 'ADMIN', TRUE)
+-- ON DUPLICATE KEY UPDATE `id`=`id`;
 
 -- 2. Cấu hình thanh toán mặc định
 INSERT INTO `payment_config` (`bank_name`, `account_number`, `account_holder`, `bank_code`, `is_active`, `is_default`, `webhook_provider`, `payment_timeout_minutes`, `bank_fee_type`, `bank_fee_amount`)

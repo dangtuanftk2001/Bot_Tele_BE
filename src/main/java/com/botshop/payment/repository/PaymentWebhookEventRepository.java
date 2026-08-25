@@ -13,6 +13,7 @@ import java.util.Optional;
 @Repository
 public interface PaymentWebhookEventRepository extends JpaRepository<PaymentWebhookEvent, Long> {
     boolean existsByProviderAndProviderTransactionId(String provider, String providerTransactionId);
+    boolean existsByResolvedBy(String resolvedBy);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT e FROM PaymentWebhookEvent e WHERE e.id = :id")

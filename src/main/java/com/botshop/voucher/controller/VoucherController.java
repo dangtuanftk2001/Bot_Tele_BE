@@ -20,10 +20,10 @@ public class VoucherController {
     @GetMapping
     public ResponseEntity<PageResponse<VoucherDto>> getVouchers(
             @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) Boolean isActive,
+            @RequestParam(required = false, defaultValue = "ALL") String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return ResponseEntity.ok(voucherService.getVouchers(keyword, isActive, page, size));
+        return ResponseEntity.ok(voucherService.getVouchers(keyword, status, page, size));
     }
 
     @GetMapping("/{id}")
@@ -44,6 +44,26 @@ public class VoucherController {
     @PatchMapping("/{id}/toggle")
     public ResponseEntity<Void> toggleActive(@PathVariable Long id) {
         voucherService.toggleActive(id);
+        return ResponseEntity.ok().build();
+    }
+
+    // Chuyển vào thùng rác (Soft Delete)
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> moveToTrash(@PathVariable Long id) {
+        voucherService.moveToTrash(id);
+        return ResponseEntity.ok().build();
+    }
+
+    // Khôi phục từ thùng rác
+    @PatchMapping("/{id}/restore")
+    public ResponseEntity<VoucherDto> restoreFromTrash(@PathVariable Long id) {
+        return ResponseEntity.ok(voucherService.restoreFromTrash(id));
+    }
+
+    // Xóa vĩnh viễn khỏi Database (Hard Delete)
+    @DeleteMapping("/{id}/hard-delete")
+    public ResponseEntity<Void> hardDelete(@PathVariable Long id) {
+        voucherService.hardDelete(id);
         return ResponseEntity.ok().build();
     }
 }

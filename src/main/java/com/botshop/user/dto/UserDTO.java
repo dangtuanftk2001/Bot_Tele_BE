@@ -14,6 +14,8 @@ public class UserDTO {
     private String email;
     private Role role;
     private Boolean isActive;
+    private Boolean isDeleted;
+    private LocalDateTime deletedAt;
     private String telegramChatId;
     private String phoneNumber;
     private String zalo;

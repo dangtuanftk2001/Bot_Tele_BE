@@ -225,7 +225,7 @@ public class CustomerService {
 
         Long adminChatId = botConfig.getAdminChatId();
         if (adminChatId == null) {
-            throw new RuntimeException("Chưa cấu hình Admin Chat ID. Vui lòng vào trang Web Admin -> Cấu hình Bot để thiết lập.");
+            throw new RuntimeException("Chưa cấu hình Admin Chat ID. Vui lòng vào trang Web Admin -> Cấu hình -> Cấu hình Bot để thiết lập và bấm Lưu cấu hình.");
         }
 
         String otp = String.format("%06d", new java.util.Random().nextInt(1000000));
@@ -245,10 +245,13 @@ public class CustomerService {
                 + "⚠️ *Lưu ý: Hành động này sẽ ẩn danh thông tin cá nhân của khách. Dữ liệu kế toán sổ cái được bảo toàn.*";
 
         try {
-            messageSender.sendMessageToUser(adminChatId, message);
+            Integer messageId = messageSender.sendMessageToUser(adminChatId, message);
+            if (messageId == null) {
+                throw new RuntimeException("Bot không phản hồi. Vui lòng kiểm tra lại xem Bot đã được Bật (Trạng thái RUNNING) trong trang Cấu hình chưa!");
+            }
         } catch (Exception e) {
-            log.error("Lỗi gửi mã OTP xóa vĩnh viễn đến Telegram Admin: {}", e.getMessage());
-            throw new RuntimeException("Không thể gửi tin nhắn OTP qua Telegram Bot: " + e.getMessage());
+            log.error("Lỗi gửi mã OTP xóa vĩnh viễn đến Telegram Admin {}: {}", adminChatId, e.getMessage());
+            throw new RuntimeException("Không thể gửi tin nhắn OTP qua Telegram Bot (Chi tiết: " + e.getMessage() + "). Vui lòng đảm bảo Bot Telegram đang chạy và bạn đã bấm /start với Bot!");
         }
     }
 

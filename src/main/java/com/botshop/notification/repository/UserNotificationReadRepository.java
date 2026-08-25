@@ -19,4 +19,8 @@ public interface UserNotificationReadRepository extends JpaRepository<UserNotifi
 
     @Query("SELECT COUNT(r.id) FROM UserNotificationRead r WHERE r.user.id = :userId")
     long countByUserId(@Param("userId") Long userId);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("DELETE FROM UserNotificationRead r WHERE r.user.id = :userId")
+    void deleteByUserId(@Param("userId") Long userId);
 }

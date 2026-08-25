@@ -29,6 +29,8 @@ public class VoucherDto {
     private LocalDateTime startDate;
     private LocalDateTime endDate;
     private Boolean isActive;
+    private Boolean isDeleted;
+    private LocalDateTime deletedAt;
     private LocalDateTime createdAt;
 
     // Danh sách ID sản phẩm áp dụng (khi scope = PRODUCTS)
@@ -53,6 +55,8 @@ public class VoucherDto {
                 .startDate(entity.getStartDate())
                 .endDate(entity.getEndDate())
                 .isActive(entity.getIsActive())
+                .isDeleted(entity.getIsDeleted())
+                .deletedAt(entity.getDeletedAt())
                 .createdAt(entity.getCreatedAt())
                 .productIds(entity.getApplicableProducts() != null
                         ? entity.getApplicableProducts().stream()

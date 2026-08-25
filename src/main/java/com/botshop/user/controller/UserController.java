@@ -7,6 +7,7 @@ import com.botshop.user.dto.UserDTO;
 import com.botshop.user.dto.UserUpdateRequest;
 import com.botshop.user.dto.UserProfileUpdateRequest;
 import com.botshop.user.dto.ChangePasswordRequest;
+import com.botshop.user.dto.DeleteUserRequest;
 import com.botshop.user.service.UserService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -45,9 +46,10 @@ public class UserController {
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping
     public ResponseEntity<PageResponse<UserDTO>> getUsers(
+            @RequestParam(required = false, defaultValue = "ALL") String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return ResponseEntity.ok(userService.getUsers(page, size));
+        return ResponseEntity.ok(userService.getUsers(status, page, size));
     }
 
     // Tạo mới (Chỉ ADMIN)
@@ -64,11 +66,26 @@ public class UserController {
         return ResponseEntity.ok(userService.updateUser(id, request));
     }
 
-    // Xóa/Khóa người khác (Chỉ ADMIN)
+    // Chuyển vào Thùng rác (Chỉ ADMIN)
     @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteUser(@PathVariable Long id) {
-        userService.deleteUser(id);
+    public ResponseEntity<Void> moveToTrash(@PathVariable Long id, @Valid @RequestBody DeleteUserRequest request) {
+        userService.moveToTrash(id, request);
+        return ResponseEntity.ok().build();
+    }
+
+    // Khôi phục từ Thùng rác (Chỉ ADMIN)
+    @PreAuthorize("hasRole('ADMIN')")
+    @PatchMapping("/{id}/restore")
+    public ResponseEntity<UserDTO> restoreFromTrash(@PathVariable Long id, @Valid @RequestBody DeleteUserRequest request) {
+        return ResponseEntity.ok(userService.restoreFromTrash(id, request));
+    }
+
+    // Xóa vĩnh viễn (Chỉ ADMIN)
+    @PreAuthorize("hasRole('ADMIN')")
+    @DeleteMapping("/{id}/hard-delete")
+    public ResponseEntity<Void> hardDelete(@PathVariable Long id, @Valid @RequestBody DeleteUserRequest request) {
+        userService.hardDelete(id, request);
         return ResponseEntity.ok().build();
     }
 }

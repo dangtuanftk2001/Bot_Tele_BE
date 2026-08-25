@@ -16,6 +16,8 @@ import com.botshop.wallet.entity.Wallet;
 import com.botshop.wallet.repository.WalletRepository;
 import com.botshop.wallet.repository.WalletTransactionRepository;
 import com.botshop.wallet.service.WalletService;
+import com.botshop.user.AdminAuditLog;
+import com.botshop.user.AdminAuditLogRepository;
 import com.botshop.user.User;
 import com.botshop.user.UserRepository;
 import com.botshop.security.SecurityUtil;
@@ -31,6 +33,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
@@ -53,20 +56,25 @@ public class CustomerService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final SensitiveActionRateLimiter rateLimiter;
+    private final AdminAuditLogRepository adminAuditLogRepository;
 
     private static class OtpEntry {
         String code;
         LocalDateTime expiresAt;
+        LocalDateTime createdAt;
         int attempts;
+        String requestedByUsername;
 
-        OtpEntry(String code, LocalDateTime expiresAt) {
+        OtpEntry(String code, LocalDateTime expiresAt, String requestedByUsername) {
             this.code = code;
             this.expiresAt = expiresAt;
+            this.createdAt = LocalDateTime.now();
             this.attempts = 0;
+            this.requestedByUsername = requestedByUsername;
         }
     }
 
-    private final java.util.concurrent.ConcurrentMap<Long, OtpEntry> hardDeleteOtpCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentMap<String, OtpEntry> hardDeleteOtpCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     public CustomerService(TelegramCustomerRepository customerRepository,
                            WalletRepository walletRepository,
@@ -77,7 +85,8 @@ public class CustomerService {
                            BotConfig botConfig,
                            UserRepository userRepository,
                            PasswordEncoder passwordEncoder,
-                           SensitiveActionRateLimiter rateLimiter) {
+                           SensitiveActionRateLimiter rateLimiter,
+                           AdminAuditLogRepository adminAuditLogRepository) {
         this.customerRepository = customerRepository;
         this.walletRepository = walletRepository;
         this.walletTransactionRepository = walletTransactionRepository;
@@ -88,6 +97,7 @@ public class CustomerService {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.rateLimiter = rateLimiter;
+        this.adminAuditLogRepository = adminAuditLogRepository;
     }
 
     @Transactional
@@ -219,17 +229,41 @@ public class CustomerService {
         log.info("Batch restored {} telegram customers", customers.size());
     }
 
-    public void requestHardDeleteOtp(Long customerId) {
+    public void requestHardDeleteOtp(Long customerId, String adminUsername) {
         TelegramCustomer customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy khách hàng với ID: " + customerId));
 
-        Long adminChatId = botConfig.getAdminChatId();
-        if (adminChatId == null) {
-            throw new RuntimeException("Chưa cấu hình Admin Chat ID. Vui lòng vào trang Web Admin -> Cấu hình Bot để thiết lập.");
+        if ("Anonymous".equals(customer.getFirstName()) && Boolean.TRUE.equals(customer.getIsDeleted())) {
+            throw new RuntimeException("Khách hàng này đã được ẩn danh/xóa trước đó rồi.");
+        }
+
+        User adminUser = userRepository.findByUsername(adminUsername)
+                .filter(u -> Boolean.TRUE.equals(u.getIsActive()) && !Boolean.TRUE.equals(u.getIsDeleted()))
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản quản trị hợp lệ đang đăng nhập: " + adminUsername));
+
+        String telegramChatIdStr = adminUser.getTelegramChatId();
+        if (telegramChatIdStr == null || telegramChatIdStr.trim().isEmpty()) {
+            throw new RuntimeException("Bạn chưa cấu hình Telegram ID. Vui lòng vào mục 'Hồ sơ cá nhân' để thiết lập Telegram Chat ID bảo mật!");
+        }
+
+        Long adminChatId;
+        try {
+            adminChatId = Long.parseLong(telegramChatIdStr.trim());
+        } catch (NumberFormatException e) {
+            throw new RuntimeException("Telegram Chat ID trong hồ sơ cá nhân không hợp lệ (phải là số). Vui lòng cập nhật lại!");
+        }
+
+        String cacheKey = customerId + ":" + adminUsername;
+        OtpEntry existingEntry = hardDeleteOtpCache.get(cacheKey);
+        if (existingEntry != null && existingEntry.createdAt != null) {
+            long secondsPassed = Duration.between(existingEntry.createdAt, LocalDateTime.now()).getSeconds();
+            if (secondsPassed < 60) {
+                throw new RuntimeException("Vui lòng đợi " + (60 - secondsPassed) + " giây trước khi yêu cầu lại mã OTP mới.");
+            }
         }
 
         String otp = String.format("%06d", new java.util.Random().nextInt(1000000));
-        hardDeleteOtpCache.put(customerId, new OtpEntry(otp, LocalDateTime.now().plusMinutes(5)));
+        hardDeleteOtpCache.put(cacheKey, new OtpEntry(otp, LocalDateTime.now().plusMinutes(5), adminUsername));
 
         BigDecimal walletBalance = walletRepository.findByCustomerId(customerId).map(Wallet::getBalance).orElse(BigDecimal.ZERO);
         String customerName = Stream.of(customer.getFirstName(), customer.getLastName()).filter(Objects::nonNull).collect(Collectors.joining(" "));
@@ -245,38 +279,50 @@ public class CustomerService {
                 + "⚠️ *Lưu ý: Hành động này sẽ ẩn danh thông tin cá nhân của khách. Dữ liệu kế toán sổ cái được bảo toàn.*";
 
         try {
-            messageSender.sendMessageToUser(adminChatId, message);
+            Integer messageId = messageSender.sendMessageToUser(adminChatId, message);
+            if (messageId == null) {
+                throw new RuntimeException("Bot không phản hồi. Vui lòng kiểm tra lại xem Bot đã được Bật (Trạng thái RUNNING) trong trang Cấu hình chưa!");
+            }
         } catch (Exception e) {
-            log.error("Lỗi gửi mã OTP xóa vĩnh viễn đến Telegram Admin: {}", e.getMessage());
-            throw new RuntimeException("Không thể gửi tin nhắn OTP qua Telegram Bot: " + e.getMessage());
+            log.error("Lỗi gửi mã OTP xóa vĩnh viễn đến Telegram Admin {}: {}", adminChatId, e.getMessage());
+            throw new RuntimeException("Không thể gửi tin nhắn OTP qua Telegram Bot (Chi tiết: " + e.getMessage() + "). Vui lòng đảm bảo Bot Telegram đang chạy và bạn đã bấm /start với Bot!");
         }
     }
 
     @Transactional
-    public void hardDeleteCustomer(Long id, String otp) {
+    public void hardDeleteCustomer(Long id, String otp, String adminUsername) {
         if (otp == null || otp.trim().isEmpty()) {
             throw new RuntimeException("Vui lòng nhập mã OTP xác nhận được gửi về Telegram Admin");
         }
 
-        OtpEntry entry = hardDeleteOtpCache.get(id);
+        String cacheKey = id + ":" + adminUsername;
+        OtpEntry entry = hardDeleteOtpCache.get(cacheKey);
         if (entry == null || entry.expiresAt.isBefore(LocalDateTime.now())) {
-            hardDeleteOtpCache.remove(id);
-            throw new RuntimeException("Mã OTP đã hết hạn hoặc chưa được yêu cầu. Vui lòng bấm 'Gửi mã xác nhận qua Telegram' lại.");
+            hardDeleteOtpCache.remove(cacheKey);
+            throw new RuntimeException("Mã OTP đã hết hạn hoặc chưa được yêu cầu. Vui lòng bấm 'Nhận mã OTP' lại.");
+        }
+
+        if (!entry.requestedByUsername.equals(adminUsername)) {
+            throw new RuntimeException("Mã OTP này không thuộc phiên yêu cầu của tài khoản bạn. Vui lòng lấy mã mới.");
         }
 
         if (!entry.code.equals(otp.trim())) {
             entry.attempts++;
             if (entry.attempts >= 5) {
-                hardDeleteOtpCache.remove(id);
+                hardDeleteOtpCache.remove(cacheKey);
                 throw new RuntimeException("Bạn đã nhập sai mã OTP quá 5 lần. Vui lòng yêu cầu mã mới.");
             }
-            throw new RuntimeException("Mã OTP không chính xác. Vui lòng kiểm tra lại tin nhắn trên Telegram Admin.");
+            throw new RuntimeException("Mã OTP không chính xác. Vui lòng kiểm tra lại tin nhắn trên Telegram của bạn.");
         }
 
-        hardDeleteOtpCache.remove(id);
+        hardDeleteOtpCache.remove(cacheKey);
 
         TelegramCustomer customer = customerRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy khách hàng với ID: " + id));
+
+        if ("Anonymous".equals(customer.getFirstName()) && Boolean.TRUE.equals(customer.getIsDeleted())) {
+            throw new RuntimeException("Khách hàng này đã được ẩn danh/xóa trước đó rồi.");
+        }
 
         // 1. Kiểm tra số dư ví: Bắt buộc số dư = 0 mới cho phép ẩn danh
         Wallet wallet = walletRepository.findByCustomerId(id).orElse(null);
@@ -295,6 +341,7 @@ public class CustomerService {
 
         // 3. Thực hiện Anonymization (Ẩn danh hóa) - Bảo toàn 100% ledger kế toán và Order
         String originalName = Stream.of(customer.getFirstName(), customer.getLastName()).filter(Objects::nonNull).collect(Collectors.joining(" "));
+        if (originalName.isEmpty()) originalName = "N/A";
         Long originalTelegramId = customer.getTelegramId();
 
         customer.setUsername("ANON_" + customer.getId());
@@ -304,14 +351,26 @@ public class CustomerService {
         customer.setDeletedAt(LocalDateTime.now());
         customerRepository.save(customer);
 
-        log.warn("Anonymized customer ID: {}, TelegramID: {}", id, originalTelegramId);
+        log.warn("Anonymized customer ID: {}, TelegramID: {} by admin: {}", id, originalTelegramId, adminUsername);
 
-        Long adminChatId = botConfig.getAdminChatId();
-        if (adminChatId != null) {
-            String notifyMsg = "✅ **ĐÃ ẨN DANH KHÁCH HÀNG THÀNH CÔNG**\n\n"
-                    + "Khách hàng cũ: **" + originalName + "** (ID: `" + originalTelegramId + "`)\n"
-                    + "Thông tin cá nhân đã được ẩn danh an toàn. Toàn bộ lịch sử tài chính & đơn hàng được bảo toàn phục vụ đối soát kế toán.";
+        // 4. Lưu vết hành động vào Admin Audit Log
+        AdminAuditLog auditLog = AdminAuditLog.builder()
+                .adminUsername(adminUsername)
+                .actionType("HARD_DELETE_CUSTOMER")
+                .targetId(String.valueOf(id))
+                .details("Xóa vĩnh viễn (Ẩn danh) khách hàng. Tên gốc: " + originalName + " (Telegram ID cũ: " + originalTelegramId + ")")
+                .build();
+        adminAuditLogRepository.save(auditLog);
+
+        // 5. Gửi thông báo thành công về Telegram của chính Admin thực hiện
+        User adminUser = userRepository.findByUsername(adminUsername).orElse(null);
+        if (adminUser != null && adminUser.getTelegramChatId() != null && !adminUser.getTelegramChatId().isBlank()) {
             try {
+                Long adminChatId = Long.parseLong(adminUser.getTelegramChatId().trim());
+                String notifyMsg = "✅ **ĐÃ ẨN DANH KHÁCH HÀNG THÀNH CÔNG**\n\n"
+                        + "👤 **Người thực hiện:** `" + adminUsername + "`\n"
+                        + "Khách hàng cũ: **" + originalName + "** (ID: `" + originalTelegramId + "`)\n"
+                        + "Thông tin cá nhân đã được ẩn danh an toàn. Toàn bộ lịch sử tài chính & đơn hàng được bảo toàn phục vụ đối soát kế toán.";
                 messageSender.sendMessageToUser(adminChatId, notifyMsg);
             } catch (Exception ignored) {
             }

@@ -1,7 +1,9 @@
 package com.botshop.bot;
 
+import com.botshop.bot.entity.BotConfigEntity;
 import com.botshop.bot.model.ActiveBotConfigSnapshot;
 import com.botshop.bot.model.BotMode;
+import com.botshop.bot.repository.BotConfigRepository;
 import com.botshop.user.Role;
 import com.botshop.user.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -15,6 +17,7 @@ public class BotConfig {
 
     private final AtomicReference<ActiveBotConfigSnapshot> snapshotRef = new AtomicReference<>(null);
     private final UserRepository userRepository;
+    private final BotConfigRepository botConfigRepository;
 
     public ActiveBotConfigSnapshot getSnapshot() {
         return snapshotRef.get();
@@ -30,22 +33,42 @@ public class BotConfig {
 
     public String getUsername() {
         ActiveBotConfigSnapshot snap = snapshotRef.get();
-        return snap != null ? snap.getBotUsername() : null;
+        if (snap != null && snap.getBotUsername() != null) {
+            return snap.getBotUsername();
+        }
+        return botConfigRepository.findFirstByIsActiveTrue()
+                .map(BotConfigEntity::getBotUsername)
+                .orElse(null);
     }
 
     public Long getAdminChatId() {
         ActiveBotConfigSnapshot snap = snapshotRef.get();
-        return snap != null ? snap.getAdminChatId() : null;
+        if (snap != null && snap.getAdminChatId() != null) {
+            return snap.getAdminChatId();
+        }
+        return botConfigRepository.findFirstByIsActiveTrue()
+                .map(BotConfigEntity::getAdminChatId)
+                .orElse(null);
     }
 
     public String getContactTelegram() {
         ActiveBotConfigSnapshot snap = snapshotRef.get();
-        return snap != null ? snap.getContactTelegram() : null;
+        if (snap != null && snap.getContactTelegram() != null) {
+            return snap.getContactTelegram();
+        }
+        return botConfigRepository.findFirstByIsActiveTrue()
+                .map(BotConfigEntity::getContactTelegram)
+                .orElse(null);
     }
 
     public String getContactPhone() {
         ActiveBotConfigSnapshot snap = snapshotRef.get();
-        return snap != null ? snap.getContactPhone() : null;
+        if (snap != null && snap.getContactPhone() != null) {
+            return snap.getContactPhone();
+        }
+        return botConfigRepository.findFirstByIsActiveTrue()
+                .map(BotConfigEntity::getContactPhone)
+                .orElse(null);
     }
 
     public boolean isWebhookEnabled() {

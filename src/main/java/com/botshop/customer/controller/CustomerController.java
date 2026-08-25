@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.Principal;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -89,18 +90,22 @@ public class CustomerController {
 
     @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("/{id}/request-hard-delete-otp")
-    public ResponseEntity<Map<String, String>> requestHardDeleteOtp(@PathVariable Long id) {
-        customerService.requestHardDeleteOtp(id);
-        return ResponseEntity.ok(Collections.singletonMap("message", "Mã xác nhận bảo mật OTP đã được gửi về Telegram Admin"));
+    public ResponseEntity<Map<String, String>> requestHardDeleteOtp(
+            @PathVariable Long id,
+            Principal principal
+    ) {
+        customerService.requestHardDeleteOtp(id, principal != null ? principal.getName() : "admin");
+        return ResponseEntity.ok(Collections.singletonMap("message", "Mã xác nhận bảo mật OTP đã được gửi về Telegram cá nhân của bạn"));
     }
 
     @PreAuthorize("hasAuthority('ADMIN')")
     @DeleteMapping("/{id}/hard-delete")
     public ResponseEntity<Map<String, String>> hardDeleteCustomer(
             @PathVariable Long id,
-            @RequestParam String otp
+            @RequestParam String otp,
+            Principal principal
     ) {
-        customerService.hardDeleteCustomer(id, otp);
+        customerService.hardDeleteCustomer(id, otp, principal != null ? principal.getName() : "admin");
         return ResponseEntity.ok(Collections.singletonMap("message", "Đã xóa vĩnh viễn khách hàng"));
     }
 }

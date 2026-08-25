@@ -8,4 +8,6 @@ import org.springframework.stereotype.Repository;
 public interface VoucherUsageRepository extends JpaRepository<VoucherUsage, Long> {
 
     long countByVoucherIdAndCustomerId(Long voucherId, Long customerId);
+
+    long countByVoucherId(Long voucherId);
 }

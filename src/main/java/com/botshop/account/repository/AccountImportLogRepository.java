@@ -6,6 +6,7 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public interface AccountImportLogRepository extends JpaRepository<AccountImportLog, Long> {
+    boolean existsByCreatedBy_Id(Long userId);
 }
 
 

@@ -237,6 +237,46 @@ public class OrderService {
                         credentialBuilder.append("\n");
                     }
                 }
+
+                if (isSingleLine) {
+                    credentialBuilder.append("\n");
+                }
+
+                // Đính kèm Hướng dẫn & Lưu ý sau mua của sản phẩm (nếu có cấu hình)
+                java.util.Map<String, String> attributes = item.getProduct().getAttributes();
+                if (attributes != null && !attributes.isEmpty()) {
+                    credentialBuilder.append("📌 <b>Hướng dẫn & Lưu ý:</b>\n");
+                    for (java.util.Map.Entry<String, String> entry : attributes.entrySet()) {
+                        if (entry.getKey() != null && !entry.getKey().isBlank() 
+                                && entry.getValue() != null && !entry.getValue().isBlank()) {
+                            String key = escapeTelegramHtml(entry.getKey().trim());
+                            String rawVal = entry.getValue().trim();
+                            String[] lines = rawVal.split("\\r?\\n");
+
+                            if (lines.length > 1) {
+                                // Trường hợp nhiều dòng: Hiển thị tên mục rồi xuống dòng các gạch đầu dòng
+                                credentialBuilder.append("• <b>").append(key).append(":</b>\n");
+                                for (String line : lines) {
+                                    String trimmedLine = line.trim();
+                                    if (!trimmedLine.isEmpty()) {
+                                        if (trimmedLine.startsWith("-") || trimmedLine.startsWith("•") 
+                                                || trimmedLine.startsWith("*") || trimmedLine.matches("^\\d+\\..*")) {
+                                            credentialBuilder.append(escapeTelegramHtml(trimmedLine)).append("\n");
+                                        } else {
+                                            credentialBuilder.append("- ").append(escapeTelegramHtml(trimmedLine)).append("\n");
+                                        }
+                                    }
+                                }
+                            } else {
+                                // Trường hợp 1 dòng đơn lẻ
+                                credentialBuilder.append("• <b>").append(key).append(":</b> ")
+                                        .append(escapeTelegramHtml(rawVal))
+                                        .append("\n");
+                            }
+                        }
+                    }
+                    credentialBuilder.append("\n");
+                }
             }
 
             order.setStatus("DELIVERY_PENDING");

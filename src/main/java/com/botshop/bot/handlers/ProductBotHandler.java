@@ -92,9 +92,39 @@ public class ProductBotHandler {
             Product product = productRepository.findById(productId).orElse(null);
             if (product != null) {
                 int availableStock = productService.getAvailableStock(product);
-                String text = "📦 **" + product.getName() + "**\n\n" + "💰 Giá: " + String.format("%,d", product.getPrice().longValue()) + "đ\n"
-                        + "📦 Còn lại: " + availableStock + "\n\n" + "Chi tiết: "
-                        + (product.getDescription() != null ? product.getDescription() : "Không có mô tả.");
+                StringBuilder textBuilder = new StringBuilder();
+                textBuilder.append("📦 **").append(product.getName()).append("**\n\n");
+                textBuilder.append("💰 **Giá:** ").append(product.getPrice() != null ? String.format("%,d", product.getPrice().longValue()) : "0").append("đ\n");
+                textBuilder.append("📦 **Còn lại:** ").append(availableStock).append(" sản phẩm\n\n");
+
+                // 1. Mô tả chi tiết sản phẩm
+                if (product.getDescription() != null && !product.getDescription().isBlank()) {
+                    textBuilder.append("📝 **Mô tả sản phẩm:**\n")
+                            .append(product.getDescription().trim())
+                            .append("\n\n");
+                }
+
+                // 2. Cấu trúc tài khoản bàn giao (accountFormat & displayType)
+                String formatStr = product.getAccountFormat();
+                if (formatStr != null && !formatStr.trim().isEmpty()) {
+                    String displayType = product.getDisplayType() != null ? product.getDisplayType() : "MULTI_LINE";
+                    if ("RAW".equalsIgnoreCase(displayType) || "SINGLE_LINE".equalsIgnoreCase(displayType)) {
+                        textBuilder.append("📋 **Định dạng tài khoản khi nhận (1 dòng):**\n`")
+                                .append(formatStr.trim())
+                                .append("`\n\n");
+                    } else {
+                        String[] fields = formatStr.split("\\|");
+                        textBuilder.append("📋 **Cấu trúc tài khoản bàn giao gồm:**\n");
+                        for (String field : fields) {
+                            if (!field.trim().isEmpty()) {
+                                textBuilder.append("• ").append(field.trim()).append("\n");
+                            }
+                        }
+                        textBuilder.append("\n");
+                    }
+                }
+
+                String text = textBuilder.toString();
 
                 InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
                 List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();

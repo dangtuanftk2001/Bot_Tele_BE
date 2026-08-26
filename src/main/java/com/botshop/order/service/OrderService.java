@@ -237,6 +237,27 @@ public class OrderService {
                         credentialBuilder.append("\n");
                     }
                 }
+
+                if (isSingleLine) {
+                    credentialBuilder.append("\n");
+                }
+
+                // Đính kèm Hướng dẫn & Lưu ý sau mua của sản phẩm (nếu có cấu hình)
+                java.util.Map<String, String> attributes = item.getProduct().getAttributes();
+                if (attributes != null && !attributes.isEmpty()) {
+                    credentialBuilder.append("📌 <b>Hướng dẫn & Lưu ý:</b>\n");
+                    for (java.util.Map.Entry<String, String> entry : attributes.entrySet()) {
+                        if (entry.getKey() != null && !entry.getKey().isBlank() 
+                                && entry.getValue() != null && !entry.getValue().isBlank()) {
+                            credentialBuilder.append("• <b>")
+                                    .append(escapeTelegramHtml(entry.getKey().trim()))
+                                    .append(":</b> ")
+                                    .append(escapeTelegramHtml(entry.getValue().trim()))
+                                    .append("\n");
+                        }
+                    }
+                    credentialBuilder.append("\n");
+                }
             }
 
             order.setStatus("DELIVERY_PENDING");

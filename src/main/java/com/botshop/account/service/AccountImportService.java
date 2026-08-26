@@ -54,6 +54,11 @@ public class AccountImportService {
 
     @Transactional
     public AccountImportLog importFromExcel(Long productId, MultipartFile file, String username, Boolean notifyCustomers) throws Exception {
+        return importFromExcel(productId, file, username, notifyCustomers, null);
+    }
+
+    @Transactional
+    public AccountImportLog importFromExcel(Long productId, MultipartFile file, String username, Boolean notifyCustomers, String customMessage) throws Exception {
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new RuntimeException("Product not found"));
 
@@ -124,7 +129,7 @@ public class AccountImportService {
             ));
 
             if (Boolean.TRUE.equals(notifyCustomers)) {
-                broadcastService.sendProductStockNotification(product, successCount);
+                broadcastService.sendProductStockNotification(product, successCount, customMessage);
             }
         }
 

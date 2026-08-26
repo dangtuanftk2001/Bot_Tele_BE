@@ -73,6 +73,11 @@ public class BroadcastService {
 
     @Async
     public void sendProductStockNotification(Product product, int newStockCount) {
+        sendProductStockNotification(product, newStockCount, null);
+    }
+
+    @Async
+    public void sendProductStockNotification(Product product, int newStockCount, String customMessage) {
         if (product == null || newStockCount <= 0) {
             return;
         }
@@ -84,16 +89,26 @@ public class BroadcastService {
         }
 
         String priceFormatted = String.format("%,d", product.getPrice().longValue());
-        StringBuilder sb = new StringBuilder();
-        sb.append("🔥 *HÀNG MỚI VỀ / VỪA NẠP THÊM KHO!* 🔥\n\n");
-        sb.append("📦 *Sản phẩm:* `").append(product.getName()).append("`\n");
-        sb.append("💰 *Giá bán:* `").append(priceFormatted).append("đ`\n");
-        sb.append("✨ *Vừa bổ sung:* `+").append(newStockCount).append("` tài khoản có sẵn trong kho!\n");
-        if (product.getDescription() != null && !product.getDescription().isBlank()) {
-            sb.append("📝 *Mô tả:* _").append(product.getDescription().trim()).append("_\n");
+        String messageText;
+
+        if (customMessage != null && !customMessage.isBlank()) {
+            messageText = customMessage
+                    .replace("{product_name}", product.getName())
+                    .replace("{price}", priceFormatted)
+                    .replace("{stock_count}", String.valueOf(newStockCount))
+                    .replace("{description}", product.getDescription() != null ? product.getDescription().trim() : "");
+        } else {
+            StringBuilder sb = new StringBuilder();
+            sb.append("🔥 *HÀNG MỚI VỀ / VỪA NẠP THÊM KHO!* 🔥\n\n");
+            sb.append("📦 *Sản phẩm:* `").append(product.getName()).append("`\n");
+            sb.append("💰 *Giá bán:* `").append(priceFormatted).append("đ`\n");
+            sb.append("✨ *Vừa bổ sung:* `+").append(newStockCount).append("` tài khoản có sẵn trong kho!\n");
+            if (product.getDescription() != null && !product.getDescription().isBlank()) {
+                sb.append("📝 *Mô tả:* _").append(product.getDescription().trim()).append("_\n");
+            }
+            sb.append("\n👇 *Bấm nút bên dưới để đặt mua ngay:*");
+            messageText = sb.toString();
         }
-        sb.append("\n👇 *Bấm nút bên dưới để đặt mua ngay:*");
-        String messageText = sb.toString();
 
         // Tạo bàn phím Inline Keyboard
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();

@@ -51,10 +51,11 @@ public class AccountController {
     public ResponseEntity<?> importFromExcel(@RequestParam("productId") Long productId,
                                              @RequestParam("file") MultipartFile file,
                                              @RequestParam(value = "notifyCustomers", defaultValue = "false") Boolean notifyCustomers,
+                                             @RequestParam(value = "customMessage", required = false) String customMessage,
                                              Authentication authentication) {
         try {
             String username = authentication.getName();
-            AccountImportLog log = accountImportService.importFromExcel(productId, file, username, notifyCustomers);
+            AccountImportLog log = accountImportService.importFromExcel(productId, file, username, notifyCustomers, customMessage);
             return ResponseEntity.ok(log);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(java.util.Collections.singletonMap("error", "Import failed: " + e.getMessage()));

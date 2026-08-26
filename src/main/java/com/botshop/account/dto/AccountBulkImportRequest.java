@@ -17,5 +17,7 @@ public class AccountBulkImportRequest {
     private List<List<String>> accountDataList;
 
     private Boolean notifyCustomers = false;
+
+    private String customMessage;
 }
 

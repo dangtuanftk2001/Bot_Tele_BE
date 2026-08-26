@@ -164,7 +164,7 @@ public class AccountService {
             ));
 
             if (Boolean.TRUE.equals(request.getNotifyCustomers())) {
-                broadcastService.sendProductStockNotification(product, accounts.size());
+                broadcastService.sendProductStockNotification(product, accounts.size(), request.getCustomMessage());
             }
         }
         return accounts.size();

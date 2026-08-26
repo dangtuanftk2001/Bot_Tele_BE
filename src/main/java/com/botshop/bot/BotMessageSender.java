@@ -28,7 +28,8 @@ public class BotMessageSender {
     private final UserRepository userRepository;
     private final TelegramMessageGateway telegramGateway;
 
-    public BotMessageSender(BotConfig botConfig, UserRepository userRepository, @Lazy TelegramMessageGateway telegramGateway) {
+    public BotMessageSender(BotConfig botConfig, UserRepository userRepository,
+            @Lazy TelegramMessageGateway telegramGateway) {
         this.botConfig = botConfig;
         this.userRepository = userRepository;
         this.telegramGateway = telegramGateway;
@@ -47,7 +48,8 @@ public class BotMessageSender {
         List<List<InlineKeyboardButton>> rows = new ArrayList<>();
 
         for (User admin : supportAdmins) {
-            String name = (admin.getFullName() != null && !admin.getFullName().isBlank()) ? admin.getFullName() : admin.getUsername();
+            String name = (admin.getFullName() != null && !admin.getFullName().isBlank()) ? admin.getFullName()
+                    : admin.getUsername();
             List<InlineKeyboardButton> row = new ArrayList<>();
 
             if (admin.getTelegramUsername() != null && !admin.getTelegramUsername().isBlank()) {
@@ -60,7 +62,8 @@ public class BotMessageSender {
 
             if (admin.getZalo() != null && !admin.getZalo().isBlank()) {
                 String zaloVal = admin.getZalo().trim();
-                String zaloUrl = zaloVal.startsWith("http") ? zaloVal : "https://zalo.me/" + zaloVal.replaceAll("[^0-9]", "");
+                String zaloUrl = zaloVal.startsWith("http") ? zaloVal
+                        : "https://zalo.me/" + zaloVal.replaceAll("[^0-9]", "");
                 InlineKeyboardButton zaloBtn = new InlineKeyboardButton();
                 zaloBtn.setText("💬 Zalo " + name);
                 zaloBtn.setUrl(zaloUrl);
@@ -109,10 +112,13 @@ public class BotMessageSender {
             fallback.setReplyMarkup(markup);
         }
         TelegramSendResult fallbackResult = telegramGateway.sendMessage(fallback);
-        return (fallbackResult.isSuccess() && fallbackResult.getMessage() != null) ? fallbackResult.getMessage().getMessageId() : null;
+        return (fallbackResult.isSuccess() && fallbackResult.getMessage() != null)
+                ? fallbackResult.getMessage().getMessageId()
+                : null;
     }
 
-    public Integer sendMessageWithMarkup(AbsSender sender, long chatId, String textToSend, InlineKeyboardMarkup markup) {
+    public Integer sendMessageWithMarkup(AbsSender sender, long chatId, String textToSend,
+            InlineKeyboardMarkup markup) {
         if (sender == null) {
             return sendMessageWithMarkup(chatId, textToSend, markup);
         }
@@ -166,8 +172,7 @@ public class BotMessageSender {
     }
 
     public void editMessageReplyMarkup(AbsSender sender, long chatId, int messageId, InlineKeyboardMarkup markup) {
-        org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup edit = 
-            new org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup();
+        org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup edit = new org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup();
         edit.setChatId(String.valueOf(chatId));
         edit.setMessageId(messageId);
         edit.setReplyMarkup(markup);
@@ -184,8 +189,8 @@ public class BotMessageSender {
     }
 
     public void deleteMessage(AbsSender sender, long chatId, int messageId) {
-        org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage deleteMessage = 
-            new org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage(String.valueOf(chatId), messageId);
+        org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage deleteMessage = new org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage(
+                String.valueOf(chatId), messageId);
         try {
             if (sender != null) {
                 sender.execute(deleteMessage);
@@ -197,7 +202,8 @@ public class BotMessageSender {
         }
     }
 
-    public Integer sendVietQR(AbsSender sender, long chatId, String bankName, String accNum, String accName, BigDecimal amount,
+    public Integer sendVietQR(AbsSender sender, long chatId, String bankName, String accNum, String accName,
+            BigDecimal amount,
             String content, String caption, InlineKeyboardMarkup markup) {
         try {
             String encodedContent = java.net.URLEncoder.encode(content,

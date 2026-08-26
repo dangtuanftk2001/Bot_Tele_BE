@@ -68,7 +68,8 @@ public class ProductBotHandler {
                 messageSender.editMessage(sender, chatId, messageId, "Cửa hàng hiện chưa có sản phẩm nào.",
                         MenuBuilder.buildProductMenu(products, null, productService::getAvailableStock));
             } else {
-                InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, null, productService::getAvailableStock);
+                InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, null,
+                        productService::getAvailableStock);
                 messageSender.editMessage(sender, chatId, messageId, "Dưới đây là tất cả các sản phẩm đang bán:",
                         markup);
             }
@@ -79,7 +80,8 @@ public class ProductBotHandler {
                 messageSender.editMessage(sender, chatId, messageId, "Danh mục này hiện chưa có sản phẩm nào.",
                         MenuBuilder.buildProductMenu(products, categoryId, productService::getAvailableStock));
             } else {
-                InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, categoryId, productService::getAvailableStock);
+                InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, categoryId,
+                        productService::getAvailableStock);
                 messageSender.editMessage(sender, chatId, messageId, "Dưới đây là các sản phẩm thuộc danh mục này:",
                         markup);
             }
@@ -94,7 +96,9 @@ public class ProductBotHandler {
                 int availableStock = productService.getAvailableStock(product);
                 StringBuilder textBuilder = new StringBuilder();
                 textBuilder.append("📦 **").append(product.getName()).append("**\n\n");
-                textBuilder.append("💰 **Giá:** ").append(product.getPrice() != null ? String.format("%,d", product.getPrice().longValue()) : "0").append("đ\n");
+                textBuilder.append("💰 **Giá:** ")
+                        .append(product.getPrice() != null ? String.format("%,d", product.getPrice().longValue()) : "0")
+                        .append("đ\n");
                 textBuilder.append("📦 **Còn lại:** ").append(availableStock).append(" sản phẩm\n\n");
 
                 // 1. Mô tả chi tiết sản phẩm
@@ -165,7 +169,8 @@ public class ProductBotHandler {
         Product product = productRepository.findById(productId).orElse(null);
 
         if (product == null || productService.getAvailableStock(product) <= 0) {
-            messageSender.sendMessageToUser(sender, chatId, "❌ **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
+            messageSender.sendMessageToUser(sender, chatId,
+                    "❌ **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
             return;
         }
 
@@ -174,9 +179,11 @@ public class ProductBotHandler {
             String remainingTime = productService.getPendingRemainingTimeStr(productId);
             int reservedCount = productService.getReservedStock(product);
             String msg = "⏳ **SẢN PHẨM ĐANG ĐƯỢC GIỮ CHỖ THANH TOÁN!**\n\n"
-                    + "- Hiện tại **" + reservedCount + " sản phẩm** đang được khách hàng khác đặt mua và chờ quét mã chuyển khoản.\n"
+                    + "- Hiện tại **" + reservedCount
+                    + " sản phẩm** đang được khách hàng khác đặt mua và chờ quét mã chuyển khoản.\n"
                     + "- Thời gian giữ chỗ còn lại: **" + remainingTime + "**.\n\n"
-                    + "👉 Nếu người mua không hoàn tất chuyển khoản trong thời gian trên, sản phẩm sẽ **tự động mở bán lại**. Bạn vui lòng quay lại kiểm tra sau **" + remainingTime + "** nhé!";
+                    + "👉 Nếu người mua không hoàn tất chuyển khoản trong thời gian trên, sản phẩm sẽ **tự động mở bán lại**. Bạn vui lòng quay lại kiểm tra sau **"
+                    + remainingTime + "** nhé!";
             messageSender.sendMessageToUser(sender, chatId, msg);
             return;
         }

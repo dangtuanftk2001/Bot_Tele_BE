@@ -2,12 +2,15 @@ package com.botshop.common;
 
 import com.botshop.account.repository.AccountRepository;
 import com.botshop.common.dto.DashboardAnalyticsResponse;
+import com.botshop.common.dto.ProductAnalyticsResponse;
 import com.botshop.customer.repository.TelegramCustomerRepository;
 import com.botshop.order.repository.OrderItemRepository;
 import com.botshop.order.repository.OrderRepository;
 import com.botshop.order.repository.projection.PaymentMethodProjection;
 import com.botshop.order.repository.projection.TimelineBucketProjection;
 import com.botshop.order.repository.projection.TopProductProjection;
+import com.botshop.product.entity.Product;
+import com.botshop.product.repository.ProductRepository;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -31,15 +34,18 @@ public class DashboardService {
     private final OrderItemRepository orderItemRepository;
     private final TelegramCustomerRepository customerRepository;
     private final AccountRepository accountRepository;
+    private final ProductRepository productRepository;
 
     public DashboardService(OrderRepository orderRepository,
                             OrderItemRepository orderItemRepository,
                             TelegramCustomerRepository customerRepository,
-                            AccountRepository accountRepository) {
+                            AccountRepository accountRepository,
+                            ProductRepository productRepository) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.customerRepository = customerRepository;
         this.accountRepository = accountRepository;
+        this.productRepository = productRepository;
     }
 
     public Map<String, Object> getDashboardStats() {
@@ -204,6 +210,128 @@ public class DashboardService {
                 cursorDate = cursorDate.plusDays(1);
             }
             dbBuckets = orderRepository.aggregateDailyTimeline(dbStart, dbEnd, REVENUE_STATUSES);
+        }
+
+        for (TimelineBucketProjection bucket : dbBuckets) {
+            String key = bucket.getBucketKey();
+            if (key != null && revenueMap.containsKey(key)) {
+                revenueMap.put(key, bucket.getRevenue() != null ? bucket.getRevenue() : BigDecimal.ZERO);
+                countMap.put(key, bucket.getOrderCount() != null ? bucket.getOrderCount() : 0L);
+            }
+        }
+
+        List<DashboardAnalyticsResponse.TimelinePointDto> list = new ArrayList<>();
+        for (String key : revenueMap.keySet()) {
+            list.add(DashboardAnalyticsResponse.TimelinePointDto.builder()
+                    .time(displayLabelMap.get(key))
+                    .revenue(revenueMap.get(key))
+                    .orderCount(countMap.get(key))
+                    .build());
+        }
+        return list;
+    }
+
+    @Transactional(readOnly = true, timeout = 5)
+    public ProductAnalyticsResponse getProductAnalytics(Long productId, Instant startInstant, Instant endInstant) {
+        Product product = productRepository.findById(productId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy sản phẩm"));
+
+        if ((startInstant == null) != (endInstant == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Phải truyền đồng thời start và end hoặc không truyền cả hai");
+        }
+
+        if (startInstant == null) {
+            ZonedDateTime nowVN = ZonedDateTime.now(VIETNAM_ZONE);
+            ZonedDateTime startVN = nowVN.toLocalDate().minusDays(6).atStartOfDay(VIETNAM_ZONE);
+            ZonedDateTime endVN = nowVN.toLocalDate().plusDays(1).atStartOfDay(VIETNAM_ZONE);
+            startInstant = startVN.toInstant();
+            endInstant = endVN.toInstant();
+        }
+
+        if (!startInstant.isBefore(endInstant)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thời gian bắt đầu phải trước thời gian kết thúc");
+        }
+
+        ZonedDateTime startVN = startInstant.atZone(VIETNAM_ZONE);
+        ZonedDateTime endVN = endInstant.atZone(VIETNAM_ZONE);
+
+        if (endVN.isAfter(startVN.plusYears(1))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Khoảng thời gian tối đa để phân tích là 1 năm");
+        }
+
+        LocalDateTime dbStart = LocalDateTime.ofInstant(startInstant, ZoneOffset.UTC);
+        LocalDateTime dbEnd = LocalDateTime.ofInstant(endInstant, ZoneOffset.UTC);
+
+        Long totalQty = orderItemRepository.sumQuantitySoldByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES);
+        BigDecimal totalRev = orderItemRepository.sumRevenueByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES);
+        Long totalOrders = orderItemRepository.countOrdersByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES);
+
+        List<DashboardAnalyticsResponse.TimelinePointDto> timeline = buildProductTimeline(productId, startVN, endVN, dbStart, dbEnd);
+
+        return ProductAnalyticsResponse.builder()
+                .productId(product.getId())
+                .productName(product.getName())
+                .productSlug(product.getSlug())
+                .imageUrl(product.getImageUrl())
+                .price(product.getPrice())
+                .currentStock(product.getStockCount())
+                .totalQuantitySold(totalQty != null ? totalQty : 0L)
+                .totalRevenue(totalRev != null ? totalRev : BigDecimal.ZERO)
+                .totalOrders(totalOrders != null ? totalOrders : 0L)
+                .timeline(timeline)
+                .build();
+    }
+
+    private List<DashboardAnalyticsResponse.TimelinePointDto> buildProductTimeline(
+            Long productId, ZonedDateTime startVN, ZonedDateTime endVN, LocalDateTime dbStart, LocalDateTime dbEnd) {
+        LocalDate startDate = startVN.toLocalDate();
+        LocalDate lastIncludedDate = endVN.minusNanos(1).toLocalDate();
+
+        boolean isHourly = startDate.equals(lastIncludedDate);
+        long totalDays = ChronoUnit.DAYS.between(startDate, lastIncludedDate) + 1;
+        boolean isMonthly = totalDays > 90;
+
+        Map<String, BigDecimal> revenueMap = new LinkedHashMap<>();
+        Map<String, Long> countMap = new LinkedHashMap<>();
+        Map<String, String> displayLabelMap = new LinkedHashMap<>();
+
+        List<TimelineBucketProjection> dbBuckets;
+
+        if (isHourly) {
+            for (int h = 0; h < 24; h++) {
+                String key = String.format("%02d:00", h);
+                revenueMap.put(key, BigDecimal.ZERO);
+                countMap.put(key, 0L);
+                displayLabelMap.put(key, key);
+            }
+            dbBuckets = orderItemRepository.aggregateHourlyTimelineByProduct(productId, dbStart, dbEnd, REVENUE_STATUSES);
+        } else if (isMonthly) {
+            YearMonth cursorMonth = YearMonth.from(startVN);
+            YearMonth endMonth = YearMonth.from(endVN.minusNanos(1));
+            DateTimeFormatter keyFmt = DateTimeFormatter.ofPattern("yyyy-MM");
+            DateTimeFormatter labelFmt = DateTimeFormatter.ofPattern("MM/yyyy");
+
+            while (!cursorMonth.isAfter(endMonth)) {
+                String key = cursorMonth.format(keyFmt);
+                revenueMap.put(key, BigDecimal.ZERO);
+                countMap.put(key, 0L);
+                displayLabelMap.put(key, cursorMonth.format(labelFmt));
+                cursorMonth = cursorMonth.plusMonths(1);
+            }
+            dbBuckets = orderItemRepository.aggregateMonthlyTimelineByProduct(productId, dbStart, dbEnd, REVENUE_STATUSES);
+        } else {
+            LocalDate cursorDate = startDate;
+            DateTimeFormatter keyFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+            DateTimeFormatter labelFmt = DateTimeFormatter.ofPattern("dd/MM");
+
+            while (!cursorDate.isAfter(lastIncludedDate)) {
+                String key = cursorDate.format(keyFmt);
+                revenueMap.put(key, BigDecimal.ZERO);
+                countMap.put(key, 0L);
+                displayLabelMap.put(key, cursorDate.format(labelFmt));
+                cursorDate = cursorDate.plusDays(1);
+            }
+            dbBuckets = orderItemRepository.aggregateDailyTimelineByProduct(productId, dbStart, dbEnd, REVENUE_STATUSES);
         }
 
         for (TimelineBucketProjection bucket : dbBuckets) {

@@ -46,6 +46,66 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
             @Param("end") java.time.LocalDateTime end,
             @Param("statuses") java.util.Collection<String> statuses,
             org.springframework.data.domain.Pageable pageable);
+
+    @Query("SELECT COALESCE(SUM(oi.quantity), 0) FROM OrderItem oi JOIN oi.order o " +
+           "WHERE oi.product.id = :productId AND o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
+    Long sumQuantitySoldByProductBetween(
+            @Param("productId") Long productId,
+            @Param("start") java.time.LocalDateTime start,
+            @Param("end") java.time.LocalDateTime end,
+            @Param("statuses") java.util.Collection<String> statuses);
+
+    @Query("SELECT COALESCE(SUM(oi.subtotal), 0) FROM OrderItem oi JOIN oi.order o " +
+           "WHERE oi.product.id = :productId AND o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
+    java.math.BigDecimal sumRevenueByProductBetween(
+            @Param("productId") Long productId,
+            @Param("start") java.time.LocalDateTime start,
+            @Param("end") java.time.LocalDateTime end,
+            @Param("statuses") java.util.Collection<String> statuses);
+
+    @Query("SELECT COUNT(DISTINCT o.id) FROM OrderItem oi JOIN oi.order o " +
+           "WHERE oi.product.id = :productId AND o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
+    Long countOrdersByProductBetween(
+            @Param("productId") Long productId,
+            @Param("start") java.time.LocalDateTime start,
+            @Param("end") java.time.LocalDateTime end,
+            @Param("statuses") java.util.Collection<String> statuses);
+
+    @Query(value = "SELECT DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%H:00') AS bucketKey, " +
+                   "COALESCE(SUM(oi.subtotal), 0) AS revenue, COALESCE(SUM(oi.quantity), 0) AS orderCount " +
+                   "FROM order_item oi JOIN order_table o ON oi.order_id = o.id " +
+                   "WHERE oi.product_id = :productId AND o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
+                   "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%H:00') " +
+                   "ORDER BY bucketKey", nativeQuery = true)
+    java.util.List<com.botshop.order.repository.projection.TimelineBucketProjection> aggregateHourlyTimelineByProduct(
+            @Param("productId") Long productId,
+            @Param("start") java.time.LocalDateTime start,
+            @Param("end") java.time.LocalDateTime end,
+            @Param("statuses") java.util.Collection<String> statuses);
+
+    @Query(value = "SELECT DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m-%d') AS bucketKey, " +
+                   "COALESCE(SUM(oi.subtotal), 0) AS revenue, COALESCE(SUM(oi.quantity), 0) AS orderCount " +
+                   "FROM order_item oi JOIN order_table o ON oi.order_id = o.id " +
+                   "WHERE oi.product_id = :productId AND o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
+                   "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m-%d') " +
+                   "ORDER BY bucketKey", nativeQuery = true)
+    java.util.List<com.botshop.order.repository.projection.TimelineBucketProjection> aggregateDailyTimelineByProduct(
+            @Param("productId") Long productId,
+            @Param("start") java.time.LocalDateTime start,
+            @Param("end") java.time.LocalDateTime end,
+            @Param("statuses") java.util.Collection<String> statuses);
+
+    @Query(value = "SELECT DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m') AS bucketKey, " +
+                   "COALESCE(SUM(oi.subtotal), 0) AS revenue, COALESCE(SUM(oi.quantity), 0) AS orderCount " +
+                   "FROM order_item oi JOIN order_table o ON oi.order_id = o.id " +
+                   "WHERE oi.product_id = :productId AND o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
+                   "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m') " +
+                   "ORDER BY bucketKey", nativeQuery = true)
+    java.util.List<com.botshop.order.repository.projection.TimelineBucketProjection> aggregateMonthlyTimelineByProduct(
+            @Param("productId") Long productId,
+            @Param("start") java.time.LocalDateTime start,
+            @Param("end") java.time.LocalDateTime end,
+            @Param("statuses") java.util.Collection<String> statuses);
 }
 
 

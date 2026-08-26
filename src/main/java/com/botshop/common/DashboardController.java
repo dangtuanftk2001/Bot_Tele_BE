@@ -1,6 +1,7 @@
 package com.botshop.common;
 
 import com.botshop.common.dto.DashboardAnalyticsResponse;
+import com.botshop.common.dto.ProductAnalyticsResponse;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,5 +35,13 @@ public class DashboardController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant start,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant end) {
         return ResponseEntity.ok(dashboardService.getDashboardAnalytics(start, end));
+    }
+
+    @GetMapping("/product-analytics")
+    public ResponseEntity<ProductAnalyticsResponse> getProductAnalytics(
+            @RequestParam Long productId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant start,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant end) {
+        return ResponseEntity.ok(dashboardService.getProductAnalytics(productId, start, end));
     }
 }

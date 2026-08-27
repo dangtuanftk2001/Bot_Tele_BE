@@ -79,7 +79,7 @@ public class SecurityConfig {
                 .exceptionHandling(exception -> exception.authenticationEntryPoint(unauthorizedHandler))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> 
-                    auth.requestMatchers("/api/v1/auth/login", "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password").permitAll()
+                    auth.requestMatchers("/api/v1/auth/**").permitAll()
                         .requestMatchers("/api/webhook/**", "/api/v1/telegram/**").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
@@ -97,11 +97,17 @@ public class SecurityConfig {
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .bearerTokenResolver(request -> {
+                            String path = request.getRequestURI();
+                            // FIX: Bỏ qua token cho auth endpoints (tránh 401 loop khi Access Token hết hạn)
+                            if (path != null && path.contains("/api/v1/auth/")) {
+                                return null;
+                            }
+
                             String header = request.getHeader("Authorization");
                             if (header != null && header.startsWith("Bearer ")) {
                                 return header.substring(7);
                             }
-                            if (request.getRequestURI() != null && request.getRequestURI().contains("/notifications/stream")) {
+                            if (path != null && path.contains("/notifications/stream")) {
                                 String tokenParam = request.getParameter("token");
                                 if (tokenParam != null && !tokenParam.isEmpty()) {
                                     return tokenParam;
@@ -165,6 +171,11 @@ public class SecurityConfig {
     public JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+            String type = jwt.getClaimAsString("type");
+            // BẢO MẬT: Chặn không cho dùng Refresh Token trực tiếp làm Bearer Token
+            if (!"access".equals(type)) {
+                throw new org.springframework.security.oauth2.jwt.JwtException("Invalid token type: expected access token");
+            }
             Map<String, Object> userClaim = jwt.getClaim("user");
             if (userClaim != null && userClaim.containsKey("role")) {
                 String role = userClaim.get("role").toString();

@@ -60,6 +60,7 @@ public class AuthController {
 
         AuthResponse response = new AuthResponse(
                 accessToken,
+                refreshToken,
                 "Bearer",
                 user.getId(),
                 user.getUsername(),
@@ -70,6 +71,44 @@ public class AuthController {
         );
 
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<?> refreshToken(@RequestBody java.util.Map<String, String> request) {
+        String refreshToken = request.get("refreshToken");
+        if (refreshToken == null || refreshToken.isBlank()) {
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", "Refresh token is required"));
+        }
+
+        try {
+            // 1. Giải mã & xác minh chữ ký + thời hạn của token
+            org.springframework.security.oauth2.jwt.Jwt jwt = securityUtil.checkValidRefreshToken(refreshToken);
+
+            // 2. Chống dùng nhầm: Bắt buộc claim "type" phải là "refresh"
+            String tokenType = jwt.getClaimAsString("type");
+            if (!"refresh".equals(tokenType)) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
+                    .body(java.util.Map.of("message", "Invalid token type"));
+            }
+
+            // 3. Lấy thông tin user từ DB
+            String username = jwt.getSubject();
+            User user = userRepository.findByUsername(username)
+                    .orElseThrow(() -> new RuntimeException("User not found"));
+
+            // 4. Kiểm tra tài khoản còn hoạt động không
+            if (!Boolean.TRUE.equals(user.getIsActive()) || Boolean.TRUE.equals(user.getIsDeleted())) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN)
+                    .body(java.util.Map.of("message", "Tài khoản đã bị khóa hoặc vô hiệu hóa"));
+            }
+
+            // 5. Cấp Access Token mới (30 phút)
+            String newAccessToken = securityUtil.createAccessToken(username, user);
+            return ResponseEntity.ok(java.util.Map.of("token", newAccessToken));
+        } catch (Exception e) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
+                .body(java.util.Map.of("message", "Refresh token không hợp lệ hoặc đã hết hạn"));
+        }
     }
 
     @PostMapping("/register")

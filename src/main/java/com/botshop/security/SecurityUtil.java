@@ -25,8 +25,8 @@ public class SecurityUtil {
     @Value("${app.jwt.expirationMs}")
     private long accessTokenExpirationMs;
 
-    // Refresh token có thời hạn 7 ngày
-    private long refreshTokenExpirationMs = 7 * 24 * 60 * 60 * 1000L;
+    @Value("${app.jwt.refreshExpirationMs:604800000}")
+    private long refreshTokenExpirationMs;
 
     private final JwtEncoder jwtEncoder;
     private final JwtDecoder jwtDecoder;
@@ -46,6 +46,7 @@ public class SecurityUtil {
                 .issuedAt(now)
                 .expiresAt(now.plusMillis(accessTokenExpirationMs))
                 .subject(username)
+                .claim("type", "access")
                 .claim("user", buildUserClaim(user))
                 .build();
 
@@ -58,7 +59,7 @@ public class SecurityUtil {
                 .issuedAt(now)
                 .expiresAt(now.plusMillis(refreshTokenExpirationMs))
                 .subject(username)
-                .claim("user", buildUserClaim(user))
+                .claim("type", "refresh")
                 .build();
 
         return encodeJwt(claims);

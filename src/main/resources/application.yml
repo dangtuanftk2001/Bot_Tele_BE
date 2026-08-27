@@ -48,7 +48,8 @@ app:
     password: ${SEED_ADMIN_PASSWORD:}
   jwt:
     secret: ${JWT_SECRET}
-    expirationMs: ${JWT_EXPIRATION_MS:86400000}
+    expirationMs: ${JWT_EXPIRATION_MS:1800000}
+    refreshExpirationMs: ${JWT_REFRESH_EXPIRATION_MS:604800000}
   security:
     encryption-key: ${ENCRYPTION_KEY:}
 

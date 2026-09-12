@@ -70,6 +70,32 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         long chatId = update.getMessage().getChatId();
         String firstName = update.getMessage().getChat().getFirstName();
 
+        // Admin gửi custom emoji -> bot trả lại ID để dán vào ô "Icon Custom Emoji ID" bên trang quản trị
+        if (update.getMessage().getFrom() != null
+                && botConfig.isAdminUser(update.getMessage().getFrom().getId())
+                && update.getMessage().getEntities() != null) {
+            String foundId = update.getMessage().getEntities().stream()
+                    .filter(e -> "custom_emoji".equals(e.getType()))
+                    .map(org.telegram.telegrambots.meta.api.objects.MessageEntity::getCustomEmojiId)
+                    .filter(java.util.Objects::nonNull)
+                    .findFirst()
+                    .orElse(null);
+            if (foundId != null) {
+                org.telegram.telegrambots.meta.api.methods.send.SendMessage reply =
+                        new org.telegram.telegrambots.meta.api.methods.send.SendMessage();
+                reply.setChatId(String.valueOf(chatId));
+                reply.setText("🆔 Custom Emoji ID: `" + foundId
+                        + "`\n\nDán ID này vào ô \"Icon Custom Emoji ID\" khi sửa sản phẩm trong trang quản trị.");
+                reply.setParseMode("Markdown");
+                try {
+                    this.execute(reply);
+                } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException e) {
+                    System.err.println("Lỗi trả custom emoji ID: " + e.getMessage());
+                }
+                return;
+            }
+        }
+
         boolean isCommandOrMenu = messageText.startsWith("/") || messageText.equals("🛒 Xem sản phẩm")
                 || messageText.equals("💳 Ví của tôi") || messageText.equals("ℹ️ Hướng dẫn")
                 || messageText.equals("📞 Liên hệ Admin");

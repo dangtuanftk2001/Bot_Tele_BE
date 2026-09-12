@@ -35,6 +35,9 @@ public class ProductDto {
 
     private String imageUrl;
 
+    /** ID custom emoji làm icon nút sản phẩm trên bot. Để trống nếu chưa có. */
+    private String iconCustomEmojiId;
+
     private Boolean isActive = true;
 
     private String deliveryMode = "AUTO";

@@ -173,7 +173,8 @@ public class ProductService {
         product.setDescription(productDto.getDescription());
         product.setPrice(productDto.getPrice());
         product.setImageUrl(productDto.getImageUrl());
-        
+        product.setIconCustomEmojiId(productDto.getIconCustomEmojiId());
+
         if (productDto.getIsActive() != null) product.setIsActive(productDto.getIsActive());
 
         String oldMode = product.getDeliveryMode();
@@ -239,6 +240,7 @@ public class ProductService {
         dto.setDescription(product.getDescription());
         dto.setPrice(product.getPrice());
         dto.setImageUrl(product.getImageUrl());
+        dto.setIconCustomEmojiId(product.getIconCustomEmojiId());
         dto.setIsActive(product.getIsActive());
         dto.setDeliveryMode(product.getDeliveryMode());
         dto.setStockCount(getAvailableStock(product));
@@ -257,6 +259,7 @@ public class ProductService {
                 .description(dto.getDescription())
                 .price(dto.getPrice())
                 .imageUrl(dto.getImageUrl())
+                .iconCustomEmojiId(dto.getIconCustomEmojiId())
                 .isActive(dto.getIsActive() != null ? dto.getIsActive() : true)
                 .deliveryMode(dto.getDeliveryMode() != null ? dto.getDeliveryMode() : "AUTO")
                 .accountFormat(dto.getAccountFormat() != null ? dto.getAccountFormat() : "Tài khoản|Mật khẩu")

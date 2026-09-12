@@ -47,6 +47,10 @@ public class Product {
 
     private String imageUrl;
 
+    /** ID custom emoji dùng làm icon của nút sản phẩm trên bot (Bot API 9.4). */
+    @Column(name = "icon_custom_emoji_id", length = 64)
+    private String iconCustomEmojiId;
+
     @Column(nullable = false)
     private Boolean isActive = true;
 

@@ -47,21 +47,40 @@ public class MenuBuilder {
     public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId,
             ToIntFunction<Product> stockResolver) {
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
+        // Giữ kiểu cha: generics trong Java là invariant nên không dùng
+        // List<List<CustomInlineKeyboardButton>> (sẽ không compile khi gọi setKeyboard).
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
 
+        int columns = resolveColumns(products);
+        List<InlineKeyboardButton> currentRow = new ArrayList<>();
+
         for (Product product : products) {
-            List<InlineKeyboardButton> rowInline = new ArrayList<>();
-            InlineKeyboardButton button = new InlineKeyboardButton();
-            String formattedPrice = product.getPrice() != null ? String.format("%,d", product.getPrice().longValue()) : "0";
-            button.setText("📦 " + product.getName() + " (Còn: " + stockResolver.applyAsInt(product) + ") - " + formattedPrice + "đ");
+            int stock = stockResolver.applyAsInt(product);
+
+            CustomInlineKeyboardButton button = new CustomInlineKeyboardButton();
+            // Text ngắn gọn: giá và tồn kho đã hiển thị đầy đủ ở màn hình chi tiết khi bấm vào.
+            button.setText(product.getName() != null ? product.getName().toUpperCase() : "SẢN PHẨM");
             button.setCallbackData("P_" + product.getId());
-            rowInline.add(button);
-            rowsInline.add(rowInline);
+            // Bot API 9.4: xanh lá khi còn hàng, đỏ khi hết hàng.
+            button.setStyle(stock > 0 ? "success" : "danger");
+
+            if (product.getIconCustomEmojiId() != null && !product.getIconCustomEmojiId().isBlank()) {
+                button.setIconCustomEmojiId(product.getIconCustomEmojiId());
+            }
+
+            currentRow.add(button);
+            if (currentRow.size() == columns) {
+                rowsInline.add(currentRow);
+                currentRow = new ArrayList<>();
+            }
+        }
+        if (!currentRow.isEmpty()) {
+            rowsInline.add(currentRow);
         }
 
-        // Hàng điều hướng: Nút Làm mới + Nút Quay lại
+        // Hàng điều hướng: Nút Làm mới + Nút Quay lại (không set style -> giữ màu mặc định)
         List<InlineKeyboardButton> navRow = new ArrayList<>();
-        
+
         InlineKeyboardButton refreshButton = new InlineKeyboardButton();
         refreshButton.setText("🔄 Làm mới danh sách");
         refreshButton.setCallbackData(categoryId != null ? "C_" + categoryId : "ALL_PRODUCTS");
@@ -76,5 +95,24 @@ public class MenuBuilder {
 
         markupInline.setKeyboard(rowsInline);
         return markupInline;
+    }
+
+    /**
+     * Chọn số cột theo tên sản phẩm dài nhất để chữ không bị cắt trên màn hình điện thoại.
+     * Telegram mobile hiển thị được khoảng 10 ký tự mỗi nút khi chia 3 cột.
+     */
+    private static int resolveColumns(List<Product> products) {
+        int longest = products.stream()
+                .map(p -> p.getName() == null ? "" : p.getName())
+                .mapToInt(String::length)
+                .max()
+                .orElse(0);
+        if (longest <= 10) {
+            return 3;
+        }
+        if (longest <= 16) {
+            return 2;
+        }
+        return 1;
     }
 }

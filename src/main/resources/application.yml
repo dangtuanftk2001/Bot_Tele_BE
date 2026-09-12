@@ -43,9 +43,9 @@ app:
     webhook-enabled: ${WEBHOOK_ENABLED:false}
     webhook-url: ${TELEGRAM_WEBHOOK_URL:}
   seed-admin:
-    enabled: ${SEED_ADMIN_ENABLED:true}
+    enabled: ${SEED_ADMIN_ENABLED:false}
     username: ${SEED_ADMIN_USERNAME:admin}
-    password: ${SEED_ADMIN_PASSWORD:admin}
+    password: ${SEED_ADMIN_PASSWORD:}
   jwt:
     secret: ${JWT_SECRET}
     expirationMs: ${JWT_EXPIRATION_MS:1800000}

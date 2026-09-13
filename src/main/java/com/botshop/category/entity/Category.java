@@ -34,6 +34,9 @@ public class Category {
 
     private String imageUrl;
 
+    @Column(name = "icon_custom_emoji_id", length = 64)
+    private String iconCustomEmojiId;
+
     @Column(nullable = false)
     private Boolean isActive = true;
 

@@ -124,4 +124,44 @@ class CategoryServiceTest {
         long count = categoryService.countProductsByCategory(2L);
         assertEquals(10L, count);
     }
+
+    @Test
+    void createCategory_withEmojiId_shouldNormalizeAndSave() {
+        CategoryDto dto = new CategoryDto();
+        dto.setName("Netflix");
+        dto.setSlug("netflix");
+        dto.setIconCustomEmojiId("  5368324170671202286  ");
+
+        when(categoryRepository.existsBySlug("netflix")).thenReturn(false);
+        when(categoryRepository.save(any(Category.class))).thenAnswer(invocation -> {
+            Category saved = invocation.getArgument(0);
+            saved.setId(10L);
+            return saved;
+        });
+
+        CategoryDto result = categoryService.createCategory(dto);
+
+        assertEquals("5368324170671202286", result.getIconCustomEmojiId());
+        verify(categoryRepository).save(any(Category.class));
+    }
+
+    @Test
+    void updateCategory_withBlankEmojiId_shouldNormalizeToNull() {
+        Category existing = createCategory(5L, "Game", "game", true);
+        existing.setIconCustomEmojiId("5368324170671202286");
+
+        when(categoryRepository.findById(5L)).thenReturn(Optional.of(existing));
+        when(categoryRepository.save(any(Category.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        CategoryDto updateDto = new CategoryDto();
+        updateDto.setName("Game Updated");
+        updateDto.setSlug("game");
+        updateDto.setIconCustomEmojiId("   ");
+
+        CategoryDto result = categoryService.updateCategory(5L, updateDto);
+
+        org.junit.jupiter.api.Assertions.assertNull(result.getIconCustomEmojiId());
+        org.junit.jupiter.api.Assertions.assertNull(existing.getIconCustomEmojiId());
+        verify(categoryRepository).save(existing);
+    }
 }

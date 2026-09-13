@@ -148,7 +148,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
                         new org.telegram.telegrambots.meta.api.methods.send.SendMessage();
                 reply.setChatId(String.valueOf(chatId));
                 reply.setText("🆔 Custom Emoji ID: `" + foundId
-                        + "`\n\nDán ID này vào ô \"Icon Custom Emoji ID\" khi sửa sản phẩm trong trang quản trị.");
+                        + "`\n\nDán ID này vào ô \"Icon Custom Emoji ID\" khi thêm/sửa sản phẩm hoặc danh mục trong trang quản trị.");
                 reply.setParseMode("Markdown");
                 try {
                     this.execute(reply);

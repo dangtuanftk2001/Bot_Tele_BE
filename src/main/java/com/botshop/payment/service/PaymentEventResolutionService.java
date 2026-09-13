@@ -1,10 +1,12 @@
 package com.botshop.payment.service;
 
+import com.botshop.bot.BotMessageSender;
 import com.botshop.order.entity.OrderTable;
 import com.botshop.order.repository.OrderRepository;
 import com.botshop.order.service.OrderService;
 import com.botshop.payment.entity.PaymentWebhookEvent;
 import com.botshop.payment.repository.PaymentWebhookEventRepository;
+import com.botshop.wallet.entity.WalletTransaction;
 import com.botshop.wallet.service.WalletService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,6 +25,7 @@ public class PaymentEventResolutionService {
     private final WalletService walletService;
     private final OrderService orderService;
     private final OrderRepository orderRepository;
+    private final BotMessageSender messageSender;
 
     private void validateResolvable(PaymentWebhookEvent event) {
         if (!"REVIEW_REQUIRED".equals(event.getStatus()) && !"UNMATCHED".equals(event.getStatus())) {
@@ -38,14 +41,39 @@ public class PaymentEventResolutionService {
         validateResolvable(event);
 
         event.setStatus("RESOLVING");
-        walletService.deposit(telegramId, event.getAmount(), "PAYMENT_EVENT_" + event.getId(), "PAYMENT_EVENT_CREDIT_" + event.getId());
+        WalletTransaction creditTx = walletService.deposit(telegramId, event.getAmount(), "PAYMENT_EVENT_" + event.getId(), "PAYMENT_EVENT_CREDIT_" + event.getId());
 
         event.setStatus("RESOLVED_CREDITED");
         event.setResolvedBy(adminUsername != null ? adminUsername : "ADMIN");
         event.setResolvedAt(LocalDateTime.now());
         event.setResolutionNote(note);
 
-        return eventRepository.save(event);
+        PaymentWebhookEvent saved = eventRepository.save(event);
+        sendCreditedTelegramNotification(telegramId, event.getAmount(), creditTx);
+        return saved;
+    }
+
+    private void sendCreditedTelegramNotification(Long telegramId, BigDecimal amount, WalletTransaction creditTx) {
+        if (telegramId == null || messageSender == null) {
+            return;
+        }
+        try {
+            BigDecimal currentBalance = (creditTx != null && creditTx.getBalanceAfter() != null)
+                    ? creditTx.getBalanceAfter()
+                    : walletService.getBalance(telegramId);
+
+            String message = String.format(
+                    "💰 *TIỀN CHUYỂN KHOẢN ĐÃ ĐƯỢC CỘNG VÀO VÍ BOT!*\n\n"
+                            + "• *Số tiền:* +%,d đ\n"
+                            + "• *Nguồn:* Giao dịch chuyển khoản đã được Admin đối soát\n"
+                            + "💵 *Số dư ví hiện tại:* %,d đ\n\n"
+                            + "_Bạn có thể dùng số dư ví để đặt lại đơn hàng bất kỳ lúc nào!_",
+                    amount.longValue(),
+                    currentBalance.longValue());
+            messageSender.sendMessageToUser(telegramId, message);
+        } catch (Exception ex) {
+            log.error("Không thể gửi tin nhắn Telegram thông báo cộng ví đối soát cho customer {}: {}", telegramId, ex.getMessage());
+        }
     }
 
     @Transactional

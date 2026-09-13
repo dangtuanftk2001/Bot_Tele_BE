@@ -58,6 +58,7 @@ public class OrderService {
     private final com.botshop.account.service.AccountReservationService accountReservationService;
     private final TelegramCustomerRepository customerRepository;
     private final com.botshop.voucher.service.VoucherService voucherService;
+    private final DeliveryContentBuilder deliveryContentBuilder;
 
     public OrderService(OrderRepository orderRepository,
                         OrderItemRepository orderItemRepository,
@@ -69,7 +70,8 @@ public class OrderService {
                         BotMessageSender messageSender,
                         com.botshop.account.service.AccountReservationService accountReservationService,
                         TelegramCustomerRepository customerRepository,
-                        com.botshop.voucher.service.VoucherService voucherService) {
+                        com.botshop.voucher.service.VoucherService voucherService,
+                        DeliveryContentBuilder deliveryContentBuilder) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.accountRepository = accountRepository;
@@ -81,6 +83,7 @@ public class OrderService {
         this.accountReservationService = accountReservationService;
         this.customerRepository = customerRepository;
         this.voucherService = voucherService;
+        this.deliveryContentBuilder = deliveryContentBuilder;
     }
 
     @Transactional(readOnly = true)
@@ -154,8 +157,12 @@ public class OrderService {
                     .build();
         }
 
+        DeliveryOutbox outbox = deliveryOutboxRepository.findByOrderId(order.getId()).orElse(null);
+
         return OrderDetailDto.builder()
                 .id(order.getId())
+                .deliveryOutboxStatus(outbox != null ? outbox.getStatus() : null)
+                .deliveryOutboxError(outbox != null ? outbox.getLastError() : null)
                 .orderCode(order.getOrderCode())
                 .customer(customerDto)
                 .subtotalAmount(order.getSubtotalAmount())
@@ -176,11 +183,6 @@ public class OrderService {
                 .build();
     }
 
-    private String escapeTelegramHtml(String value) {
-        if (value == null) return "";
-        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-    }
-
     @Transactional
     public ConfirmPaymentResult confirmPayment(String orderCode) {
         OrderTable order = orderRepository.findByOrderCodeForUpdate(orderCode)
@@ -194,7 +196,7 @@ public class OrderService {
         boolean isAuto = "AUTO".equalsIgnoreCase(order.getDeliveryMode());
 
         if (isAuto) {
-            StringBuilder credentialBuilder = new StringBuilder();
+            StringBuilder credentialBuilder = new StringBuilder(deliveryContentBuilder.orderHeader(order));
             for (OrderItem item : items) {
                 // Lấy CHÍNH XÁC các account đã được RESERVED cho orderItem này khi checkout
                 List<Account> reservedAccounts = accountRepository.findReservedByOrderItemIdForUpdate(item.getId());
@@ -207,76 +209,13 @@ public class OrderService {
                     return ConfirmPaymentResult.REVIEW_REQUIRED;
                 }
 
-                String formatString = item.getProduct().getAccountFormat();
-                String[] schema = (formatString != null && !formatString.trim().isEmpty())
-                        ? formatString.split("\\|")
-                        : new String[]{"Tài khoản", "Mật khẩu"};
-
-                credentialBuilder.append("📦 <b>").append(escapeTelegramHtml(item.getProduct().getName()))
-                        .append("</b> (x").append(item.getQuantity()).append("):\n");
-
-                String displayType = item.getProduct() != null ? item.getProduct().getDisplayType() : "MULTI_LINE";
-                boolean isSingleLine = "RAW".equalsIgnoreCase(displayType) || "SINGLE_LINE".equalsIgnoreCase(displayType);
-
                 for (Account acc : reservedAccounts) {
                     acc.setStatus("SOLD");
                     acc.setSoldAt(LocalDateTime.now());
                     accountRepository.save(acc);
-
-                    List<String> dataList = acc.getAccountData() != null ? acc.getAccountData() : List.of();
-                    if (isSingleLine) {
-                        String singleLine = String.join("|", dataList);
-                        credentialBuilder.append("<code>").append(escapeTelegramHtml(singleLine)).append("</code>\n");
-                    } else {
-                        for (int j = 0; j < dataList.size(); j++) {
-                            String label = j < schema.length ? schema[j] : ("Trường " + (j + 1));
-                            String val = dataList.get(j);
-                            credentialBuilder.append("• <b>").append(escapeTelegramHtml(label)).append(":</b> <code>")
-                                    .append(escapeTelegramHtml(val)).append("</code>\n");
-                        }
-                        credentialBuilder.append("\n");
-                    }
                 }
 
-                if (isSingleLine) {
-                    credentialBuilder.append("\n");
-                }
-
-                // Đính kèm Hướng dẫn & Lưu ý sau mua của sản phẩm (nếu có cấu hình)
-                java.util.Map<String, String> attributes = item.getProduct().getAttributes();
-                if (attributes != null && !attributes.isEmpty()) {
-                    credentialBuilder.append("📌 <b>Hướng dẫn & Lưu ý:</b>\n");
-                    for (java.util.Map.Entry<String, String> entry : attributes.entrySet()) {
-                        if (entry.getKey() != null && !entry.getKey().isBlank() 
-                                && entry.getValue() != null && !entry.getValue().isBlank()) {
-                            String key = escapeTelegramHtml(entry.getKey().trim());
-                            String rawVal = entry.getValue().trim();
-                            String[] lines = rawVal.split("\\r?\\n");
-
-                            if (lines.length > 1) {
-                                // Trường hợp nhiều dòng: Hiển thị tên mục rồi xuống dòng các gạch đầu dòng
-                                credentialBuilder.append("• <b>").append(key).append(":</b>\n");
-                                for (String line : lines) {
-                                    String trimmedLine = line.trim();
-                                    if (!trimmedLine.isEmpty()) {
-                                        if (trimmedLine.startsWith("-") || trimmedLine.startsWith("•") 
-                                                || trimmedLine.startsWith("*") || trimmedLine.matches("^\\d+\\..*")) {
-                                            credentialBuilder.append(escapeTelegramHtml(trimmedLine)).append("\n");
-                                        } else {
-                                            credentialBuilder.append("- ").append(escapeTelegramHtml(trimmedLine)).append("\n");
-                                        }
-                                    }
-                                }
-                            } else {
-                                // Trường hợp 1 dòng đơn lẻ
-                                credentialBuilder.append("• <b>").append(key).append(":</b> ")
-                                        .append(escapeTelegramHtml(rawVal))
-                                        .append("\n");
-                            }
-                        }
-                    }
-                    credentialBuilder.append("\n");
-                }
+                credentialBuilder.append(deliveryContentBuilder.buildItemBlock(item, reservedAccounts));
             }
 
             order.setStatus("DELIVERY_PENDING");
@@ -430,6 +369,10 @@ public class OrderService {
             }
         }
 
+        // 7b. Hoàn lại lượt dùng voucher (đơn bị hoàn tiền do lỗi phía shop, khách không được mất lượt)
+        int releasedVoucherUsages = voucherService.releaseUsageForOrder(order.getId());
+        String releasedVoucherCode = releasedVoucherUsages > 0 ? order.getVoucherCode() : null;
+
         // 8. Hoàn trả 100% số tiền đơn hàng vào ví của khách
         BigDecimal refundAmount = order.getTotalAmount();
         String idempotencyKey = "REFUND_ORDER_" + order.getId();
@@ -444,7 +387,11 @@ public class OrderService {
         );
 
         order.setStatus("REFUNDED");
-        order.setAdminNote(reason != null && !reason.trim().isEmpty() ? reason.trim() : "Đã hoàn tiền vào ví bởi " + (adminUsername != null ? adminUsername : "Admin"));
+        String refundNote = reason != null && !reason.trim().isEmpty() ? reason.trim() : "Đã hoàn tiền vào ví bởi " + (adminUsername != null ? adminUsername : "Admin");
+        if (releasedVoucherUsages > 0) {
+            refundNote += " | Đã hoàn lượt voucher " + (releasedVoucherCode != null ? releasedVoucherCode : "");
+        }
+        order.setAdminNote(refundNote);
         order = orderRepository.save(order);
 
         // Giảm lại metric tổng chi tiêu khi đơn hàng bị hoàn tiền
@@ -459,7 +406,8 @@ public class OrderService {
         );
 
         // 10. Gửi thông báo Telegram cho khách
-        sendRefundTelegramNotification(customerTelegramId, order.getOrderCode(), refundAmount, reason, refundTx);
+        sendRefundTelegramNotification(customerTelegramId, order.getOrderCode(), refundAmount, reason, refundTx,
+                releasedVoucherUsages > 0, releasedVoucherCode);
 
         return order;
     }
@@ -501,7 +449,9 @@ public class OrderService {
                                                 String orderCode,
                                                 BigDecimal refundAmount,
                                                 String reason,
-                                                WalletTransaction refundTx) {
+                                                WalletTransaction refundTx,
+                                                boolean voucherReleased,
+                                                String voucherCode) {
         if (customerTelegramId == null || messageSender == null) {
             return;
         }
@@ -513,6 +463,10 @@ public class OrderService {
             String reasonBlock = (reason != null && !reason.trim().isEmpty())
                     ? ("• *Lý do:* " + reason.trim() + "\n")
                     : "";
+            if (voucherReleased) {
+                reasonBlock += "• 🎟️ *Mã giảm giá* " + (voucherCode != null ? "`" + voucherCode + "` " : "")
+                        + "đã được hoàn lại lượt sử dụng\n";
+            }
 
             String message = String.format(
                     "💰 *HOÀN TIỀN ĐƠN HÀNG THÀNH CÔNG!*\n\n"

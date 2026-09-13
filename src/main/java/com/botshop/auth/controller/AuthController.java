@@ -6,10 +6,12 @@ import com.botshop.auth.dto.RegisterRequest;
 import com.botshop.auth.dto.ForgotPasswordRequest;
 import com.botshop.auth.dto.ResetPasswordRequest;
 import com.botshop.auth.service.AuthService;
+import com.botshop.common.security.SensitiveActionRateLimiter;
 import com.botshop.user.User;
 import com.botshop.user.UserRepository;
 import com.botshop.security.SecurityUtil;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +19,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
@@ -40,15 +43,41 @@ public class AuthController {
     @Autowired
     private AuthService authService;
 
-    @PostMapping("/login")
-    public ResponseEntity<?> authenticateUser(@Valid @RequestBody LoginRequest loginRequest) {
+    @Autowired
+    private SensitiveActionRateLimiter rateLimiter;
 
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                        loginRequest.getUsername(),
-                        loginRequest.getPassword()
-                )
-        );
+    @PostMapping("/login")
+    public ResponseEntity<?> authenticateUser(@Valid @RequestBody LoginRequest loginRequest,
+            HttpServletRequest request) {
+
+        // Hai lớp khóa:
+        // - Lớp IP+username (5 lần): kẻ spam từ một IP tự khóa chính mình trước khi kịp khóa admin thật.
+        //   IP lấy từ X-Forwarded-For (forward-headers-strategy=framework) nên có thể bị giả mạo,
+        //   vì vậy lớp này KHÔNG đủ để chống brute-force.
+        // - Lớp username (20 lần): không giả mạo được, chặn brute-force kể cả khi đổi IP giả mỗi request.
+        String normalizedUsername = loginRequest.getUsername() != null
+                ? loginRequest.getUsername().trim().toLowerCase(java.util.Locale.ROOT)
+                : "";
+        String ipKey = "LOGIN_IP_" + request.getRemoteAddr() + "_" + normalizedUsername;
+        String userKey = "LOGIN_USER_" + normalizedUsername;
+        rateLimiter.checkAllowed(ipKey, 5, "Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 10 phút.");
+        rateLimiter.checkAllowed(userKey, 20, "Tài khoản tạm khóa đăng nhập 10 phút do sai mật khẩu quá nhiều lần.");
+
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(
+                            loginRequest.getUsername(),
+                            loginRequest.getPassword()
+                    )
+            );
+        } catch (AuthenticationException ex) {
+            rateLimiter.recordFailedAttempt(ipKey);
+            rateLimiter.recordFailedAttempt(userKey);
+            throw ex;
+        }
+        rateLimiter.reset(ipKey);
+        rateLimiter.reset(userKey);
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
 

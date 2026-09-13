@@ -45,6 +45,12 @@ public class ProductDto {
     @PositiveOrZero(message = "Tồn kho không được là số âm")
     private Integer stockCount = 0;
 
+    /**
+     * Số tài khoản AVAILABLE thực có trong kho. Chỉ đọc, dùng để đối chiếu với stockCount
+     * của sản phẩm MANUAL (hai con số này độc lập nhau).
+     */
+    private Integer warehouseAvailableCount;
+
     private String accountFormat = "Tài khoản|Mật khẩu";
 
     private String displayType = "MULTI_LINE";

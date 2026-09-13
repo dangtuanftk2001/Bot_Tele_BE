@@ -9,6 +9,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
 @RestController
 @RequestMapping("/api/webhook")
@@ -42,8 +44,11 @@ public class WebhookController {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body("SePay API Key is not configured on server");
         }
 
+        // So sánh constant-time, đồng bộ với cách TelegramWebhookController kiểm tra secret token
         String expectedAuth = "Apikey " + config.getWebhookApiKey().trim();
-        if (authHeader == null || !authHeader.equals(expectedAuth)) {
+        byte[] expected = expectedAuth.getBytes(StandardCharsets.UTF_8);
+        byte[] actual = authHeader != null ? authHeader.getBytes(StandardCharsets.UTF_8) : new byte[0];
+        if (authHeader == null || !MessageDigest.isEqual(expected, actual)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Invalid API Key");
         }
 

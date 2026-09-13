@@ -43,6 +43,7 @@ public class DeliveryOutboxTxService {
     private final AccountRepository accountRepository;
     private final AccountReservationService accountReservationService;
     private final NotificationService notificationService;
+    private final DeliveryContentBuilder deliveryContentBuilder;
 
     @Transactional
     public List<ClaimedOutbox> claimBatch(String lockToken) {
@@ -77,7 +78,7 @@ public class DeliveryOutboxTxService {
             if (order != null) {
                 if ("DELIVERY_PENDING".equals(order.getStatus())) {
                     order.setStatus("COMPLETED");
-                } else {
+                } else if (!isManualCompleted(order)) {
                     outbox.setStatus("SENT_REVIEW_REQUIRED");
                     outboxRepository.save(outbox);
                 }
@@ -92,7 +93,15 @@ public class DeliveryOutboxTxService {
             if (outbox.getRetryCount() >= 5) {
                 outbox.setStatus("FAILED");
                 OrderTable order = orderRepository.findByIdForUpdate(outbox.getOrderId()).orElse(null);
-                if (order != null) {
+                if (order != null && isManualCompleted(order)) {
+                    // Đơn MANUAL đã được Admin chốt: giữ COMPLETED, chỉ cảnh báo để Admin gửi lại
+                    notificationService.createNotification(
+                        "Bot gửi hàng đơn thủ công thất bại",
+                        "Đơn hàng " + order.getOrderCode() + " đã chốt nhưng bot gửi Telegram cho khách thất bại 5 lần. Vui lòng bấm Gửi lại hoặc liên hệ khách!",
+                        "DELIVERY_FAILED",
+                        order.getOrderCode()
+                    );
+                } else if (order != null) {
                     order.setStatus("DELIVERY_FAILED");
                     orderRepository.save(order);
 
@@ -121,8 +130,10 @@ public class DeliveryOutboxTxService {
 
         OrderTable order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng #" + orderId));
-        if (!"AUTO".equalsIgnoreCase(order.getDeliveryMode()) || !"DELIVERY_FAILED".equals(order.getStatus())) {
-            throw new IllegalStateException("Chỉ được gửi lại đơn AUTO đang ở trạng thái DELIVERY_FAILED");
+        boolean manualCompleted = isManualCompleted(order);
+        boolean autoFailed = "AUTO".equalsIgnoreCase(order.getDeliveryMode()) && "DELIVERY_FAILED".equals(order.getStatus());
+        if (!autoFailed && !manualCompleted) {
+            throw new IllegalStateException("Chỉ được gửi lại đơn AUTO đang ở trạng thái DELIVERY_FAILED hoặc đơn thủ công đã hoàn tất");
         }
 
         outbox.setStatus("PENDING");
@@ -133,8 +144,14 @@ public class DeliveryOutboxTxService {
         outbox.setLockedUntil(null);
         outboxRepository.save(outbox);
 
-        order.setStatus("DELIVERY_PENDING");
-        orderRepository.save(order);
+        if (autoFailed) {
+            order.setStatus("DELIVERY_PENDING");
+            orderRepository.save(order);
+        }
+    }
+
+    private boolean isManualCompleted(OrderTable order) {
+        return "MANUAL".equalsIgnoreCase(order.getDeliveryMode()) && "COMPLETED".equals(order.getStatus());
     }
 
     // 1. Lấy danh sách tài khoản khả dụng (có phân trang & che mờ password)
@@ -283,6 +300,7 @@ public class DeliveryOutboxTxService {
         }
 
         List<OrderItem> items = orderItemRepository.findByOrderIdOrderByIdAscForUpdate(orderId);
+        StringBuilder deliveryContent = new StringBuilder(deliveryContentBuilder.orderHeader(order));
 
         if (request.source() == DeliverySource.INVENTORY) {
             for (OrderItem item : items) {
@@ -295,6 +313,7 @@ public class DeliveryOutboxTxService {
                     acc.setSoldAt(LocalDateTime.now());
                     accountRepository.save(acc);
                 }
+                deliveryContent.append(deliveryContentBuilder.buildItemBlock(item, reserved));
             }
             order.setManualDeliveryContent(null);
         } else {
@@ -313,6 +332,7 @@ public class DeliveryOutboxTxService {
                 accountReservationService.releaseReservedAccounts(items);
             }
             order.setManualDeliveryContent(request.content().trim());
+            deliveryContent.append(deliveryContentBuilder.buildCustomBlock(items, request.content().trim()));
         }
 
         order.setStatus("COMPLETED");
@@ -320,6 +340,37 @@ public class DeliveryOutboxTxService {
         order.setManuallyDeliveredBy(adminUsername);
         order.setManuallyDeliveredAt(LocalDateTime.now());
         orderRepository.save(order);
+
+        if (request.shouldNotifyCustomer()) {
+            enqueueManualDelivery(order, deliveryContent.toString());
+        }
+    }
+
+    // Đẩy nội dung bàn giao đơn MANUAL vào Outbox để Worker gửi Telegram cho khách.
+    // Không lock outbox trước order (giữ thứ tự lock outbox -> order của các luồng khác):
+    // nhánh idempotent phía trên đã return và unique uk_delivery_outbox_order là chốt chặn cuối.
+    private void enqueueManualDelivery(OrderTable order, String content) {
+        Long customerTelegramId = order.getCustomerTelegramId();
+        if (customerTelegramId == null && order.getCustomer() != null) {
+            customerTelegramId = order.getCustomer().getTelegramId();
+        }
+
+        if (customerTelegramId == null) {
+            notificationService.createNotification(
+                "Không thể gửi hàng qua bot",
+                "Đơn hàng " + order.getOrderCode() + " đã chốt nhưng không có Telegram ID của khách. Vui lòng liên hệ khách thủ công!",
+                "DELIVERY_FAILED",
+                order.getOrderCode()
+            );
+            return;
+        }
+
+        outboxRepository.save(DeliveryOutbox.builder()
+                .orderId(order.getId())
+                .customerTelegramId(customerTelegramId)
+                .credentialContent(content)
+                .status("PENDING")
+                .build());
     }
 
     // 5. Đánh dấu đã xử lý giao tay cho đơn AUTO bị lỗi (Idempotent)

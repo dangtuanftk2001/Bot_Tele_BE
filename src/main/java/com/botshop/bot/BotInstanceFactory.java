@@ -2,6 +2,7 @@ package com.botshop.bot;
 
 import com.botshop.bot.handlers.MenuBotHandler;
 import com.botshop.bot.handlers.OrderBotHandler;
+import com.botshop.bot.handlers.OrderHistoryBotHandler;
 import com.botshop.bot.handlers.ProductBotHandler;
 import com.botshop.bot.handlers.WalletBotHandler;
 import com.botshop.customer.service.CustomerService;
@@ -18,6 +19,7 @@ public class BotInstanceFactory {
     private final ProductBotHandler productBotHandler;
     private final OrderBotHandler orderBotHandler;
     private final WalletBotHandler walletBotHandler;
+    private final OrderHistoryBotHandler orderHistoryBotHandler;
     private final CustomerService customerService;
 
     public BotShopTelegramBot createBot(String plainToken, String botUsername) {
@@ -30,6 +32,7 @@ public class BotInstanceFactory {
                 productBotHandler,
                 orderBotHandler,
                 walletBotHandler,
+                orderHistoryBotHandler,
                 customerService
         );
     }

@@ -119,4 +119,18 @@ class SensitiveActionRateLimiterTest {
         // admin2 vẫn bình thường
         assertDoesNotThrow(() -> rateLimiter.checkAllowed("admin2"));
     }
+
+    @Test
+    void customThreshold_shouldBlockOnlyAtConfiguredLimitWithCustomMessage() {
+        for (int i = 0; i < 19; i++) {
+            rateLimiter.recordFailedAttempt("LOGIN_USER_admin");
+        }
+        assertDoesNotThrow(() -> rateLimiter.checkAllowed("LOGIN_USER_admin", 20, "khóa"));
+
+        rateLimiter.recordFailedAttempt("LOGIN_USER_admin");
+
+        BusinessException ex = assertThrows(BusinessException.class, () ->
+                rateLimiter.checkAllowed("LOGIN_USER_admin", 20, "Tài khoản tạm khóa đăng nhập"));
+        assertEquals("Tài khoản tạm khóa đăng nhập", ex.getMessage());
+    }
 }

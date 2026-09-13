@@ -24,6 +24,7 @@ public class PaymentConfigDto {
     private Integer paymentTimeoutMinutes;
     private String bankFeeType;
     private java.math.BigDecimal bankFeeAmount;
+    private Integer maxPendingOrdersPerCustomer;
     private String guideContent;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -45,6 +46,7 @@ public class PaymentConfigDto {
                 .paymentTimeoutMinutes(entity.getPaymentTimeoutMinutes())
                 .bankFeeType(entity.getBankFeeType())
                 .bankFeeAmount(entity.getBankFeeAmount())
+                .maxPendingOrdersPerCustomer(entity.getMaxPendingOrdersPerCustomer())
                 .guideContent(entity.getGuideContent())
                 .createdAt(entity.getCreatedAt())
                 .updatedAt(entity.getUpdatedAt())

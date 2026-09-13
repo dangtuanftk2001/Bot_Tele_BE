@@ -2,7 +2,9 @@ package com.botshop.product.repository;
 
 import com.botshop.category.entity.Category;
 import com.botshop.product.entity.Product;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -21,6 +23,12 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     List<Product> findByIsActiveTrue();
 
     long countByCategoryId(Long categoryId);
+
+    // Khóa dòng khi Admin sửa sản phẩm: tránh ghi đè stock_count cũ lên giá trị vừa bị
+    // reserveManualStock/releaseManualStock cập nhật bởi giao dịch checkout/hoàn tiền đồng thời.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Product p WHERE p.id = :id")
+    Optional<Product> findByIdForUpdate(@Param("id") Long id);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE Product p SET p.category = :newCategory WHERE p.category.id = :oldCategoryId")

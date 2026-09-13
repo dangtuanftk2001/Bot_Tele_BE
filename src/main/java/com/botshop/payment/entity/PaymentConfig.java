@@ -66,6 +66,11 @@ public class PaymentConfig {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal bankFeeAmount = BigDecimal.ZERO;
 
+    // Số đơn chờ thanh toán (chuyển khoản) tối đa mỗi khách giữ cùng lúc. 0 = không giới hạn.
+    @Builder.Default
+    @Column(name = "max_pending_orders_per_customer", nullable = false)
+    private Integer maxPendingOrdersPerCustomer = 0;
+
     @Column(columnDefinition = "TEXT")
     private String guideContent;
 

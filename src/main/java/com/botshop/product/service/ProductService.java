@@ -158,7 +158,7 @@ public class ProductService {
 
     @org.springframework.transaction.annotation.Transactional
     public ProductDto updateProduct(Long id, ProductDto productDto) {
-        Product product = productRepository.findById(id)
+        Product product = productRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id));
 
         if (!product.getSlug().equals(productDto.getSlug()) && productRepository.existsBySlug(productDto.getSlug())) {
@@ -180,11 +180,15 @@ public class ProductService {
         String oldMode = product.getDeliveryMode();
         String newMode = productDto.getDeliveryMode();
 
+        // Định nghĩa chung của "đơn chưa hoàn tất": mọi trạng thái còn đường hoàn kho.
+        // Dùng cho cả việc đổi chế độ giao hàng lẫn việc sửa tồn kho thủ công, để hai nơi
+        // không bao giờ lệch nhau. DELIVERY_FAILED không có ở đây vì chỉ đơn AUTO vào được.
+        java.util.List<String> activeStatuses = java.util.List.of(
+                "PENDING", "DELIVERY_PENDING", "PAID_MANUAL_PENDING", "PAID_REVIEW_REQUIRED", "DELIVERY_REVIEW_REQUIRED"
+        );
+
         if (newMode != null && !newMode.equalsIgnoreCase(oldMode)) {
             // 1. Kiểm tra đơn hàng dở dang
-            java.util.List<String> activeStatuses = java.util.List.of(
-                    "PENDING", "DELIVERY_PENDING", "PAID_MANUAL_PENDING", "PAID_REVIEW_REQUIRED", "DELIVERY_REVIEW_REQUIRED"
-            );
             if (orderItemRepository.existsActiveOrdersByProductId(id, activeStatuses)) {
                 throw new BusinessException("Không thể đổi chế độ giao hàng khi đang có đơn hàng chưa hoàn tất cho sản phẩm này!");
             }
@@ -204,7 +208,15 @@ public class ProductService {
                 product.setStockCount(0); // Quản lý hoàn toàn theo bảng account AVAILABLE
             }
         } else {
+            // stockCount == null nghĩa là admin không đụng tới ô tồn kho -> không can thiệp.
+            // Frontend chỉ gửi trường này khi admin thực sự đổi con số, nhờ đó việc sửa
+            // giá/mô tả không bị chặn oan khi có khách mua xen vào lúc modal đang mở.
             if ("MANUAL".equalsIgnoreCase(product.getDeliveryMode()) && productDto.getStockCount() != null) {
+                if (orderItemRepository.existsActiveOrdersByProductId(id, activeStatuses)) {
+                    throw new BusinessException(
+                            "Không thể sửa tồn kho khi sản phẩm còn đơn hàng chưa hoàn tất (đang giữ chỗ hoặc chờ giao). "
+                                    + "Vui lòng xử lý xong các đơn đó rồi sửa lại.");
+                }
                 product.setStockCount(Math.max(0, productDto.getStockCount()));
             }
         }
@@ -244,6 +256,13 @@ public class ProductService {
         dto.setIsActive(product.getIsActive());
         dto.setDeliveryMode(product.getDeliveryMode());
         dto.setStockCount(getAvailableStock(product));
+        if ("AUTO".equalsIgnoreCase(product.getDeliveryMode())) {
+            // getAvailableStock() ở trên đã đếm kho rồi, dùng lại kết quả để khỏi query 2 lần
+            dto.setWarehouseAvailableCount(dto.getStockCount());
+        } else {
+            dto.setWarehouseAvailableCount(
+                    Math.toIntExact(accountRepository.countByProductIdAndStatus(product.getId(), "AVAILABLE")));
+        }
         dto.setAccountFormat(product.getAccountFormat());
         dto.setDisplayType(product.getDisplayType());
         dto.setAttributes(product.getAttributes());

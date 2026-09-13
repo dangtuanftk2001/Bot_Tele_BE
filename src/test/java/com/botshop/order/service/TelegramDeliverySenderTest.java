@@ -1,0 +1,100 @@
+package com.botshop.order.service;
+
+import com.botshop.bot.gateway.TelegramMessageGateway;
+import com.botshop.bot.gateway.TelegramSendResult;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.Message;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class TelegramDeliverySenderTest {
+
+    @Mock
+    private TelegramMessageGateway gateway;
+
+    private TelegramSendResult ok(int messageId) {
+        Message message = new Message();
+        message.setMessageId(messageId);
+        return TelegramSendResult.ok(message);
+    }
+
+    @Test
+    @DisplayName("Nội dung ngắn: gửi 1 tin HTML kèm header/footer")
+    void sendDelivery_shortContent_shouldSendSingleHtmlMessage() {
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(ok(10));
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway);
+
+        TelegramDeliverySender.Result result = sender.sendDelivery(123L, "<code>abc</code>");
+
+        assertTrue(result.success());
+        assertEquals(10L, result.lastMessageId());
+        ArgumentCaptor<SendMessage> captor = ArgumentCaptor.forClass(SendMessage.class);
+        verify(gateway, times(1)).sendMessage(captor.capture());
+        assertEquals("HTML", captor.getValue().getParseMode());
+        assertTrue(captor.getValue().getText().startsWith(TelegramDeliverySender.HEADER));
+    }
+
+    @Test
+    @DisplayName("Telegram báo can't parse entities: tự gửi lại dạng plain text đã bỏ tag và unescape")
+    void sendDelivery_parseError_shouldFallbackToPlainText() {
+        when(gateway.sendMessage(any(SendMessage.class)))
+                .thenReturn(TelegramSendResult.fail(400, "Bad Request: can't parse entities: unsupported start tag"))
+                .thenReturn(ok(11));
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway);
+
+        TelegramDeliverySender.Result result = sender.sendDelivery(123L, "<code>Pass&lt;xyz&gt;&amp;1</code>");
+
+        assertTrue(result.success());
+        ArgumentCaptor<SendMessage> captor = ArgumentCaptor.forClass(SendMessage.class);
+        verify(gateway, times(2)).sendMessage(captor.capture());
+        SendMessage plain = captor.getAllValues().get(1);
+        assertNull(plain.getParseMode());
+        assertTrue(plain.getText().contains("Pass<xyz>&1"));
+        assertFalse(plain.getText().contains("<code>"));
+    }
+
+    @Test
+    @DisplayName("Lỗi không phải định dạng (bot bị chặn): trả thất bại để Outbox retry, không fallback")
+    void sendDelivery_nonFormatError_shouldFailWithoutFallback() {
+        when(gateway.sendMessage(any(SendMessage.class)))
+                .thenReturn(TelegramSendResult.fail(403, "Forbidden: bot was blocked by the user"));
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway);
+
+        TelegramDeliverySender.Result result = sender.sendDelivery(123L, "abc");
+
+        assertFalse(result.success());
+        assertTrue(result.error().contains("blocked"));
+        verify(gateway, times(1)).sendMessage(any(SendMessage.class));
+    }
+
+    @Test
+    @DisplayName("Dòng đơn dài hơn giới hạn: tách thành phần plain text, mọi tin đều <= 4096 ký tự")
+    void buildParts_veryLongLine_shouldBeSentAsPlainChunks() {
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway);
+        String longCookie = "<code>" + "x".repeat(9000) + "</code>";
+        String content = "📦 <b>Cookie</b>\n" + longCookie + "\n• <b>Ghi chú:</b> ok";
+
+        List<TelegramDeliverySender.Part> parts = sender.buildParts(TelegramDeliverySender.HEADER, content, TelegramDeliverySender.FOOTER);
+
+        assertTrue(parts.stream().anyMatch(p -> !p.html()));
+        parts.stream().filter(TelegramDeliverySender.Part::html)
+                .forEach(p -> assertTrue(p.text().length() <= 4096));
+
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(ok(1));
+        assertTrue(sender.sendDelivery(1L, content).success());
+        ArgumentCaptor<SendMessage> captor = ArgumentCaptor.forClass(SendMessage.class);
+        verify(gateway, atLeast(3)).sendMessage(captor.capture());
+        captor.getAllValues().forEach(m -> assertTrue(m.getText().length() <= 4096));
+    }
+}

@@ -24,6 +24,8 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 @Component
 public class MenuBotHandler {
 
+    public static final String MY_ORDERS_BUTTON = "📦 Đơn hàng của tôi";
+
     private final BotConfig botConfig;
     private final BotMessageSender messageSender;
     private final ApplicationContext applicationContext;
@@ -68,11 +70,15 @@ public class MenuBotHandler {
         row1.add(new KeyboardButton("💳 Ví của tôi"));
 
         KeyboardRow row2 = new KeyboardRow();
+        row2.add(new KeyboardButton(MY_ORDERS_BUTTON));
         row2.add(new KeyboardButton("ℹ️ Hướng dẫn"));
-        row2.add(new KeyboardButton("📞 Liên hệ Admin"));
+
+        KeyboardRow row3 = new KeyboardRow();
+        row3.add(new KeyboardButton("📞 Liên hệ Admin"));
 
         rows.add(row1);
         rows.add(row2);
+        rows.add(row3);
         keyboard.setKeyboard(rows);
 
         return keyboard;
@@ -85,11 +91,13 @@ public class MenuBotHandler {
                 .orElse("ℹ️ *Hướng dẫn sử dụng BotShop*\n\n"
                         + "🛒 *Xem sản phẩm* — Xem danh mục và mua hàng\n"
                         + "💳 *Ví của tôi* — Xem số dư và nạp tiền\n"
+                        + "📦 *Đơn hàng của tôi* — Xem lại đơn và tài khoản đã mua\n"
                         + "📞 *Liên hệ Admin* — Hỗ trợ khi cần\n\n"
                         + "*Các lệnh:*\n"
                         + "`/start` — Khởi động Bot\n"
                         + "`/menu` — Xem sản phẩm\n"
                         + "`/wallet` — Xem ví\n"
+                        + "`/orders` — Xem đơn hàng đã mua\n"
                         + "`/help` — Xem hướng dẫn");
         messageSender.sendMessageToUser(sender, chatId, helpText);
     }

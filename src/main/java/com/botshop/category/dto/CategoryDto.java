@@ -1,6 +1,7 @@
 package com.botshop.category.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import lombok.Getter;
 import lombok.Setter;
 import java.time.LocalDateTime;
@@ -19,6 +20,9 @@ public class CategoryDto {
     private String description;
     
     private String imageUrl;
+    
+    @Pattern(regexp = "^[0-9]{1,32}$|^$", message = "Icon Custom Emoji ID chỉ được chứa các chữ số")
+    private String iconCustomEmojiId;
     
     private Boolean isActive = true;
     

@@ -2,6 +2,8 @@ package com.botshop.order.repository;
 
 import com.botshop.order.entity.OrderTable;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
@@ -34,9 +36,19 @@ public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpe
     List<OrderTable> findByStatus(String status);
     List<OrderTable> findByStatusAndCreatedAtBefore(String status, LocalDateTime cutoffTime);
     List<OrderTable> findByCustomerTelegramIdOrderByCreatedAtDesc(Long telegramId);
+
+    @Query(value = "SELECT o FROM OrderTable o LEFT JOIN o.customer c " +
+                   "WHERE (o.customerTelegramId = :telegramId OR c.telegramId = :telegramId) AND o.status NOT IN :excludedStatuses " +
+                   "ORDER BY o.createdAt DESC",
+           countQuery = "SELECT COUNT(o) FROM OrderTable o LEFT JOIN o.customer c " +
+                   "WHERE (o.customerTelegramId = :telegramId OR c.telegramId = :telegramId) AND o.status NOT IN :excludedStatuses")
+    Page<OrderTable> findHistoryByTelegramId(@Param("telegramId") Long telegramId,
+                                             @Param("excludedStatuses") Collection<String> excludedStatuses,
+                                             Pageable pageable);
     
     long countByStatus(String status);
     long countByVoucherIdAndStatus(Long voucherId, String status);
+    long countByCustomerTelegramIdAndStatus(Long customerTelegramId, String status);
     long countByVoucherIdAndCustomerTelegramIdAndStatus(Long voucherId, Long customerTelegramId, String status);
     boolean existsByManuallyDeliveredBy(String manuallyDeliveredBy);
     

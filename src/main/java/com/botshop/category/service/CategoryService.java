@@ -81,6 +81,7 @@ public class CategoryService {
         category.setSlug(categoryDto.getSlug());
         category.setDescription(categoryDto.getDescription());
         category.setImageUrl(categoryDto.getImageUrl());
+        category.setIconCustomEmojiId(normalizeEmojiId(categoryDto.getIconCustomEmojiId()));
         if (categoryDto.getIsActive() != null) category.setIsActive(categoryDto.getIsActive());
         if (categoryDto.getSortOrder() != null) category.setSortOrder(categoryDto.getSortOrder());
 
@@ -113,6 +114,13 @@ public class CategoryService {
         return productRepository.countByCategoryId(categoryId);
     }
 
+    private String normalizeEmojiId(String id) {
+        if (id == null || id.isBlank()) {
+            return null;
+        }
+        return id.trim();
+    }
+
     private CategoryDto mapToDto(Category category) {
         CategoryDto dto = new CategoryDto();
         dto.setId(category.getId());
@@ -120,6 +128,7 @@ public class CategoryService {
         dto.setSlug(category.getSlug());
         dto.setDescription(category.getDescription());
         dto.setImageUrl(category.getImageUrl());
+        dto.setIconCustomEmojiId(category.getIconCustomEmojiId());
         dto.setIsActive(category.getIsActive());
         dto.setSortOrder(category.getSortOrder());
         dto.setCreatedAt(category.getCreatedAt());
@@ -132,6 +141,7 @@ public class CategoryService {
                 .slug(dto.getSlug())
                 .description(dto.getDescription())
                 .imageUrl(dto.getImageUrl())
+                .iconCustomEmojiId(normalizeEmojiId(dto.getIconCustomEmojiId()))
                 .isActive(dto.getIsActive() != null ? dto.getIsActive() : true)
                 .sortOrder(dto.getSortOrder() != null ? dto.getSortOrder() : 0)
                 .build();

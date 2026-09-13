@@ -2,6 +2,7 @@ package com.botshop.order.service;
 
 import com.botshop.account.entity.Account;
 import com.botshop.account.repository.AccountRepository;
+import com.botshop.common.exception.BusinessException;
 import com.botshop.customer.entity.TelegramCustomer;
 import com.botshop.customer.repository.TelegramCustomerRepository;
 import com.botshop.order.entity.OrderItem;
@@ -85,9 +86,9 @@ public class CheckoutProcessor {
         BigDecimal unitPrice = product.getPrice();
         BigDecimal subtotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
         BigDecimal fee = BigDecimal.ZERO;
+        PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
 
         if ("BANK_TRANSFER".equalsIgnoreCase(method)) {
-            PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
             if (config != null && config.getBankFeeAmount() != null && config.getBankFeeAmount().signum() > 0) {
                 if ("FIXED".equalsIgnoreCase(config.getBankFeeType())) {
                     fee = config.getBankFeeAmount();
@@ -113,6 +114,20 @@ public class CheckoutProcessor {
         boolean isZeroAmountOrder = total.compareTo(BigDecimal.ZERO) <= 0;
         if (isZeroAmountOrder) total = BigDecimal.ZERO;
         // ---- END VOUCHER ----
+
+        // Giới hạn số đơn chờ chuyển khoản mỗi khách để chống giữ kho ảo (spam đơn PENDING).
+        // Chỉ áp cho chuyển khoản: đơn ví/miễn phí được xác nhận ngay trong giao dịch này, không nằm ở PENDING.
+        // An toàn đồng thời vì dòng khách hàng đã bị khóa bởi findByTelegramIdForUpdate phía trên.
+        int maxPending = (config != null && config.getMaxPendingOrdersPerCustomer() != null)
+                ? config.getMaxPendingOrdersPerCustomer()
+                : 0;
+        if (maxPending > 0 && "BANK_TRANSFER".equals(method) && !isZeroAmountOrder) {
+            long pendingCount = orderRepository.countByCustomerTelegramIdAndStatus(telegramId, "PENDING");
+            if (pendingCount >= maxPending) {
+                throw new BusinessException("Bạn đang có " + pendingCount + " đơn chờ thanh toán (tối đa " + maxPending
+                        + " đơn). Vui lòng thanh toán hoặc hủy bớt đơn cũ trước khi tạo đơn mới.");
+            }
+        }
 
         OrderTable order = new OrderTable();
         order.setOrderCode("ORD_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());

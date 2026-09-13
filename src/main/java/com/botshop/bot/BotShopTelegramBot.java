@@ -1,10 +1,14 @@
 package com.botshop.bot;
 
+import java.util.Objects;
+
 import org.telegram.telegrambots.bots.TelegramLongPollingBot;
+import org.telegram.telegrambots.meta.api.objects.Chat;
 import org.telegram.telegrambots.meta.api.objects.Update;
 
 import com.botshop.bot.handlers.MenuBotHandler;
 import com.botshop.bot.handlers.OrderBotHandler;
+import com.botshop.bot.handlers.OrderHistoryBotHandler;
 import com.botshop.bot.handlers.ProductBotHandler;
 import com.botshop.bot.handlers.WalletBotHandler;
 import com.botshop.customer.service.CustomerService;
@@ -18,12 +22,14 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
     private final ProductBotHandler productBotHandler;
     private final OrderBotHandler orderBotHandler;
     private final WalletBotHandler walletBotHandler;
+    private final OrderHistoryBotHandler orderHistoryBotHandler;
     private final CustomerService customerService;
 
     public BotShopTelegramBot(String botToken, String botUsername,
             BotConfig botConfig, BotSessionService sessionService,
             MenuBotHandler menuBotHandler, ProductBotHandler productBotHandler,
             OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
+            OrderHistoryBotHandler orderHistoryBotHandler,
             CustomerService customerService) {
         super(botToken);
         this.botUsername = botUsername;
@@ -33,6 +39,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         this.productBotHandler = productBotHandler;
         this.orderBotHandler = orderBotHandler;
         this.walletBotHandler = walletBotHandler;
+        this.orderHistoryBotHandler = orderHistoryBotHandler;
         this.customerService = customerService;
     }
 
@@ -46,6 +53,20 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
 
     @Override
     public void onUpdateReceived(Update update) {
+        // Bot chỉ phục vụ chat riêng 1-1. Trong group/channel, chatId là id của group nên đơn hàng,
+        // ví và nội dung bàn giao sẽ bị gắn/gửi vào group -> lộ tài khoản cho mọi thành viên.
+        // Kiểm tra trước khi lưu khách hàng để không ghi nhận dữ liệu từ group.
+        Long chatId = resolveChatId(update);
+        if (chatId == null) {
+            return;
+        }
+        if (!isPrivateChat(update, chatId)) {
+            if (isAdminChat(chatId)) {
+                handleAdminGroupUpdate(update);
+            }
+            return;
+        }
+
         try {
             if (update.hasMessage() && update.getMessage().getFrom() != null) {
                 var from = update.getMessage().getFrom();
@@ -62,6 +83,48 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             handleTextMessage(update);
         } else if (update.hasCallbackQuery()) {
             handleCallbackQuery(update);
+        }
+    }
+
+    private Long resolveChatId(Update update) {
+        if (update.hasMessage()) {
+            return update.getMessage().getChatId();
+        }
+        if (update.hasCallbackQuery() && update.getCallbackQuery().getMessage() != null) {
+            return update.getCallbackQuery().getMessage().getChatId();
+        }
+        return null;
+    }
+
+    // Chat riêng 1-1 trên Telegram luôn có chat id == user id của người gửi; group/channel có id khác (âm)
+    private boolean isPrivateChat(Update update, Long chatId) {
+        if (update.hasMessage()) {
+            Chat chat = update.getMessage().getChat();
+            return chat != null && chat.isUserChat();
+        }
+        return update.hasCallbackQuery()
+                && update.getCallbackQuery().getFrom() != null
+                && Objects.equals(update.getCallbackQuery().getFrom().getId(), chatId);
+    }
+
+    private boolean isAdminChat(Long chatId) {
+        return chatId != null && Objects.equals(botConfig.getAdminChatId(), chatId);
+    }
+
+    // Group admin (adminChatId là group): chỉ cho qua thao tác quản trị, bỏ qua mọi lệnh mua hàng/xem đơn
+    private void handleAdminGroupUpdate(Update update) {
+        if (update.hasCallbackQuery()) {
+            String data = update.getCallbackQuery().getData();
+            if (data != null && (data.startsWith("CONFIRM_ORD_") || data.startsWith("CANCEL_ORD_"))) {
+                handleCallbackQuery(update);
+            }
+            return;
+        }
+        if (update.hasMessage() && update.getMessage().hasText()
+                && update.getMessage().getText().startsWith("/broadcast ")
+                && update.getMessage().getFrom() != null
+                && botConfig.isAdminUser(update.getMessage().getFrom().getId())) {
+            menuBotHandler.handleBroadcastCommand(this, update.getMessage().getChatId(), update.getMessage().getText());
         }
     }
 
@@ -85,7 +148,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
                         new org.telegram.telegrambots.meta.api.methods.send.SendMessage();
                 reply.setChatId(String.valueOf(chatId));
                 reply.setText("🆔 Custom Emoji ID: `" + foundId
-                        + "`\n\nDán ID này vào ô \"Icon Custom Emoji ID\" khi sửa sản phẩm trong trang quản trị.");
+                        + "`\n\nDán ID này vào ô \"Icon Custom Emoji ID\" khi thêm/sửa sản phẩm hoặc danh mục trong trang quản trị.");
                 reply.setParseMode("Markdown");
                 try {
                     this.execute(reply);
@@ -98,7 +161,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
 
         boolean isCommandOrMenu = messageText.startsWith("/") || messageText.equals("🛒 Xem sản phẩm")
                 || messageText.equals("💳 Ví của tôi") || messageText.equals("ℹ️ Hướng dẫn")
-                || messageText.equals("📞 Liên hệ Admin");
+                || messageText.equals("📞 Liên hệ Admin") || messageText.equals(MenuBotHandler.MY_ORDERS_BUTTON);
 
         if (isCommandOrMenu) {
             sessionService.clearSession(chatId);
@@ -125,6 +188,9 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         } else if (messageText.equals("/wallet") || messageText.equals("💳 Ví của tôi")) {
             sessionService.clearSession(chatId);
             walletBotHandler.sendWalletInfo(this, chatId);
+        } else if (messageText.equals("/orders") || messageText.equals(MenuBotHandler.MY_ORDERS_BUTTON)) {
+            Long fromId = update.getMessage().getFrom() != null ? update.getMessage().getFrom().getId() : null;
+            orderHistoryBotHandler.sendOrderList(this, chatId, fromId != null ? fromId : chatId, 0, null);
         } else if (messageText.equals("ℹ️ Hướng dẫn") || messageText.equals("/help")) {
             menuBotHandler.sendHelp(this, chatId);
         } else if (messageText.equals("📞 Liên hệ Admin")) {
@@ -180,6 +246,24 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             orderBotHandler.handleOrderConfirmation(this, update, callData);
         } else if (callData.startsWith("CANCEL_ORD_")) {
             orderBotHandler.handleOrderCancellation(this, update, callData);
+        } else if (callData.startsWith(OrderHistoryBotHandler.CALLBACK_PAGE_PREFIX)
+                || callData.startsWith(OrderHistoryBotHandler.CALLBACK_VIEW_PREFIX)) {
+            handleOrderHistoryCallback(update, callData, chatId, messageId);
+        }
+    }
+
+    private void handleOrderHistoryCallback(Update update, String callData, long chatId, long messageId) {
+        long telegramUserId = update.getCallbackQuery().getFrom().getId();
+        try {
+            if (callData.startsWith(OrderHistoryBotHandler.CALLBACK_PAGE_PREFIX)) {
+                int page = Integer.parseInt(callData.substring(OrderHistoryBotHandler.CALLBACK_PAGE_PREFIX.length()));
+                orderHistoryBotHandler.sendOrderList(this, chatId, telegramUserId, page, (int) messageId);
+            } else {
+                long orderId = Long.parseLong(callData.substring(OrderHistoryBotHandler.CALLBACK_VIEW_PREFIX.length()));
+                orderHistoryBotHandler.sendOrderDetail(chatId, telegramUserId, orderId);
+            }
+        } catch (NumberFormatException ignored) {
+            // Callback data không hợp lệ -> bỏ qua
         }
     }
 }

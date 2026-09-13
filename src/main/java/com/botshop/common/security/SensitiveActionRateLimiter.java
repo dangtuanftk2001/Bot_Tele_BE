@@ -13,6 +13,7 @@ public class SensitiveActionRateLimiter {
 
     private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final int LOCK_MINUTES = 10;
+    private static final int MAX_TRACKED_KEYS = 10_000;
 
     private final Clock clock;
 
@@ -46,17 +47,26 @@ public class SensitiveActionRateLimiter {
     }
 
     public void checkAllowed(String username) {
+        checkAllowed(username, MAX_FAILED_ATTEMPTS,
+                "Bạn đã nhập sai mật khẩu quá 5 lần liên tiếp. Thao tác nhạy cảm tạm khóa trong 10 phút để bảo vệ tài khoản.");
+    }
+
+    /** Chặn khi key đã đạt maxAttempts lần ghi nhận trong cửa sổ 10 phút gần nhất. */
+    public void checkAllowed(String key, int maxAttempts, String message) {
         cleanupExpired();
-        String key = username != null ? username : "anon";
-        AttemptTracker tracker = trackers.get(key);
-        if (tracker != null && tracker.failedCount >= MAX_FAILED_ATTEMPTS) {
-            throw new BusinessException("Bạn đã nhập sai mật khẩu quá 5 lần liên tiếp. Thao tác nhạy cảm tạm khóa trong 10 phút để bảo vệ tài khoản.");
+        AttemptTracker tracker = trackers.get(key != null ? key : "anon");
+        if (tracker != null && tracker.failedCount >= maxAttempts) {
+            throw new BusinessException(message);
         }
     }
 
     public void recordFailedAttempt(String username) {
         String key = username != null ? username : "anon";
         LocalDateTime currentTime = now();
+        // Chặn phình bộ nhớ khi bị spam bằng nhiều key khác nhau (username/IP ngẫu nhiên)
+        if (trackers.size() > MAX_TRACKED_KEYS) {
+            cleanupExpired();
+        }
         trackers.compute(key, (k, v) -> {
             if (v == null || isExpired(v.lastFailedAt, currentTime)) {
                 return new AttemptTracker(1, currentTime);

@@ -1,0 +1,165 @@
+package com.botshop.order.service;
+
+import com.botshop.account.entity.Account;
+import com.botshop.account.repository.AccountRepository;
+import com.botshop.account.service.AccountReservationService;
+import com.botshop.notification.service.NotificationService;
+import com.botshop.order.dto.manual.CompleteManualDeliveryRequest;
+import com.botshop.order.entity.DeliveryOutbox;
+import com.botshop.order.entity.OrderItem;
+import com.botshop.order.entity.OrderTable;
+import com.botshop.order.enums.DeliverySource;
+import com.botshop.order.repository.DeliveryOutboxRepository;
+import com.botshop.order.repository.OrderItemRepository;
+import com.botshop.order.repository.OrderRepository;
+import com.botshop.product.entity.Product;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class DeliveryOutboxTxServiceManualDeliveryTest {
+
+    @Mock private DeliveryOutboxRepository outboxRepository;
+    @Mock private OrderRepository orderRepository;
+    @Mock private OrderItemRepository orderItemRepository;
+    @Mock private AccountRepository accountRepository;
+    @Mock private AccountReservationService accountReservationService;
+    @Mock private NotificationService notificationService;
+
+    private DeliveryOutboxTxService service;
+    private OrderTable order;
+    private OrderItem item;
+
+    @BeforeEach
+    void setUp() {
+        service = new DeliveryOutboxTxService(outboxRepository, orderRepository, orderItemRepository,
+                accountRepository, accountReservationService, notificationService, new DeliveryContentBuilder());
+
+        order = OrderTable.builder()
+                .id(1L)
+                .orderCode("ORD_A1B2C3D4")
+                .status("PAID_MANUAL_PENDING")
+                .deliveryMode("MANUAL")
+                .customerTelegramId(999L)
+                .build();
+        Product product = Product.builder().id(5L).name("Canva Pro").accountFormat("Email|Mật khẩu").displayType("MULTI_LINE").build();
+        item = OrderItem.builder().id(7L).order(order).product(product).quantity(1).build();
+    }
+
+    private void stubOrder() {
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
+        when(orderItemRepository.findByOrderIdOrderByIdAscForUpdate(1L)).thenReturn(List.of(item));
+    }
+
+    @Test
+    @DisplayName("INVENTORY: chốt đơn -> COMPLETED + tạo Outbox PENDING có mật khẩu đã escape")
+    void completeManual_inventory_shouldEnqueueOutbox() {
+        stubOrder();
+        Account acc = Account.builder().id(3L).status("RESERVED").accountData(List.of("a@b.com", "P<1>&")).build();
+        when(accountRepository.findByOrderItemIdAndStatusForUpdate(7L, "RESERVED")).thenReturn(List.of(acc));
+
+        service.completeManualDelivery(1L, new CompleteManualDeliveryRequest(DeliverySource.INVENTORY, null, false, null), "admin");
+
+        assertEquals("COMPLETED", order.getStatus());
+        assertEquals("SOLD", acc.getStatus());
+        ArgumentCaptor<DeliveryOutbox> captor = ArgumentCaptor.forClass(DeliveryOutbox.class);
+        verify(outboxRepository).save(captor.capture());
+        DeliveryOutbox outbox = captor.getValue();
+        assertEquals("PENDING", outbox.getStatus());
+        assertEquals(999L, outbox.getCustomerTelegramId());
+        assertTrue(outbox.getCredentialContent().contains("P&lt;1&gt;&amp;"));
+        assertTrue(outbox.getCredentialContent().contains("ORD_A1B2C3D4"));
+    }
+
+    @Test
+    @DisplayName("CUSTOM: nội dung Admin nhập được escape và đưa vào Outbox")
+    void completeManual_custom_shouldEnqueueEscapedContent() {
+        stubOrder();
+
+        service.completeManualDelivery(1L, new CompleteManualDeliveryRequest(DeliverySource.CUSTOM, "Link <b>mời</b> & code", false, true), "admin");
+
+        ArgumentCaptor<DeliveryOutbox> captor = ArgumentCaptor.forClass(DeliveryOutbox.class);
+        verify(outboxRepository).save(captor.capture());
+        assertTrue(captor.getValue().getCredentialContent().contains("<pre>Link &lt;b&gt;mời&lt;/b&gt; &amp; code</pre>"));
+    }
+
+    @Test
+    @DisplayName("notifyCustomer=false: không tạo Outbox")
+    void completeManual_notifyFalse_shouldNotEnqueue() {
+        stubOrder();
+
+        service.completeManualDelivery(1L, new CompleteManualDeliveryRequest(DeliverySource.CUSTOM, "Đã giao qua chat", false, false), "admin");
+
+        assertEquals("COMPLETED", order.getStatus());
+        verify(outboxRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Không có Telegram ID: không tạo Outbox, bắn notification cho Admin")
+    void completeManual_noTelegramId_shouldNotifyAdmin() {
+        order.setCustomerTelegramId(null);
+        stubOrder();
+
+        service.completeManualDelivery(1L, new CompleteManualDeliveryRequest(DeliverySource.CUSTOM, "abc", false, null), "admin");
+
+        verify(outboxRepository, never()).save(any());
+        verify(notificationService).createNotification(eq("Không thể gửi hàng qua bot"), contains("ORD_A1B2C3D4"), eq("DELIVERY_FAILED"), eq("ORD_A1B2C3D4"));
+    }
+
+    @Test
+    @DisplayName("Worker gửi thành công cho đơn MANUAL đã COMPLETED: Outbox SENT, không bị đánh dấu REVIEW")
+    void completeDelivery_manualCompleted_shouldMarkSent() {
+        order.setStatus("COMPLETED");
+        DeliveryOutbox outbox = DeliveryOutbox.builder().id(20L).orderId(1L).status("PROCESSING").lockToken("t").build();
+        when(outboxRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(outbox));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
+
+        service.completeDelivery(20L, "t", true, 55L, null);
+
+        assertEquals("SENT", outbox.getStatus());
+        assertEquals("COMPLETED", order.getStatus());
+    }
+
+    @Test
+    @DisplayName("Worker thất bại 5 lần cho đơn MANUAL: đơn vẫn COMPLETED, Outbox FAILED, báo Admin")
+    void completeDelivery_manualFailedFiveTimes_shouldKeepCompleted() {
+        order.setStatus("COMPLETED");
+        DeliveryOutbox outbox = DeliveryOutbox.builder().id(20L).orderId(1L).status("PROCESSING").lockToken("t").retryCount(4).build();
+        when(outboxRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(outbox));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
+
+        service.completeDelivery(20L, "t", false, null, "blocked");
+
+        assertEquals("FAILED", outbox.getStatus());
+        assertEquals("COMPLETED", order.getStatus());
+        verify(notificationService).createNotification(anyString(), contains("ORD_A1B2C3D4"), eq("DELIVERY_FAILED"), eq("ORD_A1B2C3D4"));
+    }
+
+    @Test
+    @DisplayName("Gửi lại Outbox FAILED của đơn MANUAL: reset PENDING, giữ đơn COMPLETED")
+    void retryDelivery_manualCompleted_shouldResetOutboxOnly() {
+        order.setStatus("COMPLETED");
+        DeliveryOutbox outbox = DeliveryOutbox.builder().id(20L).orderId(1L).status("FAILED").retryCount(5).build();
+        when(outboxRepository.findByOrderIdForUpdate(1L)).thenReturn(Optional.of(outbox));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
+
+        service.retryDelivery(1L);
+
+        assertEquals("PENDING", outbox.getStatus());
+        assertEquals(0, outbox.getRetryCount());
+        assertEquals("COMPLETED", order.getStatus());
+        verify(orderRepository, never()).save(any());
+    }
+}

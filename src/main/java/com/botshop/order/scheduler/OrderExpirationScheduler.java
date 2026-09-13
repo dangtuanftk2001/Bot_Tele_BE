@@ -55,11 +55,15 @@ public class OrderExpirationScheduler {
                 if (order.getTelegramMessageId() != null) {
                     messageSender.deleteMessage(null, chatId, order.getTelegramMessageId());
                 }
-                messageSender.sendMessageToUser(chatId,
+                messageSender.sendMessageWithMarkup(chatId,
                         "⏰ **ĐƠN HÀNG ĐÃ HẾT HẠN!**\n\n"
                                 + "Mã đơn hàng: `" + order.getOrderCode() + "`\n"
                                 + "Đơn hàng đã tự động bị hủy do quá thời gian chờ thanh toán (" + timeoutMinutes + " phút).\n"
-                                + "Nếu bạn vẫn muốn mua, vui lòng tạo đơn mới nhé!");
+                                + "Nếu bạn vẫn muốn mua, vui lòng tạo đơn mới nhé!\n\n"
+                                + "💡 *Nếu bạn ĐÃ chuyển khoản:*\n"
+                                + "• Ghi đúng mã đơn → tiền sẽ tự động cộng vào *Ví Bot* của bạn.\n"
+                                + "• Ghi sai/thiếu nội dung → bấm liên hệ Admin bên dưới và gửi kèm ảnh bill để được cộng ví.",
+                        messageSender.buildAdminContactKeyboard());
             }
         }
     }

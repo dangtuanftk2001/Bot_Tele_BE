@@ -147,7 +147,7 @@ class ProductServiceCategoryTest {
 
         Product existingProduct = createProduct(10L, "Netflix 1 Month", "netflix-1m", BigDecimal.valueOf(65000), oldCategory);
 
-        when(productRepository.findById(10L)).thenReturn(Optional.of(existingProduct));
+        when(productRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(existingProduct));
         when(categoryRepository.findBySlug(Category.DEFAULT_SLUG)).thenReturn(Optional.of(defaultCategory));
         when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -162,5 +162,32 @@ class ProductServiceCategoryTest {
         assertNotNull(result);
         assertEquals(1L, result.getCategoryId());
         assertEquals(1L, existingProduct.getCategory().getId());
+    }
+
+    @Test
+    void updateProduct_manualWithoutStockField_shouldLockRowAndKeepStock() {
+        Category category = createCategory(5L, "Canva", "canva");
+        Product existingProduct = createProduct(10L, "Canva Pro", "canva-pro", BigDecimal.valueOf(50000), category);
+        existingProduct.setDeliveryMode("MANUAL");
+        existingProduct.setStockCount(7);
+
+        when(productRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(existingProduct));
+        when(categoryRepository.findById(5L)).thenReturn(Optional.of(category));
+        when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ProductDto updateDto = new ProductDto();
+        updateDto.setName("Canva Pro (giá mới)");
+        updateDto.setSlug("canva-pro");
+        updateDto.setPrice(BigDecimal.valueOf(45000));
+        updateDto.setCategoryId(5L);
+        updateDto.setDeliveryMode("MANUAL");
+        updateDto.setStockCount(null); // Admin không đụng ô tồn kho
+
+        productService.updateProduct(10L, updateDto);
+
+        verify(productRepository).findByIdForUpdate(10L);
+        verify(productRepository, never()).findById(10L);
+        verify(orderItemRepository, never()).existsActiveOrdersByProductId(any(), any());
+        assertEquals(7, existingProduct.getStockCount());
     }
 }

@@ -243,4 +243,61 @@ class PaymentWebhookProcessorTest {
                 eq("ORD_A1B2C3D4")
         );
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "ORD 1A2B3C4D",
+            "ord-1a2b3c4d",
+            "ORD.1A2B3C4D",
+            "ORD1A2B3C4D",
+            "NGUYEN VAN A CHUYEN TIEN ORD_1A2B3C4D FT2609",
+    })
+    @DisplayName("8. Mã đơn bị ngân hàng/khách đổi dấu phân cách vẫn được nhận diện và chuẩn hóa về ORD_xxx")
+    void paymentCode_withLooseSeparator_shouldMatchNormalizedOrderCode(String content) {
+        when(orderRepository.findByOrderCodeForUpdate("ORD_1A2B3C4D")).thenReturn(Optional.empty());
+
+        processor.processWebhookInTransaction(new BigDecimal("100000"), content, "TX_2001");
+
+        verify(orderRepository).findByOrderCodeForUpdate("ORD_1A2B3C4D");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"XORD1A2B3C4D", "ORD_1A2B3C4DE", "ORD__1A2B3C4D"})
+    @DisplayName("9. Mã dính liền ký tự khác không được nhận diện nhầm")
+    void paymentCode_embeddedInOtherToken_shouldNotMatch(String content) {
+        processor.processWebhookInTransaction(new BigDecimal("100000"), content, "TX_2002");
+
+        ArgumentCaptor<PaymentWebhookEvent> captor = ArgumentCaptor.forClass(PaymentWebhookEvent.class);
+        verify(webhookEventRepository).save(captor.capture());
+        verify(orderRepository, never()).findByOrderCodeForUpdate(anyString());
+        assertEquals("NO_PAYMENT_CODE", captor.getValue().getErrorCode());
+    }
+
+    @Test
+    @DisplayName("10. Nội dung CK không có mã: REVIEW_REQUIRED và bắn notification đối soát cho Admin")
+    void noPaymentCode_shouldNotifyAdminForReconciliation() {
+        processor.processWebhookInTransaction(new BigDecimal("250000"), "Nguyen Van A chuyen tien", "TX_2003");
+
+        verify(notificationService).createNotification(
+                eq("Giao dịch cần đối soát"),
+                contains("250,000đ"),
+                eq("PAYMENT_REVIEW"),
+                eq("TX_2003")
+        );
+    }
+
+    @Test
+    @DisplayName("11. Đơn không tồn tại: UNMATCHED và bắn notification đối soát")
+    void orderNotFound_shouldNotifyAdminForReconciliation() {
+        when(orderRepository.findByOrderCodeForUpdate("ORD_DEADBEEF")).thenReturn(Optional.empty());
+
+        processor.processWebhookInTransaction(new BigDecimal("50000"), "ORD_DEADBEEF", "TX_2004");
+
+        verify(notificationService).createNotification(
+                eq("Giao dịch cần đối soát"),
+                contains("ORD_DEADBEEF"),
+                eq("PAYMENT_REVIEW"),
+                eq("TX_2004")
+        );
+    }
 }

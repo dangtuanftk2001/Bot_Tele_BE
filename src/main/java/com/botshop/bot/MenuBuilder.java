@@ -25,9 +25,16 @@ public class MenuBuilder {
 
         for (Category category : categories) {
             List<InlineKeyboardButton> rowInline = new ArrayList<>();
-            InlineKeyboardButton button = new InlineKeyboardButton();
-            button.setText("📁 " + category.getName());
+            CustomInlineKeyboardButton button = new CustomInlineKeyboardButton();
             button.setCallbackData("C_" + category.getId());
+
+            if (category.getIconCustomEmojiId() != null && !category.getIconCustomEmojiId().isBlank()) {
+                button.setText(category.getName());
+                button.setIconCustomEmojiId(category.getIconCustomEmojiId());
+            } else {
+                button.setText("📁 " + category.getName());
+            }
+
             rowInline.add(button);
             rowsInline.add(rowInline);
         }

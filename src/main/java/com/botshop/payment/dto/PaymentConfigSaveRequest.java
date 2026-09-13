@@ -46,6 +46,10 @@ public class PaymentConfigSaveRequest {
     @PositiveOrZero(message = "Phí ngân hàng không được âm")
     private BigDecimal bankFeeAmount;
 
+    @Min(value = 0, message = "Số đơn chờ thanh toán tối đa không được âm (0 = không giới hạn)")
+    @Max(value = 100, message = "Số đơn chờ thanh toán tối đa không vượt quá 100")
+    private Integer maxPendingOrdersPerCustomer;
+
     private String guideContent;
 
     // Secret fields (Write-only, max 255)

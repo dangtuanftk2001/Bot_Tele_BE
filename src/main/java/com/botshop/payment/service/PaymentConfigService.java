@@ -231,6 +231,7 @@ public class PaymentConfigService {
         if (request.getPaymentTimeoutMinutes() != null) target.setPaymentTimeoutMinutes(request.getPaymentTimeoutMinutes());
         if (request.getBankFeeType() != null) target.setBankFeeType(request.getBankFeeType());
         if (request.getBankFeeAmount() != null) target.setBankFeeAmount(request.getBankFeeAmount());
+        if (request.getMaxPendingOrdersPerCustomer() != null) target.setMaxPendingOrdersPerCustomer(request.getMaxPendingOrdersPerCustomer());
         if (request.getGuideContent() != null) target.setGuideContent(request.getGuideContent());
 
         if (Boolean.TRUE.equals(request.getClearWebhookApiKey())) {
@@ -251,6 +252,7 @@ public class PaymentConfigService {
         if (target.getWebhookProvider() == null) target.setWebhookProvider("NONE");
         if (target.getBankFeeType() == null || target.getBankFeeType().isEmpty()) target.setBankFeeType("FIXED");
         if (target.getBankFeeAmount() == null) target.setBankFeeAmount(BigDecimal.ZERO);
+        if (target.getMaxPendingOrdersPerCustomer() == null) target.setMaxPendingOrdersPerCustomer(0);
     }
 
     private void rejectDefaultMutation(PaymentConfigSaveRequest request) {

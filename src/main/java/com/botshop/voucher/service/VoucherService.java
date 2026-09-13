@@ -330,4 +330,24 @@ public class VoucherService {
         log.info("Voucher usage recorded with lock: voucherId={}, customerId={}, orderId={}, discount={}",
                 voucherId, customerId, orderId, discountAmount);
     }
+
+    /**
+     * Hoàn lại lượt dùng voucher của một đơn (dùng khi hoàn tiền đơn do lỗi phía shop).
+     * Trả về số lượt đã hoàn; 0 nếu đơn không ghi nhận voucher usage.
+     */
+    @Transactional
+    public int releaseUsageForOrder(Long orderId) {
+        List<VoucherUsage> usages = voucherUsageRepository.findByOrderId(orderId);
+        for (VoucherUsage usage : usages) {
+            voucherRepository.findByIdForUpdate(usage.getVoucherId()).ifPresent(voucher -> {
+                int usedCount = voucher.getUsedCount() != null ? voucher.getUsedCount() : 0;
+                voucher.setUsedCount(Math.max(0, usedCount - 1));
+                voucherRepository.save(voucher);
+            });
+            voucherUsageRepository.delete(usage);
+            log.info("Voucher usage released: voucherId={}, customerId={}, orderId={}",
+                    usage.getVoucherId(), usage.getCustomerId(), orderId);
+        }
+        return usages.size();
+    }
 }

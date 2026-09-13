@@ -5,6 +5,7 @@ import com.botshop.order.entity.OrderTable;
 import com.botshop.order.repository.OrderRepository;
 import com.botshop.order.service.OrderCancellationService;
 import com.botshop.order.service.OrderService;
+import com.botshop.order.util.OrderStatusLabels;
 import com.botshop.payment.entity.PaymentWebhookEvent;
 import com.botshop.payment.repository.PaymentWebhookEventRepository;
 import com.botshop.wallet.entity.WalletTransaction;
@@ -33,8 +34,9 @@ public class PaymentWebhookProcessor {
     private final BotMessageSender messageSender;
     private final com.botshop.notification.service.NotificationService notificationService;
 
+    // Chấp nhận khách/app ngân hàng thay "_" bằng dấu cách, gạch ngang, dấu chấm hoặc bỏ hẳn (ORD 1A2B3C4D, ORD-1A2B3C4D)
     private static final Pattern PAYMENT_CODE_PATTERN = Pattern
-            .compile("(?<![A-Z0-9])(NAP|ORD)_?([A-F0-9]{8})(?![A-Z0-9])");
+            .compile("(?<![A-Z0-9])(NAP|ORD)[\\s_.\\-]?([A-F0-9]{8})(?![A-Z0-9])");
 
     public PaymentWebhookProcessor(PaymentWebhookEventRepository webhookEventRepository,
             WalletService walletService,
@@ -79,6 +81,9 @@ public class PaymentWebhookProcessor {
             event.setStatus("REVIEW_REQUIRED");
             event.setErrorCode(codes.isEmpty() ? "NO_PAYMENT_CODE" : "MULTIPLE_PAYMENT_CODES");
             webhookEventRepository.save(event);
+            notifyReviewRequired(event, codes.isEmpty()
+                    ? "không tìm thấy mã đơn/mã nạp trong nội dung chuyển khoản"
+                    : "nội dung chuyển khoản chứa nhiều mã thanh toán");
             return PaymentWebhookFacade.WebhookResult.SUCCESS;
         }
 
@@ -114,6 +119,7 @@ public class PaymentWebhookProcessor {
                 event.setStatus("REVIEW_REQUIRED");
                 event.setErrorCode("DEPOSIT_REQUEST_NOT_FOUND");
                 webhookEventRepository.save(event);
+                notifyReviewRequired(event, "không tìm thấy yêu cầu nạp tiền " + matchedCode);
             }
             return PaymentWebhookFacade.WebhookResult.SUCCESS;
         }
@@ -124,6 +130,7 @@ public class PaymentWebhookProcessor {
                 event.setStatus("UNMATCHED");
                 event.setErrorCode("ORDER_NOT_FOUND");
                 webhookEventRepository.save(event);
+                notifyReviewRequired(event, "không tìm thấy đơn hàng " + matchedCode);
                 return PaymentWebhookFacade.WebhookResult.SUCCESS;
             }
 
@@ -202,6 +209,9 @@ public class PaymentWebhookProcessor {
                 }
                 event.setReferenceCode(matchedCode);
                 webhookEventRepository.save(event);
+                if ("REVIEW_REQUIRED".equals(event.getStatus())) {
+                    notifyReviewRequired(event, "đơn " + matchedCode + " đã nhận tiền nhưng cần kiểm tra giao hàng");
+                }
 
                 if (amount.compareTo(totalAmount) > 0 && order.getCustomerTelegramId() != null) {
                     BigDecimal surplus = amount.subtract(totalAmount);
@@ -304,10 +314,29 @@ public class PaymentWebhookProcessor {
                 event.setStatus("REVIEW_REQUIRED");
                 event.setReferenceCode(matchedCode);
                 webhookEventRepository.save(event);
+                notifyReviewRequired(event, "đơn " + matchedCode + " đang ở trạng thái " + getStatusLabel(status)
+                        + " nhưng vẫn nhận thêm tiền");
             }
         }
 
         return PaymentWebhookFacade.WebhookResult.SUCCESS;
+    }
+
+    // Mọi giao dịch rơi vào REVIEW_REQUIRED/UNMATCHED đều phải báo Admin, tránh tiền khách nằm im không ai xử lý
+    private void notifyReviewRequired(PaymentWebhookEvent event, String reason) {
+        String rawContent = event.getRawContent() != null ? event.getRawContent() : "";
+        if (rawContent.length() > 120) {
+            rawContent = rawContent.substring(0, 120) + "...";
+        }
+        notificationService.createNotification(
+                "Giao dịch cần đối soát",
+                String.format("Nhận %,dđ (GD %s) — %s. Nội dung CK: \"%s\". Vào tab Đối soát thanh toán để Cộng ví hoặc Liên kết đơn.",
+                        event.getAmount() != null ? event.getAmount().longValue() : 0L,
+                        event.getProviderTransactionId(),
+                        reason,
+                        rawContent),
+                "PAYMENT_REVIEW",
+                event.getProviderTransactionId());
     }
 
     private void appendAdminNote(OrderTable order, String rawNote) {
@@ -320,23 +349,7 @@ public class PaymentWebhookProcessor {
     }
 
     private String getStatusLabel(String status) {
-        if (status == null)
-            return "chưa xác định";
-        return switch (status) {
-            case "PENDING" -> "chờ thanh toán";
-            case "PAID" -> "đã thanh toán";
-            case "DELIVERY_PENDING" -> "đang chờ giao hàng";
-            case "PAID_MANUAL_PENDING" -> "chờ giao hàng thủ công";
-            case "DELIVERY_FAILED" -> "giao hàng thất bại";
-            case "DELIVERY_REVIEW_REQUIRED" -> "cần kiểm tra giao hàng";
-            case "PAID_REVIEW_REQUIRED" -> "cần kiểm tra thanh toán";
-            case "COMPLETED" -> "đã hoàn thành";
-            case "CANCELLED" -> "đã hủy";
-            case "EXPIRED" -> "hết hạn";
-            case "CANCELLED_UNDERPAID" -> "đã hủy do thiếu tiền";
-            case "REFUNDED" -> "đã hoàn tiền";
-            default -> "trạng thái không xác định";
-        };
+        return OrderStatusLabels.label(status);
     }
 
     private void sendDepositSuccessTelegramNotification(Long customerTelegramId,

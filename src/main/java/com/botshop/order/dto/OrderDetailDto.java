@@ -32,6 +32,8 @@ public class OrderDetailDto {
     private String manualDeliveryContent;
     private String manuallyDeliveredBy;
     private LocalDateTime manuallyDeliveredAt;
+    private String deliveryOutboxStatus;
+    private String deliveryOutboxError;
     private LocalDateTime createdAt;
     private List<OrderItemDto> items;
 

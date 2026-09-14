@@ -24,6 +24,27 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 
     long countByCategoryId(Long categoryId);
 
+    /**
+     * Tổng stock_count của từng danh mục, chỉ tính sản phẩm giao thủ công đang bán.
+     *
+     * Nhánh "p.deliveryMode IS NULL OR ..." soi đúng ProductService.getAvailableStock:
+     * ở đó "AUTO".equalsIgnoreCase(null) trả false nên deliveryMode null được coi là MANUAL.
+     * Nếu chỉ viết UPPER(p.deliveryMode) <> 'AUTO' thì UPPER(NULL) cho UNKNOWN và dòng bị
+     * loại — hai đường đi sẽ lệch nhau. (Cột hiện đang NOT NULL, đây là để hai bên
+     * tương đương bất kể ràng buộc cột đổi về sau.)
+     *
+     * Không bọc COALESCE: stock_count là NOT NULL và GROUP BY luôn có ít nhất một dòng
+     * mỗi nhóm, nên SUM không bao giờ null.
+     */
+    @Query("""
+        SELECT p.category.id, SUM(p.stockCount)
+        FROM Product p
+        WHERE p.isActive = true
+          AND (p.deliveryMode IS NULL OR UPPER(p.deliveryMode) <> 'AUTO')
+        GROUP BY p.category.id
+    """)
+    List<Object[]> sumManualStockGroupedByCategory();
+
     // Khóa dòng khi Admin sửa sản phẩm: tránh ghi đè stock_count cũ lên giá trị vừa bị
     // reserveManualStock/releaseManualStock cập nhật bởi giao dịch checkout/hoàn tiền đồng thời.
     @Lock(LockModeType.PESSIMISTIC_WRITE)

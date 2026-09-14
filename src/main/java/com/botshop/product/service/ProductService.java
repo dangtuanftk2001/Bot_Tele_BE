@@ -19,6 +19,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import com.botshop.common.dto.PageResponse;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import com.botshop.payment.entity.PaymentConfig;
@@ -58,6 +60,27 @@ public class ProductService {
             return Math.toIntExact(accountRepository.countByProductIdAndStatus(product.getId(), "AVAILABLE"));
         }
         return Math.max(0, product.getStockCount() != null ? product.getStockCount() : 0);
+    }
+
+    /**
+     * Tổng tồn kho theo từng danh mục, gom bằng 2 query thay vì N+1.
+     * Cùng quy tắc với getAvailableStock(Product): AUTO đếm account AVAILABLE,
+     * còn lại (MANUAL hoặc chưa set deliveryMode) lấy stock_count.
+     *
+     * Không lọc theo category.isActive: người gọi (menu bot) đã chỉ lấy danh mục đang bật,
+     * nên entry thừa không bao giờ được đọc — và lọc ở đây sẽ ép thêm một JOIN vô ích.
+     */
+    public Map<Long, Integer> getStockByCategory() {
+        Map<Long, Integer> result = new HashMap<>();
+
+        for (Object[] row : accountRepository.countAvailableGroupedByCategory("AVAILABLE")) {
+            result.merge((Long) row[0], ((Number) row[1]).intValue(), Integer::sum);
+        }
+        for (Object[] row : productRepository.sumManualStockGroupedByCategory()) {
+            // Ép qua Number: SUM() trên MySQL trả BigDecimal, ép thẳng (Integer) sẽ ClassCastException.
+            result.merge((Long) row[0], Math.max(0, ((Number) row[1]).intValue()), Integer::sum);
+        }
+        return result;
     }
 
     public int getReservedStock(Product product) {

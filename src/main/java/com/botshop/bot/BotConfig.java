@@ -71,6 +71,16 @@ public class BotConfig {
                 .orElse(null);
     }
 
+    public String getWelcomeMessage() {
+        ActiveBotConfigSnapshot snap = snapshotRef.get();
+        if (snap != null && snap.getWelcomeMessage() != null) {
+            return snap.getWelcomeMessage();
+        }
+        return botConfigRepository.findFirstByIsActiveTrue()
+                .map(BotConfigEntity::getWelcomeMessage)
+                .orElse(null);
+    }
+
     public boolean isWebhookEnabled() {
         ActiveBotConfigSnapshot snap = snapshotRef.get();
         return snap != null && snap.getMode() == BotMode.WEBHOOK;

@@ -5,6 +5,7 @@ import com.botshop.bot.dto.BotConfigSaveRequest;
 import com.botshop.bot.dto.ConnectBotRequest;
 import com.botshop.bot.dto.DisconnectBotRequest;
 import com.botshop.bot.dto.SetupStatusDto;
+import com.botshop.bot.dto.WelcomeMessageRequest;
 import com.botshop.bot.service.BotConfigService;
 import com.botshop.common.annotation.ApiMessage;
 import jakarta.validation.Valid;
@@ -53,6 +54,22 @@ public class BotAdminController {
             @Valid @RequestBody DisconnectBotRequest request,
             Principal principal) {
         botConfigService.disconnectBot(request, principal.getName());
+        return ResponseEntity.ok().build();
+    }
+
+    @PutMapping("/messages/welcome")
+    @ApiMessage("Update bot welcome message")
+    public ResponseEntity<BotConfigDto> updateWelcomeMessage(
+            @Valid @RequestBody WelcomeMessageRequest request,
+            Principal principal) {
+        BotConfigDto result = botConfigService.updateWelcomeMessage(request, principal.getName());
+        return ResponseEntity.ok(result);
+    }
+
+    @PostMapping("/messages/welcome/test")
+    @ApiMessage("Send welcome message draft to admin chat")
+    public ResponseEntity<Void> testWelcomeMessage(@Valid @RequestBody WelcomeMessageRequest request) {
+        botConfigService.sendWelcomePreview(request.getWelcomeMessage());
         return ResponseEntity.ok().build();
     }
 

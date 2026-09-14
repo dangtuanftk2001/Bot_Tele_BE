@@ -3,6 +3,8 @@ package com.botshop.bot.handlers;
 import java.util.ArrayList;
 import java.util.List;
 
+import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup;
@@ -22,9 +24,24 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMa
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 
 @Component
+@Slf4j
 public class MenuBotHandler {
 
     public static final String MY_ORDERS_BUTTON = "📦 Đơn hàng của tôi";
+
+    /** Dùng khi Admin chưa cấu hình lời chào riêng (welcome_message = NULL). */
+    public static final String DEFAULT_WELCOME_TEMPLATE =
+              "🛒 *Xin chào {firstName}! Chào mừng đến với BotShop!*\n\n"
+            + "Cửa hàng số tự động — mua hàng nhanh, nhận hàng ngay.\n\n"
+            + "Hãy chọn một chức năng bên dưới ↓";
+
+    /**
+     * Telegram legacy Markdown KHÔNG hỗ trợ escape bằng backslash.
+     * Tên Telegram của khách là dữ liệu họ tự đặt: một người tên "Manh_*[" đủ làm vỡ parser.
+     * Cách an toàn duy nhất là LOẠI BỎ ký tự đặc biệt khỏi *giá trị thay thế*.
+     * Template của Admin giữ nguyên — Admin được phép dùng markdown.
+     */
+    private static final String MD_UNSAFE_CHARS = "*_`[]";
 
     private final BotConfig botConfig;
     private final BotMessageSender messageSender;
@@ -40,9 +57,49 @@ public class MenuBotHandler {
         this.paymentConfigRepository = paymentConfigRepository;
     }
 
-    public void sendWelcomeWithKeyboard(AbsSender sender, long chatId, String firstName) {
-        String welcomeText = "🛒 *Xin chào " + firstName + "! Chào mừng đến với BotShop!*\n\n"
-                + "Cửa hàng số tự động — mua hàng nhanh, nhận hàng ngay.\n\n" + "Hãy chọn một chức năng bên dưới ↓";
+    private static String safe(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (MD_UNSAFE_CHARS.indexOf(c) < 0) {
+                sb.append(c);
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    /**
+     * Thay biến trong template. Hỗ trợ đúng 4 biến, khớp chính xác danh sách hiển thị trên UI Admin:
+     * {firstName} {lastName} {fullName} {username}
+     */
+    public String renderWelcome(String template, String firstName, String lastName, String username) {
+        String f = safe(firstName);
+        String l = safe(lastName);
+        String fullName = (f + " " + l).trim();
+        String u = (username != null && !username.isBlank()) ? "@" + safe(username) : fullName;
+
+        return template
+                .replace("{firstName}", f)
+                .replace("{lastName}", l)
+                .replace("{fullName}", fullName.isBlank() ? f : fullName)
+                .replace("{username}", u);
+    }
+
+    public void sendWelcomeWithKeyboard(AbsSender sender, long chatId,
+            org.telegram.telegrambots.meta.api.objects.User from) {
+        String template = botConfig.getWelcomeMessage();
+        if (template == null || template.isBlank()) {
+            template = DEFAULT_WELCOME_TEMPLATE;
+        }
+
+        String welcomeText = renderWelcome(
+                template,
+                from != null ? from.getFirstName() : null,
+                from != null ? from.getLastName() : null,
+                from != null ? from.getUserName() : null);
 
         org.telegram.telegrambots.meta.api.methods.send.SendMessage message = new org.telegram.telegrambots.meta.api.methods.send.SendMessage();
         message.setChatId(String.valueOf(chatId));
@@ -53,7 +110,15 @@ public class MenuBotHandler {
         try {
             sender.execute(message);
         } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException e) {
-            System.err.println("Lỗi gửi tin nhắn chào: " + e.getMessage());
+            // Fallback VÔ ĐIỀU KIỆN — không so khớp chuỗi lỗi (Telegram đổi câu chữ là hỏng).
+            // Thà mất định dạng còn hơn khách bấm /start mà không nhận được gì.
+            log.warn("Lời chào Markdown bị Telegram từ chối (chatId={}): {}. Fallback plain text.", chatId, e.getMessage());
+            message.setParseMode(null);
+            try {
+                sender.execute(message);
+            } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException e2) {
+                log.error("Fallback plain text cũng thất bại (chatId={})", chatId, e2);
+            }
         }
     }
 

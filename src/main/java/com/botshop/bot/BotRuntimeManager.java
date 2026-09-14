@@ -176,7 +176,8 @@ public class BotRuntimeManager {
                         plainSecret,
                         candidate.getAdminChatId(),
                         candidate.getContactTelegram(),
-                        candidate.getContactPhone()
+                        candidate.getContactPhone(),
+                        candidate.getWelcomeMessage()
                 );
 
                 newBot = botFactory.createBot(candidateToken, candidate.getBotUsername());
@@ -287,7 +288,8 @@ public class BotRuntimeManager {
                 plainSecret,
                 oldActive.getAdminChatId(),
                 oldActive.getContactTelegram(),
-                oldActive.getContactPhone()
+                oldActive.getContactPhone(),
+                oldActive.getWelcomeMessage()
         );
 
         BotShopTelegramBot oldBot = botFactory.createBot(token, oldActive.getBotUsername());
@@ -337,9 +339,17 @@ public class BotRuntimeManager {
             BotConfigEntity active = repository.findFirstByIsActiveTrue()
                     .orElseThrow(() -> new BusinessException("No active bot configuration found to update metadata"));
 
-            active.setAdminChatId(adminChatId);
-            active.setContactTelegram(contactTelegram);
-            active.setContactPhone(contactPhone);
+            // Chi ghi de khi client thuc su gui gia tri. Truoc day gan thang => luu thieu mot
+            // truong la XOA truong do (vi du: sua SDT ma bo trong Chat ID lam mat admin_chat_id).
+            if (adminChatId != null) {
+                active.setAdminChatId(adminChatId);
+            }
+            if (contactTelegram != null) {
+                active.setContactTelegram(contactTelegram);
+            }
+            if (contactPhone != null) {
+                active.setContactPhone(contactPhone);
+            }
             active = repository.save(active);
 
             String plainSecret = active.getWebhookSecretEncrypted() != null ? cryptoService.decrypt(active.getWebhookSecretEncrypted()) : null;
@@ -349,10 +359,44 @@ public class BotRuntimeManager {
                     plainSecret,
                     active.getAdminChatId(),
                     active.getContactTelegram(),
-                    active.getContactPhone()
+                    active.getContactPhone(),
+                    active.getWelcomeMessage()
             );
             botConfig.updateSnapshot(snapshot);
             log.info("Updated active bot metadata for @{}", active.getBotUsername());
+            return active;
+        } finally {
+            transitionLock.unlock();
+        }
+    }
+
+    /**
+     * Cap nhat rieng loi chao /start. Duong di rieng biet voi updateMetadata nen khong
+     * bao gio ghi de cac truong khac, va khong yeu cau xac thuc lai mat khau.
+     *
+     * @param welcomeMessage noi dung moi; null = khoi phuc template mac dinh.
+     */
+    public BotConfigEntity updateWelcomeMessage(String welcomeMessage) {
+        transitionLock.lock();
+        try {
+            BotConfigEntity active = repository.findFirstByIsActiveTrue()
+                    .orElseThrow(() -> new BusinessException("No active bot configuration found to update welcome message"));
+
+            active.setWelcomeMessage(welcomeMessage);
+            active = repository.save(active);
+
+            String plainSecret = active.getWebhookSecretEncrypted() != null ? cryptoService.decrypt(active.getWebhookSecretEncrypted()) : null;
+            botConfig.updateSnapshot(new ActiveBotConfigSnapshot(
+                    active.getBotUsername(),
+                    active.getMode(),
+                    plainSecret,
+                    active.getAdminChatId(),
+                    active.getContactTelegram(),
+                    active.getContactPhone(),
+                    active.getWelcomeMessage()
+            ));
+            log.info("Updated welcome message for @{} ({} chars)",
+                    active.getBotUsername(), welcomeMessage == null ? 0 : welcomeMessage.length());
             return active;
         } finally {
             transitionLock.unlock();

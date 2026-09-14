@@ -53,6 +53,10 @@ public class BotConfigEntity {
     @Column(name = "contact_phone", length = 50)
     private String contactPhone;
 
+    /** Lời chào /start do Admin tự soạn. NULL = dùng template mặc định trong MenuBotHandler. */
+    @Column(name = "welcome_message", columnDefinition = "TEXT")
+    private String welcomeMessage;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 20)

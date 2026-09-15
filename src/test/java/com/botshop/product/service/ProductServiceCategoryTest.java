@@ -6,14 +6,20 @@ import com.botshop.common.exception.BusinessException;
 import com.botshop.product.dto.ProductDto;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -48,6 +54,21 @@ class ProductServiceCategoryTest {
 
     @InjectMocks
     private ProductService productService;
+
+    @BeforeEach
+    void loginAsAdmin() {
+        loginAs("ADMIN");
+    }
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private void loginAs(String role) {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                role.toLowerCase(), null, List.of(new SimpleGrantedAuthority(role))));
+    }
 
     private Category createCategory(Long id, String name, String slug) {
         Category cat = new Category();
@@ -189,5 +210,63 @@ class ProductServiceCategoryTest {
         verify(productRepository, never()).findById(10L);
         verify(orderItemRepository, never()).existsActiveOrdersByProductId(any(), any());
         assertEquals(7, existingProduct.getStockCount());
+    }
+
+    private ProductDto sameAsExisting(Product p) {
+        ProductDto dto = new ProductDto();
+        dto.setName(p.getName());
+        dto.setSlug(p.getSlug());
+        dto.setPrice(p.getPrice());
+        dto.setCategoryId(p.getCategory().getId());
+        dto.setDeliveryMode(p.getDeliveryMode());
+        return dto;
+    }
+
+    @Test
+    void updateProduct_staffChangesPrice_shouldBeRejected() {
+        loginAs("STAFF");
+        Category category = createCategory(5L, "Canva", "canva");
+        Product existingProduct = createProduct(10L, "Canva Pro", "canva-pro", BigDecimal.valueOf(50000), category);
+        when(productRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(existingProduct));
+        when(categoryRepository.findById(5L)).thenReturn(Optional.of(category));
+
+        ProductDto updateDto = sameAsExisting(existingProduct);
+        updateDto.setPrice(BigDecimal.valueOf(1000));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> productService.updateProduct(10L, updateDto));
+        assertTrue(ex.getMessage().contains("giá"));
+        assertEquals(0, BigDecimal.valueOf(50000).compareTo(existingProduct.getPrice()));
+        verify(productRepository, never()).save(any(Product.class));
+    }
+
+    @Test
+    void updateProduct_staffChangesDeliveryMode_shouldBeRejected() {
+        loginAs("STAFF");
+        Category category = createCategory(5L, "Canva", "canva");
+        Product existingProduct = createProduct(10L, "Canva Pro", "canva-pro", BigDecimal.valueOf(50000), category);
+        when(productRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(existingProduct));
+        when(categoryRepository.findById(5L)).thenReturn(Optional.of(category));
+
+        ProductDto updateDto = sameAsExisting(existingProduct);
+        updateDto.setDeliveryMode("MANUAL");
+
+        assertThrows(BusinessException.class, () -> productService.updateProduct(10L, updateDto));
+        assertEquals("AUTO", existingProduct.getDeliveryMode());
+    }
+
+    @Test
+    void updateProduct_staffActivatesProduct_shouldBeRejected() {
+        loginAs("STAFF");
+        Category category = createCategory(5L, "Canva", "canva");
+        Product existingProduct = createProduct(10L, "Canva Pro", "canva-pro", BigDecimal.valueOf(50000), category);
+        existingProduct.setIsActive(false);
+        when(productRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(existingProduct));
+        when(categoryRepository.findById(5L)).thenReturn(Optional.of(category));
+
+        ProductDto updateDto = sameAsExisting(existingProduct);
+        updateDto.setIsActive(true);
+
+        assertThrows(BusinessException.class, () -> productService.updateProduct(10L, updateDto));
+        assertEquals(false, existingProduct.getIsActive());
     }
 }

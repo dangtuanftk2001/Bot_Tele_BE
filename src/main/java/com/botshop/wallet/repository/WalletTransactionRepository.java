@@ -13,4 +13,5 @@ public interface WalletTransactionRepository extends JpaRepository<WalletTransac
     Optional<WalletTransaction> findByReferenceCode(String referenceCode);
     Optional<WalletTransaction> findFirstByReferenceCodeAndTypeOrderByIdAsc(String referenceCode, String type);
     Optional<WalletTransaction> findByIdempotencyKey(String idempotencyKey);
+    boolean existsByReferenceCode(String referenceCode);
 }

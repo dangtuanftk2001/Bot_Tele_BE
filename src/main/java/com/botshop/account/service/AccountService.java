@@ -5,6 +5,8 @@ import com.botshop.account.dto.AccountDto;
 import com.botshop.account.entity.Account;
 import com.botshop.account.repository.AccountRepository;
 import com.botshop.account.specification.AccountSpecification;
+import com.botshop.account.util.CredentialMasker;
+import com.botshop.common.security.StepUpAuthService;
 import com.botshop.common.dto.PageResponse;
 import com.botshop.common.exception.ResourceNotFoundException;
 import com.botshop.product.entity.Product;
@@ -34,15 +36,18 @@ public class AccountService {
     private final ProductRepository productRepository;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
     private final com.botshop.bot.BroadcastService broadcastService;
+    private final StepUpAuthService stepUpAuthService;
 
     public AccountService(AccountRepository accountRepository,
                           ProductRepository productRepository,
                           org.springframework.context.ApplicationEventPublisher eventPublisher,
-                          com.botshop.bot.BroadcastService broadcastService) {
+                          com.botshop.bot.BroadcastService broadcastService,
+                          StepUpAuthService stepUpAuthService) {
         this.accountRepository = accountRepository;
         this.productRepository = productRepository;
         this.eventPublisher = eventPublisher;
         this.broadcastService = broadcastService;
+        this.stepUpAuthService = stepUpAuthService;
     }
 
     public static String calculateFingerprint(List<String> data) {
@@ -66,8 +71,9 @@ public class AccountService {
         }
     }
 
+    // revealSecrets=false (STAFF): chỉ giữ cột đầu để nhận diện, tránh chép được credential của kho
     @Transactional(readOnly = true)
-    public PageResponse<AccountDto> getAccounts(Long productId, String status, String keyword, int page, int size) {
+    public PageResponse<AccountDto> getAccounts(Long productId, String status, String keyword, int page, int size, boolean revealSecrets) {
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
         Specification<Account> spec = Specification.where(AccountSpecification.hasProductId(productId))
                 .and(AccountSpecification.hasStatus(status))
@@ -75,7 +81,7 @@ public class AccountService {
 
         Page<Account> accountPage = accountRepository.findAll(spec, pageable);
         PageResponse<AccountDto> response = new PageResponse<>();
-        response.setContent(accountPage.getContent().stream().map(this::mapToDto).collect(Collectors.toList()));
+        response.setContent(accountPage.getContent().stream().map(acc -> mapToDto(acc, revealSecrets)).collect(Collectors.toList()));
         response.setPageNumber(accountPage.getNumber());
         response.setPageSize(accountPage.getSize());
         response.setTotalElements(accountPage.getTotalElements());
@@ -85,14 +91,14 @@ public class AccountService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<AccountDto> getAccounts(String keyword, Long productId, String status, int page, int size) {
-        return getAccounts(productId, status, keyword, page, size);
+    public PageResponse<AccountDto> getAccounts(String keyword, Long productId, String status, int page, int size, boolean revealSecrets) {
+        return getAccounts(productId, status, keyword, page, size, revealSecrets);
     }
-    
+
     @Transactional(readOnly = true)
     public List<AccountDto> getAccountsByProductId(Long productId, String status) {
         return accountRepository.findByProductIdAndStatus(productId, status)
-                .stream().map(this::mapToDto).collect(Collectors.toList());
+                .stream().map(acc -> mapToDto(acc, true)).collect(Collectors.toList());
     }
 
     @Transactional
@@ -123,7 +129,7 @@ public class AccountService {
                 String.valueOf(product.getId())
         ));
 
-        return mapToDto(account);
+        return mapToDto(account, true);
     }
 
     @Transactional
@@ -171,8 +177,9 @@ public class AccountService {
     }
 
     @Transactional
-    public void deleteAccount(Long id) {
-        Account account = accountRepository.findById(id)
+    public void deleteAccount(Long id, String adminUsername) {
+        // Khóa dòng: tránh xóa đúng account mà checkout vừa chuyển sang RESERVED
+        Account account = accountRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
 
         if (!"AVAILABLE".equals(account.getStatus())) {
@@ -182,6 +189,9 @@ public class AccountService {
         Product product = account.getProduct();
         accountRepository.delete(account);
         updateProductStock(product);
+
+        stepUpAuthService.audit(adminUsername, "DELETE_ACCOUNT", String.valueOf(id),
+                "Xóa account khỏi kho sản phẩm #" + product.getId() + " (" + product.getName() + ")");
     }
     
     public void updateProductStock(Product product) {
@@ -193,7 +203,7 @@ public class AccountService {
         productRepository.save(product);
     }
 
-    private AccountDto mapToDto(Account account) {
+    private AccountDto mapToDto(Account account, boolean revealSecrets) {
         if (account == null) return null;
         AccountDto dto = new AccountDto();
         dto.setId(account.getId());
@@ -201,7 +211,7 @@ public class AccountService {
             dto.setProductId(account.getProduct().getId());
             dto.setProductName(account.getProduct().getName());
         }
-        dto.setAccountData(account.getAccountData());
+        dto.setAccountData(revealSecrets ? account.getAccountData() : CredentialMasker.maskAllButFirst(account.getAccountData()));
         dto.setStatus(account.getStatus());
         dto.setImportSource(account.getImportSource());
         dto.setCreatedAt(account.getCreatedAt());

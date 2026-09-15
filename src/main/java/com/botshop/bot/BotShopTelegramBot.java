@@ -115,7 +115,8 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
     private void handleAdminGroupUpdate(Update update) {
         if (update.hasCallbackQuery()) {
             String data = update.getCallbackQuery().getData();
-            if (data != null && (data.startsWith("CONFIRM_ORD_") || data.startsWith("CANCEL_ORD_"))) {
+            // Duyệt "đã nhận tiền" chỉ qua web (mật khẩu + mã GD ngân hàng), không có nút Telegram
+            if (data != null && data.startsWith("CANCEL_ORD_")) {
                 handleCallbackQuery(update);
             }
             return;
@@ -223,9 +224,10 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             productBotHandler.handleProductSelection(this, chatId, messageId, callData);
         } else if (callData.startsWith("BUY_")) {
             productBotHandler.handleBuyProduct(this, chatId, callData);
-        } else if (callData.equals("PAY_BANK")) {
+        } else if (callData.startsWith(OrderBotHandler.PAY_BANK_PREFIX)) {
             orderBotHandler.processBankPayment(this, update);
-        } else if (callData.equals("PAY_WALLET") || callData.equals("PAY_FREE")) {
+        } else if (callData.startsWith(OrderBotHandler.PAY_WALLET_PREFIX)
+                || callData.startsWith(OrderBotHandler.PAY_FREE_PREFIX)) {
             orderBotHandler.processWalletPayment(this, update);
         } else if (callData.equals("PAY_CANCEL")) {
             sessionService.clearSession(chatId);
@@ -240,10 +242,8 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             } catch (Exception ignored) {}
         } else if (callData.equals("WALLET_DEPOSIT")) {
             walletBotHandler.handleDepositRequest(this, chatId);
-        } else if (callData.equals("VOUCHER_INPUT")) {
-            orderBotHandler.handleVoucherRequest(this, chatId);
-        } else if (callData.startsWith("CONFIRM_ORD_")) {
-            orderBotHandler.handleOrderConfirmation(this, update, callData);
+        } else if (callData.startsWith(OrderBotHandler.VOUCHER_INPUT_PREFIX)) {
+            orderBotHandler.handleVoucherRequest(this, chatId, callData);
         } else if (callData.startsWith("CANCEL_ORD_")) {
             orderBotHandler.handleOrderCancellation(this, update, callData);
         } else if (callData.startsWith(OrderHistoryBotHandler.CALLBACK_PAGE_PREFIX)

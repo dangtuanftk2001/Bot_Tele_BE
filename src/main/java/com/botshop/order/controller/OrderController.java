@@ -1,8 +1,11 @@
 package com.botshop.order.controller;
 
 import com.botshop.common.dto.PageResponse;
+import com.botshop.common.security.StepUpAuthService;
+import com.botshop.order.dto.ConfirmOrderRequest;
 import com.botshop.order.dto.OrderDetailDto;
 import com.botshop.order.dto.OrderListDto;
+import com.botshop.order.dto.RefundOrderRequest;
 import com.botshop.order.dto.manual.*;
 import com.botshop.order.entity.OrderTable;
 import com.botshop.order.repository.OrderRepository;
@@ -26,11 +29,19 @@ public class OrderController {
     private final OrderRepository orderRepository;
     private final OrderService orderService;
     private final DeliveryOutboxTxService outboxTxService;
+    private final StepUpAuthService stepUpAuthService;
 
-    public OrderController(OrderRepository orderRepository, OrderService orderService, DeliveryOutboxTxService outboxTxService) {
+    public OrderController(OrderRepository orderRepository, OrderService orderService, DeliveryOutboxTxService outboxTxService,
+                           StepUpAuthService stepUpAuthService) {
         this.orderRepository = orderRepository;
         this.orderService = orderService;
         this.outboxTxService = outboxTxService;
+        this.stepUpAuthService = stepUpAuthService;
+    }
+
+    private static boolean isAdmin(Authentication authentication) {
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> "ADMIN".equals(a.getAuthority()));
     }
 
     @GetMapping
@@ -44,14 +55,24 @@ public class OrderController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<OrderDetailDto> getOrderById(@PathVariable Long id) {
-        return ResponseEntity.ok(orderService.getOrderById(id));
+    public ResponseEntity<OrderDetailDto> getOrderById(@PathVariable Long id, Authentication authentication) {
+        return ResponseEntity.ok(orderService.getOrderById(id, isAdmin(authentication)));
     }
 
+    // Xác nhận đã nhận tiền mà không có giao dịch webhook = giao hàng không thu tiền nếu nhập sai:
+    // chỉ ADMIN + nhập lại mật khẩu + lý do (lưu audit)
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PutMapping("/{orderCode}/confirm")
-    public ResponseEntity<Map<String, String>> confirmOrder(@PathVariable String orderCode) {
-        orderService.confirmPayment(orderCode);
-        return ResponseEntity.ok(Collections.singletonMap("message", "Order confirmed and delivered (if auto)"));
+    public ResponseEntity<Map<String, String>> confirmOrder(@PathVariable String orderCode,
+                                                            @Valid @RequestBody ConfirmOrderRequest request,
+                                                            Authentication authentication) {
+        String adminUsername = authentication.getName();
+        stepUpAuthService.verifyAdmin(adminUsername, request.getAdminPassword(), "CONFIRM_ORDER_PAYMENT");
+        OrderService.ConfirmPaymentResult result = orderService.confirmPaymentManually(orderCode, request.getReason(),
+                request.getBankTransactionRef(), adminUsername);
+        return ResponseEntity.ok(Map.of(
+                "message", "Đã xác nhận thanh toán đơn " + orderCode,
+                "result", result.name()));
     }
 
     @PostMapping("/{id}/retry-delivery")
@@ -75,8 +96,9 @@ public class OrderController {
     public ResponseEntity<ReservedAccountDto> reserveAccount(
             @PathVariable Long orderId,
             @PathVariable Long orderItemId,
-            @Valid @RequestBody ReserveAccountRequest request) {
-        return ResponseEntity.ok(outboxTxService.reserveAccountForItem(orderId, orderItemId, request.accountId()));
+            @Valid @RequestBody ReserveAccountRequest request,
+            Authentication authentication) {
+        return ResponseEntity.ok(outboxTxService.reserveAccountForItem(orderId, orderItemId, request.accountId(), isAdmin(authentication)));
     }
 
     // 3. Bỏ chọn tài khoản (RESERVED -> AVAILABLE)
@@ -113,13 +135,14 @@ public class OrderController {
         return ResponseEntity.ok(Collections.singletonMap("message", "Đã đánh dấu giao thủ công cho đơn hàng #" + id));
     }
 
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("/{id}/refund")
     public ResponseEntity<Map<String, Object>> refundOrder(@PathVariable Long id,
-                                                           @RequestBody(required = false) Map<String, String> body,
+                                                           @Valid @RequestBody RefundOrderRequest request,
                                                            Authentication authentication) {
-        String reason = (body != null) ? body.get("reason") : null;
-        String adminUsername = (authentication != null) ? authentication.getName() : "ADMIN";
-        OrderTable order = orderService.refundPaidOrder(id, reason, adminUsername);
+        String adminUsername = authentication.getName();
+        stepUpAuthService.verifyAdmin(adminUsername, request.getAdminPassword(), "REFUND_ORDER");
+        OrderTable order = orderService.refundPaidOrder(id, request.getReason(), adminUsername);
         return ResponseEntity.ok(Map.of(
                 "message", "Đã hoàn tiền " + String.format("%,d", order.getTotalAmount().longValue()) + "đ vào ví của khách hàng thành công.",
                 "orderCode", order.getOrderCode(),

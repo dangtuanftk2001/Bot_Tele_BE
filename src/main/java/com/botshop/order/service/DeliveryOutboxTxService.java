@@ -3,6 +3,7 @@ package com.botshop.order.service;
 import com.botshop.account.entity.Account;
 import com.botshop.account.repository.AccountRepository;
 import com.botshop.account.service.AccountReservationService;
+import com.botshop.account.util.CredentialMasker;
 import com.botshop.notification.service.NotificationService;
 import com.botshop.order.dto.manual.AvailableAccountDto;
 import com.botshop.order.dto.manual.AvailableAccountPageDto;
@@ -27,7 +28,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 @Slf4j
@@ -62,9 +62,19 @@ public class DeliveryOutboxTxService {
 
     @Transactional
     public void completeDelivery(Long outboxId, String lockToken, boolean success, Long telegramMessageId, String error) {
+        completeDelivery(outboxId, lockToken, success, telegramMessageId, error, false);
+    }
+
+    @Transactional
+    public void completeDelivery(Long outboxId, String lockToken, boolean success, Long telegramMessageId, String error,
+                                 boolean uncertain) {
         DeliveryOutbox outbox = outboxRepository.findByIdForUpdate(outboxId).orElse(null);
         if (outbox == null || !"PROCESSING".equals(outbox.getStatus()) || !lockToken.equals(outbox.getLockToken())) {
             return;
+        }
+        if (!success && uncertain) {
+            // Chỉ bật: một lần timeout từng xảy ra thì khách có thể đã cầm credential, retry thành công sau cũng vậy
+            outbox.setDeliveryUncertain(true);
         }
 
         if (success) {
@@ -85,6 +95,33 @@ public class DeliveryOutboxTxService {
                 orderRepository.save(order);
             }
         } else {
+            if (telegramMessageId != null) {
+                // Ít nhất 1 phần nội dung đã tới khách: không retry (tránh gửi lặp) và không đưa vào FAILED
+                // (FAILED cho phép hoàn 100% trong khi khách đã cầm credential).
+                outbox.setStatus("PARTIAL_SENT_REVIEW_REQUIRED");
+                outbox.setTelegramMessageId(telegramMessageId);
+                outbox.setLastError(error);
+                outbox.setLockToken(null);
+                outbox.setLockedUntil(null);
+                outboxRepository.save(outbox);
+
+                OrderTable order = orderRepository.findByIdForUpdate(outbox.getOrderId()).orElse(null);
+                if (order != null) {
+                    if ("DELIVERY_PENDING".equals(order.getStatus())) {
+                        order.setStatus("DELIVERY_REVIEW_REQUIRED");
+                        orderRepository.save(order);
+                    }
+                    notificationService.createNotification(
+                        "Giao hàng một phần",
+                        "Đơn hàng " + order.getOrderCode() + " mới gửi được một phần nội dung cho khách (" + error
+                                + "). Kiểm tra chat và gửi bù thủ công, KHÔNG hoàn tiền nếu khách đã nhận tài khoản.",
+                        "DELIVERY_FAILED",
+                        order.getOrderCode()
+                    );
+                }
+                return;
+            }
+
             outbox.setRetryCount(outbox.getRetryCount() + 1);
             outbox.setLastError(error);
             outbox.setLockToken(null);
@@ -179,32 +216,18 @@ public class DeliveryOutboxTxService {
         Pageable pageable = PageRequest.of(safePage, safeSize);
         Page<Account> accountPage = accountRepository.findPageByProductIdAndStatus(item.getProduct().getId(), "AVAILABLE", pageable);
 
-        String formatString = item.getProduct() != null ? item.getProduct().getAccountFormat() : null;
-        List<String> schema = (formatString != null && !formatString.trim().isEmpty())
-                ? Arrays.stream(formatString.split("\\|")).map(String::trim).toList()
-                : List.of("Tài khoản", "Mật khẩu");
+        List<String> schema = CredentialMasker.schemaOf(item.getProduct() != null ? item.getProduct().getAccountFormat() : null);
 
-        List<AvailableAccountDto> dtos = accountPage.getContent().stream().map(acc -> {
-            List<String> raw = acc.getAccountData() != null ? acc.getAccountData() : List.of();
-            List<String> masked = new ArrayList<>();
-            for (int i = 0; i < raw.size(); i++) {
-                String field = i < schema.size() ? schema.get(i).toLowerCase() : "";
-                String val = raw.get(i);
-                if (field.contains("pass") || field.contains("mật khẩu") || field.contains("2fa") || field.contains("secret") || field.contains("token")) {
-                    masked.add("••••••••");
-                } else {
-                    masked.add(val);
-                }
-            }
-            return new AvailableAccountDto(acc.getId(), schema, masked);
-        }).toList();
+        List<AvailableAccountDto> dtos = accountPage.getContent().stream()
+                .map(acc -> new AvailableAccountDto(acc.getId(), schema, CredentialMasker.maskSecretFields(acc.getAccountData(), schema)))
+                .toList();
 
         return new AvailableAccountPageDto(dtos, accountPage.getTotalElements(), safePage, safeSize, accountPage.getTotalPages());
     }
 
     // 2. Giữ chỗ tài khoản (Lock Order -> OrderItem -> Account)
     @Transactional
-    public ReservedAccountDto reserveAccountForItem(Long orderId, Long orderItemId, Long accountId) {
+    public ReservedAccountDto reserveAccountForItem(Long orderId, Long orderItemId, Long accountId, boolean revealSecrets) {
         OrderTable order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy đơn hàng #" + orderId));
 
@@ -240,12 +263,13 @@ public class DeliveryOutboxTxService {
         targetAccount.setOrderItem(item);
         accountRepository.save(targetAccount);
 
-        String formatString = item.getProduct() != null ? item.getProduct().getAccountFormat() : null;
-        List<String> schema = (formatString != null && !formatString.trim().isEmpty())
-                ? Arrays.stream(formatString.split("\\|")).map(String::trim).toList()
-                : List.of("Tài khoản", "Mật khẩu");
+        // STAFF không được xem plaintext: nếu không, reserve/release lặp lại sẽ đọc được toàn bộ kho của sản phẩm
+        List<String> schema = CredentialMasker.schemaOf(item.getProduct() != null ? item.getProduct().getAccountFormat() : null);
+        List<String> data = revealSecrets
+                ? targetAccount.getAccountData()
+                : CredentialMasker.maskSecretFields(targetAccount.getAccountData(), schema);
 
-        return new ReservedAccountDto(targetAccount.getId(), item.getId(), schema, targetAccount.getAccountData(), "RESERVED");
+        return new ReservedAccountDto(targetAccount.getId(), item.getId(), schema, data, "RESERVED");
     }
 
     // 3. Bỏ chọn tài khoản (Lock Order -> OrderItem -> Account)
@@ -387,12 +411,13 @@ public class DeliveryOutboxTxService {
             return;
         }
 
-        boolean valid = "AUTO".equalsIgnoreCase(order.getDeliveryMode())
-                && "DELIVERY_FAILED".equals(order.getStatus())
-                && "FAILED".equals(outbox.getStatus());
+        boolean isAuto = "AUTO".equalsIgnoreCase(order.getDeliveryMode());
+        boolean autoFailed = isAuto && "DELIVERY_FAILED".equals(order.getStatus()) && "FAILED".equals(outbox.getStatus());
+        boolean autoPartial = isAuto && "DELIVERY_REVIEW_REQUIRED".equals(order.getStatus())
+                && "PARTIAL_SENT_REVIEW_REQUIRED".equals(outbox.getStatus());
 
-        if (!valid) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Chỉ có thể xử lý giao tay cho đơn AUTO gửi thất bại");
+        if (!autoFailed && !autoPartial) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Chỉ có thể xử lý giao tay cho đơn AUTO gửi thất bại hoặc gửi một phần");
         }
 
         outbox.setStatus("MANUALLY_DELIVERED");

@@ -148,6 +148,34 @@ class DeliveryOutboxTxServiceManualDeliveryTest {
     }
 
     @Test
+    @DisplayName("Lỗi uncertain (timeout): bật cờ deliveryUncertain, vẫn retry")
+    void completeDelivery_uncertainFailure_shouldFlagOutboxAndRetry() {
+        DeliveryOutbox outbox = DeliveryOutbox.builder().id(20L).orderId(1L).status("PROCESSING").lockToken("t").retryCount(0).build();
+        when(outboxRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(outbox));
+
+        service.completeDelivery(20L, "t", false, null, "Read timed out", true);
+
+        assertTrue(outbox.getDeliveryUncertain());
+        assertEquals("PENDING", outbox.getStatus());
+    }
+
+    @Test
+    @DisplayName("Lỗi chắc chắn (403) không bật cờ; cờ đã bật từ trước thì không bị tắt")
+    void completeDelivery_certainFailure_shouldNotClearOrSetFlag() {
+        DeliveryOutbox fresh = DeliveryOutbox.builder().id(20L).orderId(1L).status("PROCESSING").lockToken("t").retryCount(0).build();
+        DeliveryOutbox flagged = DeliveryOutbox.builder().id(21L).orderId(1L).status("PROCESSING").lockToken("t")
+                .retryCount(0).deliveryUncertain(true).build();
+        when(outboxRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(fresh));
+        when(outboxRepository.findByIdForUpdate(21L)).thenReturn(Optional.of(flagged));
+
+        service.completeDelivery(20L, "t", false, null, "blocked", false);
+        service.completeDelivery(21L, "t", false, null, "blocked", false);
+
+        assertFalse(fresh.getDeliveryUncertain());
+        assertTrue(flagged.getDeliveryUncertain());
+    }
+
+    @Test
     @DisplayName("Gửi lại Outbox FAILED của đơn MANUAL: reset PENDING, giữ đơn COMPLETED")
     void retryDelivery_manualCompleted_shouldResetOutboxOnly() {
         order.setStatus("COMPLETED");
@@ -161,5 +189,39 @@ class DeliveryOutboxTxServiceManualDeliveryTest {
         assertEquals(0, outbox.getRetryCount());
         assertEquals("COMPLETED", order.getStatus());
         verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Gửi một phần (có messageId dù thất bại): PARTIAL_SENT_REVIEW_REQUIRED, đơn DELIVERY_REVIEW_REQUIRED, không retry")
+    void completeDelivery_partialSend_shouldNotRetryNorFail() {
+        order.setStatus("DELIVERY_PENDING");
+        order.setDeliveryMode("AUTO");
+        DeliveryOutbox outbox = DeliveryOutbox.builder().id(20L).orderId(1L).status("PROCESSING").lockToken("t").retryCount(0).build();
+        when(outboxRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(outbox));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
+
+        service.completeDelivery(20L, "t", false, 555L, "Telegram send error: timeout");
+
+        assertEquals("PARTIAL_SENT_REVIEW_REQUIRED", outbox.getStatus());
+        assertEquals(555L, outbox.getTelegramMessageId());
+        assertEquals(0, outbox.getRetryCount());
+        assertNull(outbox.getLockToken());
+        assertEquals("DELIVERY_REVIEW_REQUIRED", order.getStatus());
+        verify(notificationService).createNotification(eq("Giao hàng một phần"), contains("KHÔNG hoàn tiền"), eq("DELIVERY_FAILED"), eq("ORD_A1B2C3D4"));
+    }
+
+    @Test
+    @DisplayName("Đơn AUTO gửi một phần: Admin đánh dấu đã giao tay được")
+    void markManuallyDelivered_partialSend_shouldComplete() {
+        order.setStatus("DELIVERY_REVIEW_REQUIRED");
+        order.setDeliveryMode("AUTO");
+        DeliveryOutbox outbox = DeliveryOutbox.builder().id(20L).orderId(1L).status("PARTIAL_SENT_REVIEW_REQUIRED").build();
+        when(outboxRepository.findByOrderIdForUpdate(1L)).thenReturn(Optional.of(outbox));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
+
+        service.markManuallyDelivered(1L, "Đã gửi bù qua chat", "admin");
+
+        assertEquals("MANUALLY_DELIVERED", outbox.getStatus());
+        assertEquals("COMPLETED", order.getStatus());
     }
 }

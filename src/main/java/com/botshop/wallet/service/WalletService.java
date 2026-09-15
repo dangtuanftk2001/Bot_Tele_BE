@@ -21,6 +21,10 @@ import java.util.stream.Collectors;
 @Service
 public class WalletService {
 
+    static final String ADMIN_ADJUST_KEY_PREFIX = "ADMIN_ADJUST:";
+    // Cột idempotency_key VARCHAR(100) = prefix + requestId
+    static final int ADMIN_ADJUST_REQUEST_ID_MAX = 100 - ADMIN_ADJUST_KEY_PREFIX.length();
+
     private final WalletRepository walletRepository;
     private final WalletTransactionRepository transactionRepository;
     private final TelegramCustomerRepository customerRepository;
@@ -91,7 +95,7 @@ public class WalletService {
             WalletTransaction existing = transactionRepository.findByIdempotencyKey(normalizedKey).orElse(null);
             if (existing != null) {
                 log.info("Idempotent deposit request already processed: idempotencyKey={}", normalizedKey);
-                return existing;
+                return requireSameOperation(existing, telegramId, "DEPOSIT", amount, normalizedKey);
             }
         }
 
@@ -101,7 +105,7 @@ public class WalletService {
             WalletTransaction existing = transactionRepository.findByIdempotencyKey(normalizedKey).orElse(null);
             if (existing != null) {
                 log.info("Idempotent deposit request already processed after lock: idempotencyKey={}", normalizedKey);
-                return existing;
+                return requireSameOperation(existing, telegramId, "DEPOSIT", amount, normalizedKey);
             }
         }
 
@@ -135,7 +139,7 @@ public class WalletService {
             WalletTransaction existing = transactionRepository.findByIdempotencyKey(normalizedKey).orElse(null);
             if (existing != null) {
                 log.info("Idempotent refund request already processed: idempotencyKey={}", normalizedKey);
-                return existing;
+                return requireSameOperation(existing, telegramId, "REFUND", amount, normalizedKey);
             }
         }
 
@@ -144,7 +148,7 @@ public class WalletService {
         if (normalizedKey != null) {
             WalletTransaction existing = transactionRepository.findByIdempotencyKey(normalizedKey).orElse(null);
             if (existing != null) {
-                return existing;
+                return requireSameOperation(existing, telegramId, "REFUND", amount, normalizedKey);
             }
         }
 
@@ -206,10 +210,12 @@ public class WalletService {
         if (requestId == null || requestId.trim().isEmpty()) {
             throw new IllegalArgumentException("requestId là bắt buộc để chống điều chỉnh ví trùng lặp");
         }
-        String normalizedRequestId = requestId.trim();
-        if (normalizedRequestId.length() > 100) {
-            throw new IllegalArgumentException("requestId không được vượt quá 100 ký tự");
+        String trimmedRequestId = requestId.trim();
+        if (trimmedRequestId.length() > ADMIN_ADJUST_REQUEST_ID_MAX) {
+            throw new IllegalArgumentException("requestId không được vượt quá " + ADMIN_ADJUST_REQUEST_ID_MAX + " ký tự");
         }
+        // Namespace riêng: requestId do client gửi không được chiếm trước khóa hệ thống (REFUND_ORDER_<id>, SEPAY_DEP_<id>)
+        String normalizedRequestId = ADMIN_ADJUST_KEY_PREFIX + trimmedRequestId;
 
         String expectedType = signedAmount.signum() > 0 ? "ADMIN_ADJUST_ADD" : "ADMIN_ADJUST_SUB";
         WalletTransaction existing = transactionRepository.findByIdempotencyKey(normalizedRequestId).orElse(null);
@@ -275,6 +281,29 @@ public class WalletService {
         if (!sameOperation) {
             throw new IllegalStateException("requestId đã được sử dụng cho một thao tác điều chỉnh ví khác");
         }
+    }
+
+    // Khóa trùng chỉ được trả lại giao dịch cũ khi đúng cùng thao tác; khác ví/loại/số tiền = khóa bị dùng sai
+    private WalletTransaction requireSameOperation(WalletTransaction existing, Long telegramId, String expectedType,
+                                                   BigDecimal amount, String idempotencyKey) {
+        Long existingTelegramId = existing.getWallet() != null && existing.getWallet().getCustomer() != null
+                ? existing.getWallet().getCustomer().getTelegramId()
+                : null;
+        boolean sameOperation = java.util.Objects.equals(existingTelegramId, telegramId)
+                && expectedType.equals(existing.getType())
+                && existing.getAmount() != null
+                && existing.getAmount().compareTo(amount) == 0;
+        if (!sameOperation) {
+            log.error("IDEMPOTENCY_KEY_CONFLICT key={} expectedType={} existingType={} telegramId={} existingTelegramId={}",
+                    idempotencyKey, expectedType, existing.getType(), telegramId, existingTelegramId);
+            throw new IllegalStateException("Khóa chống trùng " + idempotencyKey + " đã được dùng cho một giao dịch ví khác");
+        }
+        return existing;
+    }
+
+    // Mã nạp chỉ 8 hex và webhook khớp theo mã (findFirst...OrderByIdAsc): trùng mã = tiền vào ví người tạo trước
+    public boolean referenceCodeExists(String referenceCode) {
+        return transactionRepository.existsByReferenceCode(referenceCode);
     }
 
     public BigDecimal getBalance(Long telegramId) {

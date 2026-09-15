@@ -2,6 +2,9 @@ package com.botshop.order.service;
 
 import com.botshop.account.entity.Account;
 import com.botshop.account.repository.AccountRepository;
+import com.botshop.account.util.CredentialMasker;
+import com.botshop.common.exception.BusinessException;
+import com.botshop.common.exception.ResourceNotFoundException;
 import com.botshop.common.dto.PageResponse;
 import com.botshop.customer.repository.TelegramCustomerRepository;
 import com.botshop.customer.entity.TelegramCustomer;
@@ -59,6 +62,7 @@ public class OrderService {
     private final TelegramCustomerRepository customerRepository;
     private final com.botshop.voucher.service.VoucherService voucherService;
     private final DeliveryContentBuilder deliveryContentBuilder;
+    private final com.botshop.common.security.StepUpAuthService stepUpAuthService;
 
     public OrderService(OrderRepository orderRepository,
                         OrderItemRepository orderItemRepository,
@@ -71,7 +75,8 @@ public class OrderService {
                         com.botshop.account.service.AccountReservationService accountReservationService,
                         TelegramCustomerRepository customerRepository,
                         com.botshop.voucher.service.VoucherService voucherService,
-                        DeliveryContentBuilder deliveryContentBuilder) {
+                        DeliveryContentBuilder deliveryContentBuilder,
+                        com.botshop.common.security.StepUpAuthService stepUpAuthService) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.accountRepository = accountRepository;
@@ -84,6 +89,7 @@ public class OrderService {
         this.customerRepository = customerRepository;
         this.voucherService = voucherService;
         this.deliveryContentBuilder = deliveryContentBuilder;
+        this.stepUpAuthService = stepUpAuthService;
     }
 
     @Transactional(readOnly = true)
@@ -99,28 +105,26 @@ public class OrderService {
     }
 
     @Transactional(readOnly = true)
-    public OrderDetailDto getOrderById(Long id) {
+    public OrderDetailDto getOrderById(Long id, boolean revealSecrets) {
         OrderTable order = orderRepository.findById(id).orElseThrow(() -> new RuntimeException("Order not found"));
-        return convertToDetailDto(order);
+        return convertToDetailDto(order, revealSecrets);
     }
 
-    private OrderDetailDto convertToDetailDto(OrderTable order) {
+    // revealSecrets=false (STAFF): che credential để không đọc được kho qua chi tiết đơn
+    private OrderDetailDto convertToDetailDto(OrderTable order, boolean revealSecrets) {
         List<OrderItemDto> itemDtos = new ArrayList<>();
         List<OrderItem> items = orderItemRepository.findByOrderIdOrderByIdAsc(order.getId());
         for (OrderItem item : items) {
             List<Account> accounts = accountRepository.findByOrderItemId(item.getId());
-            
+
             // 1. deliveredAccounts: Chỉ lấy các tài khoản đã SOLD
             List<List<String>> deliveredData = accounts.stream()
                     .filter(acc -> "SOLD".equals(acc.getStatus()))
-                    .map(Account::getAccountData)
+                    .map(acc -> revealSecrets ? acc.getAccountData() : CredentialMasker.maskAllButFirst(acc.getAccountData()))
                     .collect(java.util.stream.Collectors.toList());
 
             // 2. reservedAccounts: Lấy các tài khoản đang RESERVED
-            String formatString = item.getProduct() != null ? item.getProduct().getAccountFormat() : null;
-            List<String> schema = (formatString != null && !formatString.trim().isEmpty())
-                    ? java.util.Arrays.stream(formatString.split("\\|")).map(String::trim).toList()
-                    : List.of("Tài khoản", "Mật khẩu");
+            List<String> schema = CredentialMasker.schemaOf(item.getProduct() != null ? item.getProduct().getAccountFormat() : null);
 
             List<com.botshop.order.dto.manual.ReservedAccountDto> reservedDtos = accounts.stream()
                     .filter(acc -> "RESERVED".equals(acc.getStatus()))
@@ -128,7 +132,7 @@ public class OrderService {
                             acc.getId(),
                             item.getId(),
                             schema,
-                            acc.getAccountData(),
+                            revealSecrets ? acc.getAccountData() : CredentialMasker.maskSecretFields(acc.getAccountData(), schema),
                             "RESERVED"
                     ))
                     .collect(java.util.stream.Collectors.toList());
@@ -281,6 +285,49 @@ public class OrderService {
         }
     }
 
+    // Duyệt tay "đã nhận tiền" (chỉ web Admin, đã qua step-up): bắt buộc mã GD ngân hàng unique + lý do + audit,
+    // chỉ cho đơn chuyển khoản
+    @Transactional
+    public ConfirmPaymentResult confirmPaymentManually(String orderCode, String reason, String bankTransactionRef,
+                                                       String adminUsername) {
+        String normalizedRef = bankTransactionRef != null ? bankTransactionRef.trim().toUpperCase() : "";
+        if (normalizedRef.isEmpty()) {
+            throw new BusinessException("Vui lòng nhập mã giao dịch ngân hàng đã đối chiếu");
+        }
+
+        OrderTable order = orderRepository.findByOrderCodeForUpdate(orderCode)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn " + orderCode));
+        if (!"BANK_TRANSFER".equals(order.getPaymentMethod())) {
+            throw new BusinessException("Chỉ được duyệt tay đơn chuyển khoản ngân hàng");
+        }
+        // Kiểm tra sớm để báo lỗi rõ ràng; uk_order_manual_payment_ref là chốt chặn cuối khi 2 Admin duyệt đồng thời
+        if (orderRepository.existsByManualPaymentRef(normalizedRef)) {
+            throw new BusinessException("Mã giao dịch " + normalizedRef + " đã được dùng để duyệt một đơn khác");
+        }
+
+        // Đánh dấu trước confirmPayment: webhook cùng mã đơn đến sau sẽ đi đối soát thay vì tự cộng ví
+        order.setPaymentConfirmedManually(true);
+        order.setManualPaymentRef(normalizedRef);
+
+        // Cùng transaction + cùng persistence context: confirmPayment lock lại đúng entity này
+        ConfirmPaymentResult result = confirmPayment(orderCode);
+        if (result == ConfirmPaymentResult.ALREADY_PROCESSED) {
+            throw new BusinessException("Đơn không còn ở trạng thái chờ thanh toán");
+        }
+
+        String trimmedReason = reason != null ? reason.trim() : "";
+        String note = "[DUYỆT TAY] " + adminUsername + " xác nhận đã nhận tiền. Mã GD: " + normalizedRef
+                + ". Lý do: " + trimmedReason;
+        String existing = order.getAdminNote();
+        order.setAdminNote(existing == null || existing.isBlank() ? note : existing + "\n\n" + note);
+        orderRepository.save(order);
+
+        stepUpAuthService.audit(adminUsername, "CONFIRM_ORDER_PAYMENT", orderCode,
+                String.format("Tổng %,dđ. Mã GD: %s. Kết quả: %s. Lý do: %s",
+                        order.getTotalAmount().longValue(), normalizedRef, result.name(), trimmedReason));
+        return result;
+    }
+
     @Transactional
     public OrderTable refundPaidOrder(Long orderId, String reason, String adminUsername) {
         // 1. Lock DeliveryOutbox FIRST (matching lock ordering of worker and other services)
@@ -298,9 +345,19 @@ public class OrderService {
         // 3. Reject refund if Outbox is in active or delivered state
         if (outbox != null) {
             String outboxStatus = outbox.getStatus();
-            if ("PENDING".equals(outboxStatus) || "PROCESSING".equals(outboxStatus) || "SENT".equals(outboxStatus) || "SENT_REVIEW_REQUIRED".equals(outboxStatus)) {
+            if ("PENDING".equals(outboxStatus) || "PROCESSING".equals(outboxStatus) || "SENT".equals(outboxStatus)
+                    || "SENT_REVIEW_REQUIRED".equals(outboxStatus) || "PARTIAL_SENT_REVIEW_REQUIRED".equals(outboxStatus)) {
                 throw new IllegalStateException("Không thể hoàn tiền khi giao dịch gửi hàng đang ở trạng thái: " + outboxStatus + ". Vui lòng chờ hoàn tất hoặc kiểm tra lại!");
             }
+        }
+
+        boolean outboxFailed = outbox != null && "FAILED".equals(outbox.getStatus());
+
+        // 3b. Từng có lần gửi lỗi mạng/timeout: Telegram có thể đã giao credential -> không cho hoàn 100%
+        if (outboxFailed && Boolean.TRUE.equals(outbox.getDeliveryUncertain())) {
+            throw new IllegalStateException("Lần gửi hàng trước bị lỗi mạng/timeout nên khách CÓ THỂ đã nhận tài khoản. "
+                    + "Hãy kiểm tra chat với khách rồi Gửi lại hoặc Đánh dấu đã giao tay. "
+                    + "Nếu chắc chắn khách chưa nhận, dùng Điều chỉnh ví (có mật khẩu và lý do).");
         }
 
         // 4. Validate refundable order statuses (DELIVERY_PENDING is strictly excluded)
@@ -311,14 +368,18 @@ public class OrderService {
                 "DELIVERY_REVIEW_REQUIRED"
         );
 
-        if (!refundableStatuses.contains(currentStatus)) {
+        // Đơn MANUAL được chốt COMPLETED trước khi bot gửi; gửi thất bại hẳn (không uncertain) = khách chưa nhận hàng
+        boolean manualCompletedUndelivered = "MANUAL".equalsIgnoreCase(order.getDeliveryMode())
+                && "COMPLETED".equals(currentStatus) && outboxFailed;
+
+        if (!refundableStatuses.contains(currentStatus) && !manualCompletedUndelivered) {
             throw new IllegalStateException("Không thể hoàn tiền đơn hàng đang ở trạng thái: " + currentStatus);
         }
 
         // 5. Additional check for AUTO mode
         boolean isAuto = "AUTO".equalsIgnoreCase(order.getDeliveryMode());
         if (isAuto) {
-            boolean isOutboxFailed = (outbox != null && "FAILED".equals(outbox.getStatus()));
+            boolean isOutboxFailed = outboxFailed;
             boolean isReviewWithoutOutbox = (outbox == null && ("PAID_REVIEW_REQUIRED".equals(currentStatus) || "DELIVERY_REVIEW_REQUIRED".equals(currentStatus)));
             if (!isOutboxFailed && !isReviewWithoutOutbox) {
                 throw new IllegalStateException("Đơn hàng AUTO chỉ được hoàn tiền khi gửi hàng thất bại (FAILED) hoặc đơn ở diện kiểm tra chưa khởi tạo gửi");
@@ -346,7 +407,8 @@ public class OrderService {
         List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
         if (items != null) {
             for (OrderItem item : items) {
-                if (isAuto) {
+                if (isAuto || manualCompletedUndelivered) {
+                    // manualCompletedUndelivered: credential đã nằm trong nội dung gửi (SOLD) -> cách ly, không hoàn tồn kho số
                     List<Account> accounts = accountRepository.findByOrderItemIdForUpdate(item.getId());
                     for (Account acc : accounts) {
                         if ("SOLD".equals(acc.getStatus())) {
@@ -378,13 +440,14 @@ public class OrderService {
         String idempotencyKey = "REFUND_ORDER_" + order.getId();
         String refundReason = "Hoàn tiền đơn " + order.getOrderCode() + (reason != null && !reason.trim().isEmpty() ? (": " + reason.trim()) : " (Bởi Admin " + (adminUsername != null ? adminUsername : "") + ")");
 
-        WalletTransaction refundTx = walletService.refundToWallet(
-                customerTelegramId,
-                refundAmount,
-                order,
-                idempotencyKey,
-                refundReason
-        );
+        // Đơn 0đ (voucher miễn phí): không có tiền để hoàn nhưng vẫn phải hoàn kho + lượt voucher
+        boolean hasMoneyToRefund = refundAmount != null && refundAmount.signum() > 0;
+        WalletTransaction refundTx = hasMoneyToRefund
+                ? walletService.refundToWallet(customerTelegramId, refundAmount, order, idempotencyKey, refundReason)
+                : null;
+        if (!hasMoneyToRefund) {
+            refundAmount = BigDecimal.ZERO;
+        }
 
         order.setStatus("REFUNDED");
         String refundNote = reason != null && !reason.trim().isEmpty() ? reason.trim() : "Đã hoàn tiền vào ví bởi " + (adminUsername != null ? adminUsername : "Admin");
@@ -409,6 +472,8 @@ public class OrderService {
         sendRefundTelegramNotification(customerTelegramId, order.getOrderCode(), refundAmount, reason, refundTx,
                 releasedVoucherUsages > 0, releasedVoucherCode);
 
+        stepUpAuthService.audit(adminUsername, "REFUND_ORDER", order.getOrderCode(),
+                String.format("Hoàn %,dđ vào ví telegramId %d. Lý do: %s", refundAmount.longValue(), customerTelegramId, reason));
         return order;
     }
 

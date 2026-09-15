@@ -75,7 +75,36 @@ class TelegramDeliverySenderTest {
 
         assertFalse(result.success());
         assertTrue(result.error().contains("blocked"));
+        assertFalse(result.uncertain(), "403 là chắc chắn chưa gửi");
         verify(gateway, times(1)).sendMessage(any(SendMessage.class));
+    }
+
+    @Test
+    @DisplayName("Lỗi mạng/timeout hoặc 5xx: đánh dấu uncertain (Telegram có thể đã giao tin)")
+    void sendDelivery_networkOrServerError_shouldBeUncertain() {
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway);
+
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(TelegramSendResult.fail(null, "Read timed out"));
+        TelegramDeliverySender.Result timeout = sender.sendDelivery(123L, "abc");
+
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(TelegramSendResult.fail(502, "Bad Gateway"));
+        TelegramDeliverySender.Result serverError = sender.sendDelivery(123L, "abc");
+
+        assertFalse(timeout.success());
+        assertTrue(timeout.uncertain());
+        assertTrue(serverError.uncertain());
+    }
+
+    @Test
+    @DisplayName("429 và bot chưa chạy: chắc chắn chưa gửi, không uncertain")
+    void sendDelivery_rateLimitedOrBotDown_shouldNotBeUncertain() {
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway);
+
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(TelegramSendResult.fail(429, "Too Many Requests"));
+        assertFalse(sender.sendDelivery(123L, "abc").uncertain());
+
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(TelegramSendResult.botNotAvailable("down"));
+        assertFalse(sender.sendDelivery(123L, "abc").uncertain());
     }
 
     @Test

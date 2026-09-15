@@ -140,10 +140,12 @@ public class AuthService {
 
         LocalDateTime now = now();
         String[] failure = new String[1];
+        boolean[] verified = new boolean[1];
         byte[] submitted = (request.getOtp() != null ? request.getOtp().trim() : "").getBytes(StandardCharsets.UTF_8);
 
-        // compute() khóa theo key -> tăng failedAttempts atomic khi nhiều request đoán OTP song song
-        OtpData verified = otpCache.compute(key, (k, data) -> {
+        // compute() khóa theo key -> tăng failedAttempts atomic khi nhiều request đoán OTP song song.
+        // OTP đúng bị xóa NGAY trong compute (trả null): request song song thứ hai cùng mã sẽ thấy data == null.
+        otpCache.compute(key, (k, data) -> {
             if (data == null) {
                 failure[0] = "Mã OTP không hợp lệ hoặc không tồn tại.";
                 return null;
@@ -161,10 +163,11 @@ public class AuthService {
                 failure[0] = "Mã OTP không chính xác. Bạn còn " + (MAX_WRONG_OTP_PER_CODE - data.failedAttempts) + " lần thử.";
                 return data;
             }
-            return data;
+            verified[0] = true;
+            return null; // Dùng một lần
         });
 
-        if (failure[0] != null) {
+        if (failure[0] != null || !verified[0]) {
             rateLimiter.recordFailedAttempt(verifyLimitKey);
             throw new BusinessException(failure[0]);
         }
@@ -173,10 +176,10 @@ public class AuthService {
                 .orElseThrow(() -> new BusinessException("Mã OTP không hợp lệ hoặc không tồn tại."));
 
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        // Reset mật khẩu (thường do nghi lộ) phải thu hồi mọi phiên cũ
+        user.bumpTokenVersion();
         userRepository.save(user);
 
-        // Clear OTP after successful reset (chỉ xóa đúng mã vừa dùng)
-        otpCache.remove(key, verified);
         rateLimiter.reset(verifyLimitKey);
     }
 }

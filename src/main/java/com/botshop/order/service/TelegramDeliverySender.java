@@ -21,7 +21,12 @@ import java.util.Locale;
 @Component
 public class TelegramDeliverySender {
 
-    public record Result(boolean success, Long lastMessageId, String error) {}
+    // uncertain=true: lỗi mạng/timeout/5xx, Telegram có thể đã giao tin dù không trả messageId
+    public record Result(boolean success, Long lastMessageId, String error, boolean uncertain) {
+        public Result(boolean success, Long lastMessageId, String error) {
+            this(success, lastMessageId, error, false);
+        }
+    }
 
     record Part(String text, boolean html) {}
 
@@ -59,7 +64,7 @@ public class TelegramDeliverySender {
                     continue;
                 }
                 if (!isFormatError(result)) {
-                    return new Result(false, lastMessageId, "Telegram send error: " + result.getErrorMessage());
+                    return failure(lastMessageId, result);
                 }
                 log.warn("Telegram từ chối HTML cho chat {} ({}), chuyển sang gửi plain text", chatId, result.getErrorMessage());
                 plainText = htmlToPlain(part.text());
@@ -68,12 +73,18 @@ public class TelegramDeliverySender {
             for (String plain : splitPlain(plainText)) {
                 TelegramSendResult result = sendMessage(chatId, plain, false);
                 if (!result.isSuccess()) {
-                    return new Result(false, lastMessageId, "Telegram send error: " + result.getErrorMessage());
+                    return failure(lastMessageId, result);
                 }
                 lastMessageId = messageIdOf(result, lastMessageId);
             }
         }
         return new Result(true, lastMessageId, null);
+    }
+
+    private Result failure(Long lastMessageId, TelegramSendResult result) {
+        boolean uncertain = result.getStatus() == TelegramSendResult.Status.NETWORK_ERROR
+                || result.getStatus() == TelegramSendResult.Status.SERVER_ERROR;
+        return new Result(false, lastMessageId, "Telegram send error: " + result.getErrorMessage(), uncertain);
     }
 
     private TelegramSendResult sendMessage(Long chatId, String text, boolean html) {

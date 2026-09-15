@@ -131,6 +131,12 @@ public class AuthController {
                     .body(java.util.Map.of("message", "Tài khoản đã bị khóa hoặc vô hiệu hóa"));
             }
 
+            // 4b. Token bị thu hồi (đổi mật khẩu / đổi quyền / khóa) -> không cấp access token mới
+            if (!user.matchesTokenVersion(SecurityUtil.tokenVersionClaim(jwt))) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
+                    .body(java.util.Map.of("message", "Phiên đăng nhập đã bị thu hồi, vui lòng đăng nhập lại"));
+            }
+
             // 5. Cấp Access Token mới (30 phút)
             String newAccessToken = securityUtil.createAccessToken(username, user);
             return ResponseEntity.ok(java.util.Map.of("token", newAccessToken));

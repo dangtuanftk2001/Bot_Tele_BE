@@ -17,7 +17,6 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 import org.telegram.telegrambots.meta.bots.AbsSender;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 
-import com.botshop.order.entity.OrderTable;
 import com.botshop.user.User;
 import com.botshop.user.UserRepository;
 
@@ -236,41 +235,4 @@ public class BotMessageSender {
         }
     }
 
-    public void notifyAdminNewOrder(AbsSender sender, OrderTable order) {
-        Long adminId = botConfig.getAdminChatId();
-        if (adminId != null && adminId != 0) {
-            String adminMsg = "🔔 **ĐƠN HÀNG MỚI**\n\n" + "Mã đơn: `" + order.getOrderCode() + "`\n" + "Khách hàng: "
-                    + order.getCustomer().getFirstName() + " (@" + order.getCustomer().getUsername() + ")\n"
-                    + "Tổng tiền: **" + order.getTotalAmount() + "đ**\n" + "Phương thức: " + order.getPaymentMethod()
-                    + "\n" + "Loại giao hàng: " + order.getDeliveryMode();
-
-            InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
-            List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
-            List<InlineKeyboardButton> row1 = new ArrayList<>();
-
-            InlineKeyboardButton confirmBtn = new InlineKeyboardButton();
-            confirmBtn.setText("✅ Xác nhận đã thanh toán");
-            confirmBtn.setCallbackData("CONFIRM_ORD_" + order.getOrderCode());
-            row1.add(confirmBtn);
-
-            rowsInline.add(row1);
-            markupInline.setKeyboard(rowsInline);
-
-            SendMessage message = new SendMessage();
-            message.setChatId(String.valueOf(adminId));
-            message.setText(adminMsg);
-            message.setParseMode("Markdown");
-            message.setReplyMarkup(markupInline);
-
-            try {
-                if (sender != null) {
-                    sender.execute(message);
-                } else {
-                    telegramGateway.sendMessage(message);
-                }
-            } catch (Exception e) {
-                System.err.println("Lỗi gửi thông báo cho admin: " + e.getMessage());
-            }
-        }
-    }
 }

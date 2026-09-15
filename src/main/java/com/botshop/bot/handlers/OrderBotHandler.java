@@ -38,6 +38,16 @@ import lombok.extern.slf4j.Slf4j;
 @Component
 public class OrderBotHandler {
 
+    // Nút thanh toán mang nonce của tin xác nhận: bấm nút ở tin cũ (sản phẩm/số lượng khác) không được mua
+    // theo session hiện tại, và double-tap cùng nút sinh cùng checkoutRequestId -> chỉ 1 đơn.
+    public static final String PAY_BANK_PREFIX = "PAY_BANK:";
+    public static final String PAY_WALLET_PREFIX = "PAY_WALLET:";
+    public static final String PAY_FREE_PREFIX = "PAY_FREE:";
+    public static final String VOUCHER_INPUT_PREFIX = "VOUCHER_INPUT:";
+
+    static final String STALE_CHECKOUT_MESSAGE = "⚠️ Tin nhắn này đã cũ hoặc phiên giao dịch đã hết hạn. "
+            + "Vui lòng chọn lại sản phẩm để đặt đơn mới.";
+
     private final ProductRepository productRepository;
     private final ProductService productService;
     private final BotSessionService sessionService;
@@ -127,7 +137,9 @@ public class OrderBotHandler {
 
             BigDecimal totalAmount = product.getPrice().multiply(BigDecimal.valueOf(quantity));
             session.setQuantity(quantity);
+            session.setVoucherCode(null);
             session.setState(SessionState.IDLE);
+            String nonce = issueCheckoutNonce(session);
             sessionService.updateSession(chatId, session);
 
             String formattedTotal = String.format("%,d", totalAmount.longValue());
@@ -143,19 +155,19 @@ public class OrderBotHandler {
             List<InlineKeyboardButton> row1 = new ArrayList<>();
             InlineKeyboardButton bankButton = new InlineKeyboardButton();
             bankButton.setText("🏦 Chuyển khoản Ngân hàng");
-            bankButton.setCallbackData("PAY_BANK");
+            bankButton.setCallbackData(PAY_BANK_PREFIX + nonce);
             row1.add(bankButton);
 
             List<InlineKeyboardButton> row2 = new ArrayList<>();
             InlineKeyboardButton walletButton = new InlineKeyboardButton();
             walletButton.setText("💳 Thanh toán qua Ví Bot");
-            walletButton.setCallbackData("PAY_WALLET");
+            walletButton.setCallbackData(PAY_WALLET_PREFIX + nonce);
             row2.add(walletButton);
 
             List<InlineKeyboardButton> row3 = new ArrayList<>();
             InlineKeyboardButton voucherButton = new InlineKeyboardButton();
             voucherButton.setText("🎟️ Nhập mã giảm giá");
-            voucherButton.setCallbackData("VOUCHER_INPUT");
+            voucherButton.setCallbackData(VOUCHER_INPUT_PREFIX + nonce);
             row3.add(voucherButton);
 
             List<InlineKeyboardButton> row4 = new ArrayList<>();
@@ -187,10 +199,9 @@ public class OrderBotHandler {
         }
     }
 
-    public void handleVoucherRequest(AbsSender sender, long chatId) {
-        UserSession session = sessionService.getSession(chatId);
-        if (session.getProductId() == null || session.getQuantity() == null) {
-            messageSender.sendMessageToUser(sender, chatId, "Phiên giao dịch đã hết hạn, vui lòng đặt lại đơn hàng.");
+    public void handleVoucherRequest(AbsSender sender, long chatId, String callData) {
+        UserSession session = requireFreshSession(sender, chatId, callData);
+        if (session == null) {
             return;
         }
 
@@ -257,6 +268,8 @@ public class OrderBotHandler {
                     product.getId(), subtotal);
             session.setVoucherCode(code);
             session.setState(SessionState.IDLE);
+            // Nonce mới: nút ở tin xác nhận chưa áp mã trở thành tin cũ
+            String nonce = issueCheckoutNonce(session);
             sessionService.updateSession(chatId, session);
 
             BigDecimal finalTotal = subtotal.subtract(discount);
@@ -283,7 +296,7 @@ public class OrderBotHandler {
                 List<InlineKeyboardButton> row1 = new ArrayList<>();
                 InlineKeyboardButton freeButton = new InlineKeyboardButton();
                 freeButton.setText("🎁 Nhận tài khoản ngay (0đ)");
-                freeButton.setCallbackData("PAY_FREE");
+                freeButton.setCallbackData(PAY_FREE_PREFIX + nonce);
                 row1.add(freeButton);
 
                 List<InlineKeyboardButton> row2 = new ArrayList<>();
@@ -298,13 +311,13 @@ public class OrderBotHandler {
                 List<InlineKeyboardButton> row1 = new ArrayList<>();
                 InlineKeyboardButton bankButton = new InlineKeyboardButton();
                 bankButton.setText("🏦 Chuyển khoản Ngân hàng");
-                bankButton.setCallbackData("PAY_BANK");
+                bankButton.setCallbackData(PAY_BANK_PREFIX + nonce);
                 row1.add(bankButton);
 
                 List<InlineKeyboardButton> row2 = new ArrayList<>();
                 InlineKeyboardButton walletButton = new InlineKeyboardButton();
                 walletButton.setText("💳 Thanh toán qua Ví Bot");
-                walletButton.setCallbackData("PAY_WALLET");
+                walletButton.setCallbackData(PAY_WALLET_PREFIX + nonce);
                 row2.add(walletButton);
 
                 List<InlineKeyboardButton> row3 = new ArrayList<>();
@@ -344,14 +357,15 @@ public class OrderBotHandler {
         long chatId = update.getCallbackQuery().getMessage().getChatId();
         long messageId = update.getCallbackQuery().getMessage().getMessageId();
 
-        messageSender.editMessage(sender, chatId, messageId,
-                "⏳ Đang tạo mã QR thanh toán, vui lòng chờ trong giây lát...", null);
-
-        UserSession session = sessionService.getSession(chatId);
-        if (session.getProductId() == null || session.getQuantity() == null) {
-            messageSender.sendMessageToUser(sender, chatId, "Phiên giao dịch đã hết hạn, vui lòng đặt lại đơn hàng.");
+        // Kiểm tra trước khi sửa tin: tin cũ phải giữ nguyên để khách còn đọc được
+        String callData = update.getCallbackQuery().getData();
+        UserSession session = requireFreshSession(sender, chatId, callData);
+        if (session == null) {
             return;
         }
+
+        messageSender.editMessage(sender, chatId, messageId,
+                "⏳ Đang tạo mã QR thanh toán, vui lòng chờ trong giây lát...", null);
 
         Product product = productRepository.findById(session.getProductId()).orElse(null);
         int availableStock = productService.getAvailableStock(product);
@@ -370,11 +384,15 @@ public class OrderBotHandler {
             return customerRepository.save(newCustomer);
         });
 
-        String checkoutRequestId = update.getCallbackQuery().getId();
         OrderTable order;
         try {
-            order = checkoutFacade.checkout(chatId, product.getId(), session.getQuantity(), "BANK_TRANSFER",
-                    checkoutRequestId, session.getVoucherCode());
+            CheckoutFacade.CheckoutResult result = checkoutFacade.checkoutOnce(chatId, product.getId(),
+                    session.getQuantity(), "BANK_TRANSFER", checkoutRequestId(chatId, callData),
+                    session.getVoucherCode());
+            if (result.duplicate()) {
+                return; // Lượt bấm trước đã tạo đơn và gửi QR
+            }
+            order = result.order();
         } catch (Exception e) {
             messageSender.sendMessageToUser(sender, chatId, "❌ Lỗi tạo đơn hàng: " + e.getMessage());
             return;
@@ -451,14 +469,14 @@ public class OrderBotHandler {
         long chatId = update.getCallbackQuery().getMessage().getChatId();
         long messageId = update.getCallbackQuery().getMessage().getMessageId();
 
-        messageSender.editMessage(sender, chatId, messageId,
-                "⏳ Đang xử lý thanh toán ví, vui lòng chờ trong giây lát...", null);
-
-        UserSession session = sessionService.getSession(chatId);
-        if (session.getProductId() == null || session.getQuantity() == null) {
-            messageSender.sendMessageToUser(sender, chatId, "Phiên giao dịch đã hết hạn, vui lòng đặt lại đơn hàng.");
+        String callData = update.getCallbackQuery().getData();
+        UserSession session = requireFreshSession(sender, chatId, callData);
+        if (session == null) {
             return;
         }
+
+        messageSender.editMessage(sender, chatId, messageId,
+                "⏳ Đang xử lý thanh toán ví, vui lòng chờ trong giây lát...", null);
 
         Product product = productRepository.findById(session.getProductId()).orElse(null);
         if (product == null) {
@@ -483,11 +501,14 @@ public class OrderBotHandler {
             return customerRepository.save(newCustomer);
         });
 
-        String checkoutRequestId = update.getCallbackQuery().getId();
         OrderTable order;
         try {
-            order = checkoutFacade.checkout(chatId, product.getId(), session.getQuantity(), "WALLET", checkoutRequestId,
-                    session.getVoucherCode());
+            CheckoutFacade.CheckoutResult result = checkoutFacade.checkoutOnce(chatId, product.getId(),
+                    session.getQuantity(), "WALLET", checkoutRequestId(chatId, callData), session.getVoucherCode());
+            if (result.duplicate()) {
+                return; // Lượt bấm trước đã trừ ví và báo khách
+            }
+            order = result.order();
         } catch (Exception e) {
             log.error("Lỗi thanh toán ví: telegramId={}, productId={}, quantity={}",
                     chatId, session.getProductId(), session.getQuantity(), e);
@@ -515,33 +536,34 @@ public class OrderBotHandler {
                 order.getOrderCode());
     }
 
-    public void handleOrderConfirmation(AbsSender sender, Update update, String callData) {
-        Long clickerId = update.getCallbackQuery().getFrom().getId();
-        if (!botConfig.isAdminUser(clickerId)) {
-            messageSender.sendMessageToUser(sender, clickerId, "⛔ Bạn không có quyền Admin để duyệt đơn hàng này!");
-            return;
+    private String issueCheckoutNonce(UserSession session) {
+        String nonce = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        session.setCheckoutNonce(nonce);
+        return nonce;
+    }
+
+    static String nonceOf(String callData) {
+        if (callData == null) {
+            return null;
         }
+        int separator = callData.indexOf(':');
+        return separator >= 0 && separator < callData.length() - 1 ? callData.substring(separator + 1) : null;
+    }
 
-        String orderCode = callData.substring("CONFIRM_ORD_".length());
-        OrderService.ConfirmPaymentResult result = orderService.confirmPayment(orderCode);
-        // xóa thông báo duyệt đơn hàng
-        OrderTable order = orderRepository.findByOrderCode(orderCode).orElse(null);
-        if (order != null && order.getCustomerTelegramId() != null && order.getTelegramMessageId() != null) {
-            messageSender.deleteMessage(sender, order.getCustomerTelegramId(), order.getTelegramMessageId());
+    static String checkoutRequestId(long chatId, String callData) {
+        return "CHK_" + chatId + "_" + nonceOf(callData);
+    }
+
+    // null = tin nhắn cũ hoặc phiên hết hạn (đã báo khách)
+    private UserSession requireFreshSession(AbsSender sender, long chatId, String callData) {
+        UserSession session = sessionService.getSession(chatId);
+        String nonce = nonceOf(callData);
+        if (session.getProductId() == null || session.getQuantity() == null
+                || nonce == null || !nonce.equals(session.getCheckoutNonce())) {
+            messageSender.sendMessageToUser(sender, chatId, STALE_CHECKOUT_MESSAGE);
+            return null;
         }
-        long chatId = update.getCallbackQuery().getMessage().getChatId();
-        long messageId = update.getCallbackQuery().getMessage().getMessageId();
-
-        String statusMessage = switch (result) {
-            case DELIVERY_PENDING -> "✅ Đã xác nhận thanh toán đơn " + orderCode + ". Hệ thống đang tự động giao hàng!";
-            case MANUAL_PENDING ->
-                "✅ Đã xác nhận thanh toán đơn " + orderCode + " (Chế độ thủ công). Vui lòng gửi hàng cho khách!";
-            case REVIEW_REQUIRED -> "⚠️ Đơn " + orderCode
-                    + " thanh toán thành công nhưng thiếu tài khoản khả dụng. Vui lòng kiểm tra mục Sự kiện thanh toán!";
-            case ALREADY_PROCESSED -> "ℹ️ Đơn hàng " + orderCode + " đã được xử lý trước đó.";
-        };
-
-        messageSender.editMessage(sender, chatId, messageId, statusMessage, null);
+        return session;
     }
 
     public void handleOrderCancellation(AbsSender sender, Update update, String callData) {

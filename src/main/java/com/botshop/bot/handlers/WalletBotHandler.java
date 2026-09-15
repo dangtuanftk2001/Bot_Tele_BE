@@ -80,6 +80,10 @@ public class WalletBotHandler {
     public void handleDepositInput(AbsSender sender, long chatId, String messageText, UserSession session, Update update) {
         try {
             BigDecimal amount = new BigDecimal(messageText.trim());
+            if (amount.stripTrailingZeros().scale() > 0) {
+                messageSender.sendMessageToUser(sender, chatId, "Số tiền nạp phải là số đồng nguyên (VD: 50000).");
+                return;
+            }
             if (amount.compareTo(BigDecimal.valueOf(10000)) < 0) {
                 messageSender.sendMessageToUser(sender, chatId, "Số tiền nạp tối thiểu là 10,000đ.");
                 return;
@@ -87,7 +91,11 @@ public class WalletBotHandler {
 
             sessionService.clearSession(chatId);
 
-            String depositCode = "NAP_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+            String depositCode;
+            do {
+                // 12 hex (2^48): mã trùng = tiền vào ví người tạo trước, xem WalletService.referenceCodeExists
+                depositCode = "NAP_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+            } while (walletService.referenceCodeExists(depositCode));
 
             TelegramCustomer customer = customerRepository.findByTelegramId(chatId).orElseGet(() -> {
                 TelegramCustomer newCustomer = new TelegramCustomer();

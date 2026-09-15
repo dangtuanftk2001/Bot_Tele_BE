@@ -21,15 +21,25 @@ public class CheckoutFacade {
     }
 
     public OrderTable checkout(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId, String voucherCode) {
+        return checkoutOnce(telegramId, productId, quantity, paymentMethod, checkoutRequestId, voucherCode).order();
+    }
+
+    // duplicate=true: request trùng checkoutRequestId (double-tap / retry) -> đơn đã do lượt xử lý khác tạo,
+    // caller không được gửi QR / thông báo lần nữa
+    public record CheckoutResult(OrderTable order, boolean duplicate) {}
+
+    public CheckoutResult checkoutOnce(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId, String voucherCode) {
         try {
-            return processor.processCheckoutInTransaction(telegramId, productId, quantity, paymentMethod, checkoutRequestId, voucherCode);
+            return new CheckoutResult(
+                    processor.processCheckoutInTransaction(telegramId, productId, quantity, paymentMethod, checkoutRequestId, voucherCode),
+                    false);
         } catch (DataIntegrityViolationException ex) {
             if (checkoutRequestId != null) {
                 OrderTable existingOrder = orderRepository.findByCheckoutRequestId(checkoutRequestId.trim()).orElse(null);
                 if (existingOrder != null) {
                     log.info("Duplicate checkout request caught safely: checkoutRequestId={}, returning existing order {}",
                             checkoutRequestId, existingOrder.getOrderCode());
-                    return existingOrder;
+                    return new CheckoutResult(existingOrder, true);
                 }
             }
             throw ex;

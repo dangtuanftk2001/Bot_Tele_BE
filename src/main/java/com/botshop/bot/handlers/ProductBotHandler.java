@@ -2,6 +2,7 @@ package com.botshop.bot.handlers;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
@@ -22,6 +23,9 @@ import com.botshop.product.service.ProductService;
 @Component
 public class ProductBotHandler {
 
+    private static final String CATEGORY_MENU_TEXT = "Vui lòng chọn danh mục bạn quan tâm 👇";
+    private static final String EMPTY_SHOP_TEXT = "Hiện tại cửa hàng chưa có sản phẩm nào. Vui lòng quay lại sau 🙏";
+
     private final CategoryRepository categoryRepository;
     private final ProductRepository productRepository;
     private final ProductService productService;
@@ -37,18 +41,40 @@ public class ProductBotHandler {
         this.sessionService = sessionService;
     }
 
-    public void sendMenu(AbsSender sender, long chatId) {
-        List<Category> categories = categoryRepository.findByIsActiveTrueOrderBySortOrderAsc();
-        if (categories.isEmpty()) {
-            messageSender.sendMessageToUser(sender, chatId, "Hiện tại cửa hàng chưa có danh mục nào.");
-            return;
-        }
+    /**
+     * Danh mục hiển thị trên bot.
+     *
+     * Chỉ ẩn DUY NHẤT danh mục mặc định ("Sản phẩm khác", slug = other) khi tồn kho của nó
+     * bằng 0 — tức đúng lúc nút sắp hiện "(0)" đỏ. Đó là danh mục hệ thống hứng sản phẩm
+     * mồ côi khi admin xoá danh mục, bình thường luôn rỗng nên không có gì để quảng cáo.
+     *
+     * Mọi danh mục khác giữ nguyên hành vi: vẫn hiện, vẫn đỏ khi hết hàng.
+     *
+     * Đây chỉ là lọc lúc vẽ nút — không tắt, không xoá, không di chuyển sản phẩm. Dữ liệu và
+     * trang admin không đổi, và nút tự hiện lại ngay khi có hàng dồn vào.
+     */
+    private List<Category> loadVisibleCategories(Map<Long, Integer> stockByCategory) {
+        return categoryRepository.findByIsActiveTrueOrderBySortOrderAsc().stream()
+                .filter(c -> !(Category.DEFAULT_SLUG.equals(c.getSlug())
+                        && stockByCategory.getOrDefault(c.getId(), 0) <= 0))
+                .toList();
+    }
 
-        InlineKeyboardMarkup markup = MenuBuilder.buildCategoryMenu(categories);
+    private InlineKeyboardMarkup buildCategoryMarkup(List<Category> categories,
+            Map<Long, Integer> stockByCategory) {
+        return MenuBuilder.buildCategoryMenu(categories,
+                c -> stockByCategory.getOrDefault(c.getId(), 0));
+    }
+
+    public void sendMenu(AbsSender sender, long chatId) {
+        Map<Long, Integer> stockByCategory = productService.getStockByCategory();
+        List<Category> categories = loadVisibleCategories(stockByCategory);
+
+        // Luôn gửi kèm bàn phím: kể cả khi rỗng khách vẫn còn nút "🔄 Làm mới menu" để thử lại.
         org.telegram.telegrambots.meta.api.methods.send.SendMessage message = new org.telegram.telegrambots.meta.api.methods.send.SendMessage();
         message.setChatId(String.valueOf(chatId));
-        message.setText("Vui lòng chọn danh mục bạn quan tâm 👇");
-        message.setReplyMarkup(markup);
+        message.setText(categories.isEmpty() ? EMPTY_SHOP_TEXT : CATEGORY_MENU_TEXT);
+        message.setReplyMarkup(buildCategoryMarkup(categories, stockByCategory));
 
         try {
             sender.execute(message);
@@ -59,9 +85,13 @@ public class ProductBotHandler {
 
     public void handleCategorySelection(AbsSender sender, long chatId, long messageId, String callData) {
         if (callData.equals("MENU")) {
-            List<Category> categories = categoryRepository.findByIsActiveTrueOrderBySortOrderAsc();
-            InlineKeyboardMarkup markup = MenuBuilder.buildCategoryMenu(categories);
-            messageSender.editMessage(sender, chatId, messageId, "Vui lòng chọn danh mục bạn quan tâm 👇", markup);
+            Map<Long, Integer> stockByCategory = productService.getStockByCategory();
+            List<Category> categories = loadVisibleCategories(stockByCategory);
+            // Phải luôn truyền markup: editMessage không kèm reply_markup sẽ khiến Telegram
+            // gỡ luôn bàn phím cũ, khách kẹt lại không còn nút nào để bấm.
+            messageSender.editMessage(sender, chatId, messageId,
+                    categories.isEmpty() ? EMPTY_SHOP_TEXT : CATEGORY_MENU_TEXT,
+                    buildCategoryMarkup(categories, stockByCategory));
         } else if (callData.equals("ALL_PRODUCTS")) {
             List<Product> products = productRepository.findByIsActiveTrue();
             if (products.isEmpty()) {

@@ -11,32 +11,55 @@ import java.util.function.ToIntFunction;
 
 public class MenuBuilder {
 
-    public static InlineKeyboardMarkup buildCategoryMenu(List<Category> categories) {
+    /** Menu danh mục xếp 2 cột; danh mục lẻ cuối nằm riêng một hàng. */
+    private static final int CATEGORY_COLUMNS = 2;
+
+    /**
+     * Menu sản phẩm xếp 1 cột. Tên sản phẩm dài hơn tên danh mục và còn nối thêm "(số)",
+     * xếp 2 cột thì Telegram cắt chữ đúng chỗ con số tồn kho.
+     */
+    private static final int PRODUCT_COLUMNS = 1;
+
+    /**
+     * Menu danh mục. Không còn nút "Tất cả sản phẩm": callback ALL_PRODUCTS vẫn được giữ
+     * nguyên trong dispatcher và trong nút "📜 Xem Menu" của broadcast, chỉ là không hiện
+     * trên màn hình này nữa.
+     */
+    public static InlineKeyboardMarkup buildCategoryMenu(List<Category> categories,
+            ToIntFunction<Category> stockResolver) {
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
 
-        // Nút Tất cả sản phẩm ở đầu
-        List<InlineKeyboardButton> allProductsRow = new ArrayList<>();
-        InlineKeyboardButton allProductsBtn = new InlineKeyboardButton();
-        allProductsBtn.setText("🌟 Tất cả sản phẩm");
-        allProductsBtn.setCallbackData("ALL_PRODUCTS");
-        allProductsRow.add(allProductsBtn);
-        rowsInline.add(allProductsRow);
+        List<InlineKeyboardButton> currentRow = new ArrayList<>();
 
         for (Category category : categories) {
-            List<InlineKeyboardButton> rowInline = new ArrayList<>();
+            int stock = stockResolver.applyAsInt(category);
+
             CustomInlineKeyboardButton button = new CustomInlineKeyboardButton();
             button.setCallbackData("C_" + category.getId());
-
-            if (category.getIconCustomEmojiId() != null && !category.getIconCustomEmojiId().isBlank()) {
-                button.setText(category.getName());
-                button.setIconCustomEmojiId(category.getIconCustomEmojiId());
-            } else {
-                button.setText("📁 " + category.getName());
+            // Bot API 9.4: CHỈ tô đỏ khi hết sạch hàng. Còn hàng thì để style null —
+            // @JsonInclude(NON_NULL) trên CustomInlineKeyboardButton bỏ hẳn field khỏi JSON
+            // nên Telegram dùng màu mặc định. Đỏ là tín hiệu duy nhất trên bàn phím.
+            if (stock <= 0) {
+                button.setStyle("danger");
             }
 
-            rowInline.add(button);
-            rowsInline.add(rowInline);
+            String label = category.getName() + " (" + stock + ")";
+            if (category.getIconCustomEmojiId() != null && !category.getIconCustomEmojiId().isBlank()) {
+                button.setText(label);
+                button.setIconCustomEmojiId(category.getIconCustomEmojiId());
+            } else {
+                button.setText("📁 " + label);
+            }
+
+            currentRow.add(button);
+            if (currentRow.size() == CATEGORY_COLUMNS) {
+                rowsInline.add(currentRow);
+                currentRow = new ArrayList<>();
+            }
+        }
+        if (!currentRow.isEmpty()) {
+            rowsInline.add(currentRow);
         }
 
         // Nút Làm mới menu danh mục
@@ -58,25 +81,27 @@ public class MenuBuilder {
         // List<List<CustomInlineKeyboardButton>> (sẽ không compile khi gọi setKeyboard).
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
 
-        int columns = resolveColumns(products);
         List<InlineKeyboardButton> currentRow = new ArrayList<>();
 
         for (Product product : products) {
             int stock = stockResolver.applyAsInt(product);
 
             CustomInlineKeyboardButton button = new CustomInlineKeyboardButton();
-            // Text ngắn gọn: giá và tồn kho đã hiển thị đầy đủ ở màn hình chi tiết khi bấm vào.
-            button.setText(product.getName() != null ? product.getName().toUpperCase() : "SẢN PHẨM");
+            // Tên kèm tồn kho, đồng bộ với menu danh mục. Giá vẫn chỉ hiện ở màn hình chi tiết.
+            String name = product.getName() != null ? product.getName() : "Sản phẩm";
+            button.setText(name + " (" + stock + ")");
             button.setCallbackData("P_" + product.getId());
-            // Bot API 9.4: xanh lá khi còn hàng, đỏ khi hết hàng.
-            button.setStyle(stock > 0 ? "success" : "danger");
+            // Chỉ tô đỏ khi hết hàng; còn hàng để màu mặc định (xem chú thích ở buildCategoryMenu).
+            if (stock <= 0) {
+                button.setStyle("danger");
+            }
 
             if (product.getIconCustomEmojiId() != null && !product.getIconCustomEmojiId().isBlank()) {
                 button.setIconCustomEmojiId(product.getIconCustomEmojiId());
             }
 
             currentRow.add(button);
-            if (currentRow.size() == columns) {
+            if (currentRow.size() == PRODUCT_COLUMNS) {
                 rowsInline.add(currentRow);
                 currentRow = new ArrayList<>();
             }
@@ -102,24 +127,5 @@ public class MenuBuilder {
 
         markupInline.setKeyboard(rowsInline);
         return markupInline;
-    }
-
-    /**
-     * Chọn số cột theo tên sản phẩm dài nhất để chữ không bị cắt trên màn hình điện thoại.
-     * Telegram mobile hiển thị được khoảng 10 ký tự mỗi nút khi chia 3 cột.
-     */
-    private static int resolveColumns(List<Product> products) {
-        int longest = products.stream()
-                .map(p -> p.getName() == null ? "" : p.getName())
-                .mapToInt(String::length)
-                .max()
-                .orElse(0);
-        if (longest <= 10) {
-            return 3;
-        }
-        if (longest <= 16) {
-            return 2;
-        }
-        return 1;
     }
 }

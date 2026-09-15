@@ -12,4 +12,5 @@ public class ActiveBotConfigSnapshot {
     private final Long adminChatId;
     private final String contactTelegram;
     private final String contactPhone;
+    private final String welcomeMessage;
 }

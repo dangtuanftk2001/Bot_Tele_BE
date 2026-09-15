@@ -181,7 +181,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
 
         if (messageText.equals("/start")) {
             sessionService.clearSession(chatId);
-            menuBotHandler.sendWelcomeWithKeyboard(this, chatId, firstName);
+            menuBotHandler.sendWelcomeWithKeyboard(this, chatId, update.getMessage().getFrom());
         } else if (messageText.equals("/menu") || messageText.equals("🛒 Xem sản phẩm")) {
             sessionService.clearSession(chatId);
             productBotHandler.sendMenu(this, chatId);

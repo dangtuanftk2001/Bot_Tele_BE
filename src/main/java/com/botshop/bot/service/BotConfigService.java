@@ -1,13 +1,18 @@
 package com.botshop.bot.service;
 
+import com.botshop.bot.BotConfig;
 import com.botshop.bot.BotRuntimeManager;
 import com.botshop.bot.dto.BotConfigDto;
 import com.botshop.bot.dto.BotConfigSaveRequest;
 import com.botshop.bot.dto.ConnectBotRequest;
 import com.botshop.bot.dto.DisconnectBotRequest;
 import com.botshop.bot.dto.SetupStatusDto;
+import com.botshop.bot.dto.WelcomeMessageRequest;
 import com.botshop.bot.entity.BotConfigEntity;
 import com.botshop.bot.event.BotConfigChangedEvent;
+import com.botshop.bot.gateway.TelegramMessageGateway;
+import com.botshop.bot.gateway.TelegramSendResult;
+import com.botshop.bot.handlers.MenuBotHandler;
 import com.botshop.bot.model.BotMode;
 import com.botshop.bot.model.BotStatus;
 import com.botshop.bot.model.TransitionResult;
@@ -28,6 +33,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 
 import java.net.URI;
 import java.security.SecureRandom;
@@ -49,6 +55,9 @@ public class BotConfigService {
     private final ApplicationEventPublisher eventPublisher;
     private final ProductRepository productRepository;
     private final PaymentConfigRepository paymentConfigRepository;
+    private final BotConfig botConfig;
+    private final MenuBotHandler menuBotHandler;
+    private final TelegramMessageGateway telegramGateway;
 
     @Value("${app.telegram.webhook-enabled:false}")
     private boolean envWebhookEnabled;
@@ -174,6 +183,7 @@ public class BotConfigService {
                 .adminChatId(adminChatId)
                 .contactTelegram(contactTelegram)
                 .contactPhone(contactPhone)
+                .welcomeMessage(active.getWelcomeMessage())
                 .status(BotStatus.STARTING)
                 .isActive(false)
                 .build();
@@ -195,6 +205,48 @@ public class BotConfigService {
             );
             eventPublisher.publishEvent(new BotConfigChangedEvent(this, updated.getId(), "UPDATE_METADATA", currentUsername, "Updated contact metadata"));
             return BotConfigDto.fromEntity(updated);
+        }
+    }
+
+    /**
+     * Cập nhật riêng lời chào /start.
+     * KHÔNG gọi validateAdminStepUp: đây là nội dung hiển thị cho khách, không phải bí mật bot.
+     * Đi đường riêng nên không bao giờ ghi đè adminChatId / contact khi Admin chỉ sửa chữ.
+     */
+    public BotConfigDto updateWelcomeMessage(WelcomeMessageRequest request, String currentUsername) {
+        String value = (request.getWelcomeMessage() != null && !request.getWelcomeMessage().isBlank())
+                ? request.getWelcomeMessage().trim()
+                : null;
+
+        BotConfigEntity updated = runtimeManager.updateWelcomeMessage(value);
+        eventPublisher.publishEvent(new BotConfigChangedEvent(
+                this, updated.getId(), "UPDATE_WELCOME_MESSAGE", currentUsername,
+                value == null ? "Reset welcome message to default" : "Updated welcome message"));
+        return BotConfigDto.fromEntity(updated);
+    }
+
+    /**
+     * Gửi bản nháp tới Admin Chat ID bằng chính parser của Telegram.
+     * Đây mới là bước validate thật: khung xem trước dựng bằng CSS không dùng parser của Telegram
+     * nên không thể phát hiện markdown hỏng.
+     */
+    public void sendWelcomePreview(String draft) {
+        Long adminChatId = botConfig.getAdminChatId();
+        if (adminChatId == null) {
+            throw new BusinessException("Chưa cấu hình Admin Chat ID — không biết gửi thử cho ai");
+        }
+
+        String template = (draft != null && !draft.isBlank()) ? draft : MenuBotHandler.DEFAULT_WELCOME_TEMPLATE;
+
+        SendMessage msg = new SendMessage();
+        msg.setChatId(String.valueOf(adminChatId));
+        msg.setText(menuBotHandler.renderWelcome(template, "Mạnh", "Phạm", "manh_demo"));
+        msg.setParseMode("Markdown");
+
+        TelegramSendResult result = telegramGateway.sendMessage(msg);
+        if (!result.isSuccess()) {
+            // errorMessage là apiResponse gốc, ví dụ: "Bad Request: can't parse entities: ..."
+            throw new BusinessException("Telegram từ chối tin nhắn: " + result.getErrorMessage());
         }
     }
 

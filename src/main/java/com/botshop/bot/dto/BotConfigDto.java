@@ -23,6 +23,7 @@ public class BotConfigDto {
     private Long adminChatId;
     private String contactTelegram;
     private String contactPhone;
+    private String welcomeMessage;
     private BotStatus status;
     private boolean isActive;
     private String errorMessage;
@@ -39,6 +40,7 @@ public class BotConfigDto {
                 .adminChatId(entity.getAdminChatId())
                 .contactTelegram(entity.getContactTelegram())
                 .contactPhone(entity.getContactPhone())
+                .welcomeMessage(entity.getWelcomeMessage())
                 .status(entity.getStatus())
                 .isActive(entity.isActive())
                 .errorMessage(entity.getErrorMessage())

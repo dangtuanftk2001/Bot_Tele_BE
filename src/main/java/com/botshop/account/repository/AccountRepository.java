@@ -34,6 +34,21 @@ public interface AccountRepository extends JpaRepository<Account, Long>, JpaSpec
     List<Account> findByProductIdAndStatus(Long productId, String status);
     long countByProductIdAndStatus(Long productId, String status);
     long countByStatus(String status);
+
+    /**
+     * Tổng account AVAILABLE của từng danh mục, chỉ tính sản phẩm AUTO đang bán.
+     * Gom một lần cho cả menu thay vì gọi countByProductIdAndStatus theo từng sản phẩm (N+1).
+     * Dùng p.category.id (đọc thẳng cột FK, không phát sinh JOIN sang bảng category).
+     */
+    @Query("""
+        SELECT p.category.id, COUNT(a)
+        FROM Account a JOIN a.product p
+        WHERE a.status = :status
+          AND p.isActive = true
+          AND UPPER(p.deliveryMode) = 'AUTO'
+        GROUP BY p.category.id
+    """)
+    List<Object[]> countAvailableGroupedByCategory(@Param("status") String status);
     List<Account> findTop10ByProductIdAndStatusOrderByIdAsc(Long productId, String status);
     List<Account> findByOrderItemId(Long orderItemId);
 

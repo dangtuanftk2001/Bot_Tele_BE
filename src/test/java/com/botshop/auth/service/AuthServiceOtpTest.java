@@ -167,4 +167,40 @@ class AuthServiceOtpTest {
         verify(userRepository).save(admin);
         assertThrows(BusinessException.class, () -> authService.resetPassword(reset(otp)));
     }
+
+    @Test
+    @DisplayName("Nhiều request đồng thời cùng một OTP đúng: chỉ đúng 1 request đổi được mật khẩu")
+    void concurrentResetsWithSameOtp_shouldSucceedExactlyOnce() throws Exception {
+        String otp = requestOtpAndCapture();
+        when(passwordEncoder.encode("NewPass@123")).thenReturn("hashed");
+
+        int threads = 8;
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger successes = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        try {
+            java.util.List<java.util.concurrent.Future<?>> futures = new java.util.ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        authService.resetPassword(reset(otp));
+                        successes.incrementAndGet();
+                    } catch (BusinessException ignored) {
+                        // Mã đã bị request khác dùng
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (java.util.concurrent.Future<?> f : futures) {
+                f.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertEquals(1, successes.get());
+        verify(userRepository, times(1)).save(admin);
+    }
 }

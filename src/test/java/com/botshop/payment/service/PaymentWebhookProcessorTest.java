@@ -287,6 +287,125 @@ class PaymentWebhookProcessorTest {
     }
 
     @Test
+    @DisplayName("12. Đủ tiền nhưng confirm REVIEW_REQUIRED: event PAYMENT_APPLIED_REVIEW_REQUIRED, không cộng ví")
+    void paid_whenConfirmReviewRequired_shouldNotBeResolvable() {
+        OrderTable order = OrderTable.builder()
+                .id(1L)
+                .orderCode("ORD_A1B2C3D4")
+                .status("PENDING")
+                .totalAmount(new BigDecimal("100000"))
+                .customerTelegramId(123456L)
+                .build();
+
+        when(orderRepository.findByOrderCodeForUpdate("ORD_A1B2C3D4")).thenReturn(Optional.of(order));
+        when(orderService.confirmPayment("ORD_A1B2C3D4")).thenReturn(OrderService.ConfirmPaymentResult.REVIEW_REQUIRED);
+
+        processor.processWebhookInTransaction(new BigDecimal("100000"), "ORD_A1B2C3D4", "TX_3001");
+
+        ArgumentCaptor<PaymentWebhookEvent> captor = ArgumentCaptor.forClass(PaymentWebhookEvent.class);
+        verify(webhookEventRepository, atLeastOnce()).save(captor.capture());
+        assertEquals("PAYMENT_APPLIED_REVIEW_REQUIRED", captor.getValue().getStatus());
+        assertEquals("ORDER_DELIVERY_REVIEW_REQUIRED", captor.getValue().getErrorCode());
+        verify(walletService, never()).deposit(any(), any(), any(), any());
+        verify(notificationService).createNotification(
+                eq("Giao dịch cần đối soát"),
+                contains("KHÔNG cộng ví"),
+                eq("PAYMENT_REVIEW"),
+                eq("TX_3001")
+        );
+    }
+
+    @Test
+    @DisplayName("13. Chuyển thừa, không có Telegram ID: event SURPLUS_REVIEW_REQUIRED (chỉ được cộng phần thừa)")
+    void overpaid_whenCustomerNotFound_shouldMarkSurplusOnly() {
+        OrderTable order = OrderTable.builder()
+                .id(1L)
+                .orderCode("ORD_A1B2C3D4")
+                .status("PENDING")
+                .totalAmount(new BigDecimal("100000"))
+                .customerTelegramId(null)
+                .build();
+
+        when(orderRepository.findByOrderCodeForUpdate("ORD_A1B2C3D4")).thenReturn(Optional.of(order));
+        when(orderService.confirmPayment("ORD_A1B2C3D4")).thenReturn(OrderService.ConfirmPaymentResult.DELIVERY_PENDING);
+
+        processor.processWebhookInTransaction(new BigDecimal("130000"), "ORD_A1B2C3D4", "TX_3002");
+
+        ArgumentCaptor<PaymentWebhookEvent> captor = ArgumentCaptor.forClass(PaymentWebhookEvent.class);
+        verify(webhookEventRepository, atLeastOnce()).save(captor.capture());
+        assertEquals("SURPLUS_REVIEW_REQUIRED", captor.getValue().getStatus());
+        assertEquals("CUSTOMER_NOT_FOUND_FOR_SURPLUS", captor.getValue().getErrorCode());
+    }
+
+    @Test
+    @DisplayName("14. Thiếu tiền, không có Telegram ID: hủy đơn + nhả kho, event REVIEW_REQUIRED (tiền chưa áp vào đơn)")
+    void underpaid_whenCustomerNotFound_shouldCancelOrderInsteadOfMarkingPaid() {
+        OrderTable order = OrderTable.builder()
+                .id(1L)
+                .orderCode("ORD_A1B2C3D4")
+                .status("PENDING")
+                .totalAmount(new BigDecimal("100000"))
+                .customerTelegramId(null)
+                .build();
+
+        when(orderRepository.findByOrderCodeForUpdate("ORD_A1B2C3D4")).thenReturn(Optional.of(order));
+
+        processor.processWebhookInTransaction(new BigDecimal("40000"), "ORD_A1B2C3D4", "TX_3003");
+
+        assertEquals("CANCELLED_UNDERPAID", order.getStatus());
+        verify(cancellationService).releaseOnlyReservedAccounts(order);
+        verify(walletService, never()).deposit(any(), any(), any(), any());
+
+        ArgumentCaptor<PaymentWebhookEvent> captor = ArgumentCaptor.forClass(PaymentWebhookEvent.class);
+        verify(webhookEventRepository, atLeastOnce()).save(captor.capture());
+        assertEquals("REVIEW_REQUIRED", captor.getValue().getStatus());
+        assertEquals("CUSTOMER_NOT_FOUND", captor.getValue().getErrorCode());
+    }
+
+    @Test
+    @DisplayName("15. Đơn đã ở trạng thái khác PENDING nhận thêm tiền: REVIEW_REQUIRED + ORDER_NOT_PAYABLE_STATE")
+    void payment_toNonPayableOrder_shouldTagErrorCode() {
+        OrderTable order = OrderTable.builder()
+                .id(1L)
+                .orderCode("ORD_A1B2C3D4")
+                .status("PAID_REVIEW_REQUIRED")
+                .totalAmount(new BigDecimal("100000"))
+                .customerTelegramId(123456L)
+                .build();
+
+        when(orderRepository.findByOrderCodeForUpdate("ORD_A1B2C3D4")).thenReturn(Optional.of(order));
+
+        processor.processWebhookInTransaction(new BigDecimal("100000"), "ORD_A1B2C3D4", "TX_3004");
+
+        ArgumentCaptor<PaymentWebhookEvent> captor = ArgumentCaptor.forClass(PaymentWebhookEvent.class);
+        verify(webhookEventRepository, atLeastOnce()).save(captor.capture());
+        assertEquals("REVIEW_REQUIRED", captor.getValue().getStatus());
+        assertEquals("ORDER_NOT_PAYABLE_STATE", captor.getValue().getErrorCode());
+    }
+
+    @Test
+    @DisplayName("16. Lỗi khi gửi Telegram không làm hỏng xử lý webhook")
+    void telegramFailure_shouldNotBreakWebhookProcessing() {
+        OrderTable order = OrderTable.builder()
+                .id(1L)
+                .orderCode("ORD_A1B2C3D4")
+                .status("PENDING")
+                .totalAmount(new BigDecimal("100000"))
+                .customerTelegramId(123456L)
+                .telegramMessageId(77)
+                .build();
+
+        when(orderRepository.findByOrderCodeForUpdate("ORD_A1B2C3D4")).thenReturn(Optional.of(order));
+        when(orderService.confirmPayment("ORD_A1B2C3D4")).thenReturn(OrderService.ConfirmPaymentResult.DELIVERY_PENDING);
+        doThrow(new RuntimeException("telegram down")).when(messageSender).deleteMessage(any(), anyLong(), anyInt());
+
+        PaymentWebhookFacade.WebhookResult result = assertDoesNotThrow(() ->
+                processor.processWebhookInTransaction(new BigDecimal("100000"), "ORD_A1B2C3D4", "TX_3005"));
+
+        assertEquals(PaymentWebhookFacade.WebhookResult.SUCCESS, result);
+    }
+
+    @Test
     @DisplayName("11. Đơn không tồn tại: UNMATCHED và bắn notification đối soát")
     void orderNotFound_shouldNotifyAdminForReconciliation() {
         when(orderRepository.findByOrderCodeForUpdate("ORD_DEADBEEF")).thenReturn(Optional.empty());
@@ -299,5 +418,75 @@ class PaymentWebhookProcessorTest {
                 eq("PAYMENT_REVIEW"),
                 eq("TX_2004")
         );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DELIVERY_PENDING", "COMPLETED", "PAID_MANUAL_PENDING"})
+    @DisplayName("19. Đơn đã duyệt tay nhận thêm webhook cùng mã: KHÔNG tự cộng ví, bắt đối soát")
+    void manuallyConfirmedOrder_shouldRequireReviewInsteadOfCreditingWallet(String status) {
+        OrderTable order = OrderTable.builder()
+                .id(1L)
+                .orderCode("ORD_A1B2C3D4")
+                .status(status)
+                .totalAmount(new BigDecimal("100000"))
+                .customerTelegramId(123456L)
+                .paymentConfirmedManually(true)
+                .manualPaymentRef("FT2609150001")
+                .build();
+        when(orderRepository.findByOrderCodeForUpdate("ORD_A1B2C3D4")).thenReturn(Optional.of(order));
+
+        processor.processWebhookInTransaction(new BigDecimal("100000"), "ORD_A1B2C3D4", "TX_5001");
+
+        verify(walletService, never()).deposit(anyLong(), any(), anyString(), anyString());
+        verify(orderService, never()).confirmPayment(anyString());
+        ArgumentCaptor<PaymentWebhookEvent> captor = ArgumentCaptor.forClass(PaymentWebhookEvent.class);
+        verify(webhookEventRepository, atLeastOnce()).save(captor.capture());
+        assertEquals("REVIEW_REQUIRED", captor.getValue().getStatus());
+        assertEquals("ORDER_CONFIRMED_MANUALLY", captor.getValue().getErrorCode());
+        assertTrue(order.getAdminNote().contains("FT2609150001"));
+        verify(notificationService).createNotification(eq("Giao dịch cần đối soát"), contains("FT2609150001"),
+                eq("PAYMENT_REVIEW"), eq("TX_5001"));
+    }
+
+    @Test
+    @DisplayName("20. Đơn COMPLETED KHÔNG duyệt tay nhận thêm tiền: vẫn tự cộng ví như cũ")
+    void completedOrderWithoutManualFlag_shouldStillCreditWallet() {
+        OrderTable order = OrderTable.builder()
+                .id(1L)
+                .orderCode("ORD_A1B2C3D4")
+                .status("COMPLETED")
+                .totalAmount(new BigDecimal("100000"))
+                .customerTelegramId(123456L)
+                .build();
+        when(orderRepository.findByOrderCodeForUpdate("ORD_A1B2C3D4")).thenReturn(Optional.of(order));
+
+        processor.processWebhookInTransaction(new BigDecimal("100000"), "ORD_A1B2C3D4", "TX_5002");
+
+        verify(walletService).deposit(123456L, new BigDecimal("100000"), "ORD_A1B2C3D4_EXTRA", "SEPAY_EXTRA_TX_5002");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"NAP_1A2B3C4D5E6F", "nap 1a2b3c4d5e6f chuyen tien", "NAP-1A2B3C4D5E6F"})
+    @DisplayName("17. Mã nạp mới 12 hex được nhận diện đủ, không bị cắt còn 8 ký tự")
+    void newTwelveHexDepositCode_shouldMatchFullCode(String content) {
+        when(walletTransactionRepository.findFirstByReferenceCodeAndTypeOrderByIdAsc(anyString(), eq("DEPOSIT_REQUEST")))
+                .thenReturn(Optional.empty());
+
+        processor.processWebhookInTransaction(new BigDecimal("50000"), content, "TX_4001");
+
+        verify(walletTransactionRepository)
+                .findFirstByReferenceCodeAndTypeOrderByIdAsc("NAP_1A2B3C4D5E6F", "DEPOSIT_REQUEST");
+    }
+
+    @Test
+    @DisplayName("18. Mã nạp cũ 8 hex vẫn được nhận diện")
+    void legacyEightHexDepositCode_shouldStillMatch() {
+        when(walletTransactionRepository.findFirstByReferenceCodeAndTypeOrderByIdAsc(anyString(), eq("DEPOSIT_REQUEST")))
+                .thenReturn(Optional.empty());
+
+        processor.processWebhookInTransaction(new BigDecimal("50000"), "NAP_1A2B3C4D", "TX_4002");
+
+        verify(walletTransactionRepository)
+                .findFirstByReferenceCodeAndTypeOrderByIdAsc("NAP_1A2B3C4D", "DEPOSIT_REQUEST");
     }
 }

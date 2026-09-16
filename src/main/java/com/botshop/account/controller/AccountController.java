@@ -31,9 +31,12 @@ public class AccountController {
             @RequestParam(required = false) Long productId,
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size
+            @RequestParam(defaultValue = "10") int size,
+            Authentication authentication
     ) {
-        return ResponseEntity.ok(accountService.getAccounts(keyword, productId, status, page, size));
+        boolean isAdmin = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> "ADMIN".equals(a.getAuthority()));
+        return ResponseEntity.ok(accountService.getAccounts(keyword, productId, status, page, size, isAdmin));
     }
 
     @PostMapping
@@ -62,9 +65,11 @@ public class AccountController {
         }
     }
 
+    // Xóa hàng khỏi kho không để lại dấu vết = phá kho: chỉ ADMIN, có audit
+    @PreAuthorize("hasAuthority('ADMIN')")
     @DeleteMapping("/{id}")
-    public ResponseEntity<java.util.Map<String, String>> deleteAccount(@PathVariable Long id) {
-        accountService.deleteAccount(id);
+    public ResponseEntity<java.util.Map<String, String>> deleteAccount(@PathVariable Long id, Authentication authentication) {
+        accountService.deleteAccount(id, authentication.getName());
         return ResponseEntity.ok(java.util.Collections.singletonMap("message", "Account deleted successfully"));
     }
 }

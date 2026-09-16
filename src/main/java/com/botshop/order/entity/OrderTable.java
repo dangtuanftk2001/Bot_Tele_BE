@@ -78,6 +78,15 @@ public class OrderTable {
     @Column(columnDefinition = "TEXT")
     private String adminNote;
 
+    // Admin duyệt tay "đã nhận tiền": webhook cùng mã đơn đến sau phải đi đối soát, không tự cộng ví
+    @Builder.Default
+    @Column(name = "payment_confirmed_manually", nullable = false)
+    private Boolean paymentConfirmedManually = false;
+
+    // Mã GD ngân hàng Admin đối chiếu khi duyệt tay (unique: một biên lai chỉ duyệt được một đơn)
+    @Column(name = "manual_payment_ref", length = 100, unique = true)
+    private String manualPaymentRef;
+
     private Long voucherId;
 
     @Column(length = 50)

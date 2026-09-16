@@ -75,7 +75,36 @@ class TelegramDeliverySenderTest {
 
         assertFalse(result.success());
         assertTrue(result.error().contains("blocked"));
+        assertFalse(result.uncertain(), "403 là chắc chắn chưa gửi");
         verify(gateway, times(1)).sendMessage(any(SendMessage.class));
+    }
+
+    @Test
+    @DisplayName("Lỗi mạng/timeout hoặc 5xx: đánh dấu uncertain (Telegram có thể đã giao tin)")
+    void sendDelivery_networkOrServerError_shouldBeUncertain() {
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway);
+
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(TelegramSendResult.fail(null, "Read timed out"));
+        TelegramDeliverySender.Result timeout = sender.sendDelivery(123L, "abc");
+
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(TelegramSendResult.fail(502, "Bad Gateway"));
+        TelegramDeliverySender.Result serverError = sender.sendDelivery(123L, "abc");
+
+        assertFalse(timeout.success());
+        assertTrue(timeout.uncertain());
+        assertTrue(serverError.uncertain());
+    }
+
+    @Test
+    @DisplayName("429 và bot chưa chạy: chắc chắn chưa gửi, không uncertain")
+    void sendDelivery_rateLimitedOrBotDown_shouldNotBeUncertain() {
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway);
+
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(TelegramSendResult.fail(429, "Too Many Requests"));
+        assertFalse(sender.sendDelivery(123L, "abc").uncertain());
+
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(TelegramSendResult.botNotAvailable("down"));
+        assertFalse(sender.sendDelivery(123L, "abc").uncertain());
     }
 
     @Test
@@ -96,5 +125,55 @@ class TelegramDeliverySenderTest {
         ArgumentCaptor<SendMessage> captor = ArgumentCaptor.forClass(SendMessage.class);
         verify(gateway, atLeast(3)).sendMessage(captor.capture());
         captor.getAllValues().forEach(m -> assertTrue(m.getText().length() <= 4096));
+    }
+
+    @Test
+    @DisplayName("Guard được hỏi trước MỖI phần nội dung (lease luôn còn hiệu lực khi gửi)")
+    void sendDelivery_shouldCheckGuardBeforeEveryPart() {
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway);
+        String content = "📦 <b>Cookie</b>\n" + "x".repeat(9000) + "\n• <b>Ghi chú:</b> ok";
+        int partCount = sender.buildParts(TelegramDeliverySender.HEADER, content, TelegramDeliverySender.FOOTER).size();
+        assertTrue(partCount > 1, "Kịch bản phải có nhiều phần mới kiểm được heartbeat");
+
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(ok(1));
+        java.util.concurrent.atomic.AtomicInteger guardCalls = new java.util.concurrent.atomic.AtomicInteger();
+
+        TelegramDeliverySender.Result result = sender.sendDelivery(1L, content, () -> {
+            guardCalls.incrementAndGet();
+            return true;
+        });
+
+        assertTrue(result.success());
+        assertEquals(partCount, guardCalls.get());
+    }
+
+    @Test
+    @DisplayName("Mất lease giữa chừng: dừng gửi ngay, báo uncertain, không gửi thêm tin nào")
+    void sendDelivery_whenLeaseLost_shouldStopAndReportUncertain() {
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway);
+        String content = "📦 <b>Cookie</b>\n" + "x".repeat(9000) + "\n• <b>Ghi chú:</b> ok";
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(ok(1));
+
+        // Còn quyền ở phần đầu, mất quyền từ phần thứ hai
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        TelegramDeliverySender.Result result = sender.sendDelivery(1L, content,
+                () -> calls.incrementAndGet() == 1);
+
+        assertFalse(result.success());
+        assertTrue(result.uncertain(), "Mất lease = không biết phần còn lại có tới khách không");
+        verify(gateway, times(1)).sendMessage(any(SendMessage.class));
+    }
+
+    @Test
+    @DisplayName("Mất lease ngay từ phần đầu: không gửi tin nào cho khách")
+    void sendDelivery_whenLeaseLostUpfront_shouldSendNothing() {
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway);
+
+        TelegramDeliverySender.Result result = sender.sendDelivery(1L, "<code>abc</code>", () -> false);
+
+        assertFalse(result.success());
+        assertTrue(result.uncertain());
+        assertNull(result.lastMessageId());
+        verifyNoInteractions(gateway);
     }
 }

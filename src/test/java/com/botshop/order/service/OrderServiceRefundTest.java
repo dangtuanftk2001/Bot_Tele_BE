@@ -124,6 +124,69 @@ class OrderServiceRefundTest {
     }
 
     @Test
+    @DisplayName("MANUAL COMPLETED đã được đánh dấu giao ngoài bot (outbox MANUALLY_DELIVERED): cấm hoàn")
+    void refund_whenManualCompletedMarkedDeliveredOutsideBot_shouldBeRejected() {
+        OrderTable order = order("COMPLETED", "MANUAL", "100000");
+        DeliveryOutbox outbox = DeliveryOutbox.builder().id(20L).orderId(1L).status("MANUALLY_DELIVERED").build();
+        stubLocks(outbox, order);
+
+        assertThrows(IllegalStateException.class, () -> orderService.refundPaidOrder(1L, "khách khiếu nại", "admin"));
+        verify(walletService, never()).refundToWallet(anyLong(), any(), any(), anyString(), anyString());
+        assertEquals("COMPLETED", order.getStatus());
+        assertEquals("MANUALLY_DELIVERED", outbox.getStatus());
+    }
+
+    @Test
+    @DisplayName("Uncertain + Admin chấp nhận rủi ro: vẫn hoàn NHƯNG phải cách ly credential và nhả voucher")
+    void refund_whenAcceptCredentialLoss_shouldStillQuarantineAndReleaseVoucher() {
+        OrderTable order = order("DELIVERY_FAILED", "AUTO", "100000");
+        DeliveryOutbox outbox = DeliveryOutbox.builder().id(20L).orderId(1L).status("FAILED")
+                .deliveryUncertain(true).deliveryUncertainReason("LOCK_EXPIRED_WHILE_PROCESSING").build();
+        stubLocks(outbox, order);
+        OrderItem item = OrderItem.builder().id(7L).order(order).product(Product.builder().id(5L).build()).quantity(1).build();
+        Account sold = Account.builder().id(3L).status("SOLD").build();
+        when(orderItemRepository.findByOrderId(1L)).thenReturn(List.of(item));
+        when(accountRepository.findByOrderItemIdForUpdate(7L)).thenReturn(List.of(sold));
+        when(voucherService.releaseUsageForOrder(1L)).thenReturn(1);
+        when(orderRepository.save(any(OrderTable.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrderTable refunded = orderService.refundPaidOrder(1L, "khách xác nhận chưa nhận", "admin", true);
+
+        // Đây chính là thứ mà đường adminAdjust bỏ qua: credential phải bị cách ly, voucher phải được nhả
+        assertEquals("QUARANTINED", sold.getStatus());
+        verify(voucherService).releaseUsageForOrder(1L);
+        verify(walletService).refundToWallet(eq(777L), eq(new BigDecimal("100000")), eq(order), anyString(), anyString());
+        assertEquals("REFUNDED", refunded.getStatus());
+        assertTrue(refunded.getAdminNote().contains("CHẤP NHẬN RỦI RO"));
+    }
+
+    @Test
+    @DisplayName("Uncertain + chấp nhận rủi ro nhưng không nhập lý do: từ chối để giữ dấu vết audit")
+    void refund_whenAcceptCredentialLossWithoutReason_shouldBeRejected() {
+        OrderTable order = order("DELIVERY_FAILED", "AUTO", "100000");
+        DeliveryOutbox outbox = DeliveryOutbox.builder().id(20L).orderId(1L).status("FAILED")
+                .deliveryUncertain(true).build();
+        stubLocks(outbox, order);
+
+        assertThrows(IllegalStateException.class, () -> orderService.refundPaidOrder(1L, "   ", "admin", true));
+        verifyNoInteractions(walletService, accountRepository, voucherService);
+        assertEquals("DELIVERY_FAILED", order.getStatus());
+    }
+
+    @Test
+    @DisplayName("Đơn KHÔNG uncertain: cờ chấp nhận rủi ro không đổi hành vi, không ghi ghi chú thừa")
+    void refund_whenNotUncertain_acceptFlagShouldBeNoOp() {
+        OrderTable order = order("DELIVERY_FAILED", "AUTO", "100000");
+        stubLocks(DeliveryOutbox.builder().id(20L).orderId(1L).status("FAILED").build(), order);
+        when(orderRepository.save(any(OrderTable.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrderTable refunded = orderService.refundPaidOrder(1L, "lỗi", "admin", true);
+
+        assertEquals("REFUNDED", refunded.getStatus());
+        assertFalse(refunded.getAdminNote().contains("CHẤP NHẬN RỦI RO"));
+    }
+
+    @Test
     @DisplayName("Đơn 0đ (voucher miễn phí): không gọi ví, vẫn hoàn lượt voucher và chuyển REFUNDED")
     void refund_whenZeroAmountOrder_shouldSkipWalletButReleaseVoucher() {
         OrderTable order = order("PAID_MANUAL_PENDING", "MANUAL", "0");

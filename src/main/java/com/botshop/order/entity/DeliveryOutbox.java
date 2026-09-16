@@ -57,6 +57,13 @@ public class DeliveryOutbox {
     @Builder.Default
     private Boolean deliveryUncertain = false;
 
+    @Column(name = "delivery_uncertain_at")
+    private LocalDateTime deliveryUncertainAt;
+
+    // SEND_TIMEOUT_OR_5XX | LOCK_EXPIRED_WHILE_PROCESSING (xem DeliveryUncertainReason)
+    @Column(name = "delivery_uncertain_reason", length = 100)
+    private String deliveryUncertainReason;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

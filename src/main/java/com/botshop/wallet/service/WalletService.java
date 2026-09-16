@@ -69,7 +69,9 @@ public class WalletService {
         transaction.setBalanceAfter(wallet.getBalance());
         transaction.setReferenceCode(referenceCode);
         transaction.setDescription("Yêu cầu nạp tiền: " + referenceCode);
-        transactionRepository.save(transaction);
+        // saveAndFlush: vi phạm uk_wallet_tx_deposit_request_code phải nổi lên ngay trong biên
+        // transaction này để DepositRequestCoordinator bắt được và sinh mã khác.
+        transactionRepository.saveAndFlush(transaction);
 
         notificationService.createNotification(
             "Yêu cầu nạp tiền",
@@ -299,11 +301,6 @@ public class WalletService {
             throw new IllegalStateException("Khóa chống trùng " + idempotencyKey + " đã được dùng cho một giao dịch ví khác");
         }
         return existing;
-    }
-
-    // Mã nạp chỉ 8 hex và webhook khớp theo mã (findFirst...OrderByIdAsc): trùng mã = tiền vào ví người tạo trước
-    public boolean referenceCodeExists(String referenceCode) {
-        return transactionRepository.existsByReferenceCode(referenceCode);
     }
 
     public BigDecimal getBalance(Long telegramId) {

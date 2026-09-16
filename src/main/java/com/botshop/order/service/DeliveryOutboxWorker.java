@@ -29,7 +29,11 @@ public class DeliveryOutboxWorker {
             boolean uncertain = false;
 
             try {
-                TelegramDeliverySender.Result result = deliverySender.sendDelivery(claim.customerTelegramId(), claim.credentialContent());
+                // Gia hạn lease trước từng phần nội dung: lease 5 phút >> 60s socket timeout của một
+                // message, nên worker khác không thể cướp bản ghi mà worker này vẫn đang gửi.
+                TelegramDeliverySender.SendGuard guard = () -> txService.renewLease(claim.id(), claim.lockToken());
+                TelegramDeliverySender.Result result = deliverySender.sendDelivery(
+                        claim.customerTelegramId(), claim.credentialContent(), guard);
                 success = result.success();
                 messageId = result.lastMessageId();
                 errorMsg = result.error();

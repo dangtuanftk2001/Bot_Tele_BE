@@ -167,6 +167,9 @@ public class OrderService {
                 .id(order.getId())
                 .deliveryOutboxStatus(outbox != null ? outbox.getStatus() : null)
                 .deliveryOutboxError(outbox != null ? outbox.getLastError() : null)
+                .deliveryUncertain(outbox != null ? outbox.getDeliveryUncertain() : null)
+                .deliveryUncertainAt(outbox != null ? outbox.getDeliveryUncertainAt() : null)
+                .deliveryUncertainReason(outbox != null ? outbox.getDeliveryUncertainReason() : null)
                 .orderCode(order.getOrderCode())
                 .customer(customerDto)
                 .subtotalAmount(order.getSubtotalAmount())
@@ -330,6 +333,12 @@ public class OrderService {
 
     @Transactional
     public OrderTable refundPaidOrder(Long orderId, String reason, String adminUsername) {
+        return refundPaidOrder(orderId, reason, adminUsername, false);
+    }
+
+    @Transactional
+    public OrderTable refundPaidOrder(Long orderId, String reason, String adminUsername,
+                                      boolean acceptPotentialCredentialLoss) {
         // 1. Lock DeliveryOutbox FIRST (matching lock ordering of worker and other services)
         DeliveryOutbox outbox = deliveryOutboxRepository.findByOrderIdForUpdate(orderId).orElse(null);
 
@@ -353,11 +362,19 @@ public class OrderService {
 
         boolean outboxFailed = outbox != null && "FAILED".equals(outbox.getStatus());
 
-        // 3b. Từng có lần gửi lỗi mạng/timeout: Telegram có thể đã giao credential -> không cho hoàn 100%
-        if (outboxFailed && Boolean.TRUE.equals(outbox.getDeliveryUncertain())) {
-            throw new IllegalStateException("Lần gửi hàng trước bị lỗi mạng/timeout nên khách CÓ THỂ đã nhận tài khoản. "
+        // 3b. Từng có lần gửi không rõ kết quả: Telegram có thể đã giao credential -> không cho hoàn 100%.
+        // Admin vẫn có thể ép hoàn, nhưng phải chấp nhận tường minh rằng credential KHÔNG thu hồi được.
+        boolean deliveryUncertain = outboxFailed && Boolean.TRUE.equals(outbox.getDeliveryUncertain());
+        if (deliveryUncertain && !acceptPotentialCredentialLoss) {
+            throw new IllegalStateException("Lần gửi hàng trước không rõ kết quả nên khách CÓ THỂ đã nhận tài khoản. "
                     + "Hãy kiểm tra chat với khách rồi Gửi lại hoặc Đánh dấu đã giao tay. "
-                    + "Nếu chắc chắn khách chưa nhận, dùng Điều chỉnh ví (có mật khẩu và lý do).");
+                    + "Nếu chắc chắn khách chưa nhận, tick xác nhận chấp nhận rủi ro mất tài khoản rồi hoàn lại.");
+        }
+        if (deliveryUncertain) {
+            String trimmedReason = reason != null ? reason.trim() : "";
+            if (trimmedReason.isEmpty()) {
+                throw new IllegalStateException("Phải nhập lý do khi hoàn tiền đơn có khả năng khách đã nhận tài khoản");
+            }
         }
 
         // 4. Validate refundable order statuses (DELIVERY_PENDING is strictly excluded)
@@ -454,6 +471,14 @@ public class OrderService {
         if (releasedVoucherUsages > 0) {
             refundNote += " | Đã hoàn lượt voucher " + (releasedVoucherCode != null ? releasedVoucherCode : "");
         }
+        if (deliveryUncertain) {
+            refundNote += " | CHẤP NHẬN RỦI RO: lần gửi trước không rõ kết quả ("
+                    + outbox.getDeliveryUncertainReason() + " lúc " + outbox.getDeliveryUncertainAt()
+                    + "), khách CÓ THỂ đang giữ tài khoản. Credential đã cách ly nhưng KHÔNG thu hồi được.";
+            log.warn("REFUND_ACCEPT_CREDENTIAL_LOSS order={} admin={} reason={} uncertainReason={} uncertainAt={}",
+                    order.getOrderCode(), adminUsername, reason,
+                    outbox.getDeliveryUncertainReason(), outbox.getDeliveryUncertainAt());
+        }
         order.setAdminNote(refundNote);
         order = orderRepository.save(order);
 
@@ -472,8 +497,11 @@ public class OrderService {
         sendRefundTelegramNotification(customerTelegramId, order.getOrderCode(), refundAmount, reason, refundTx,
                 releasedVoucherUsages > 0, releasedVoucherCode);
 
-        stepUpAuthService.audit(adminUsername, "REFUND_ORDER", order.getOrderCode(),
-                String.format("Hoàn %,dđ vào ví telegramId %d. Lý do: %s", refundAmount.longValue(), customerTelegramId, reason));
+        stepUpAuthService.audit(adminUsername,
+                deliveryUncertain ? "REFUND_ORDER_ACCEPT_CREDENTIAL_LOSS" : "REFUND_ORDER",
+                order.getOrderCode(),
+                String.format("Hoàn %,dđ vào ví telegramId %d. Lý do: %s%s", refundAmount.longValue(), customerTelegramId, reason,
+                        deliveryUncertain ? " | Chấp nhận rủi ro mất tài khoản (" + outbox.getDeliveryUncertainReason() + ")" : ""));
         return order;
     }
 

@@ -15,4 +15,11 @@ public class RefundOrderRequest {
     @Size(max = 256, message = "Mật khẩu không được vượt quá 256 ký tự")
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String adminPassword;
+
+    /**
+     * Admin xác nhận chấp nhận rủi ro khi đơn bị đánh dấu deliveryUncertain: Telegram CÓ THỂ đã giao
+     * credential và hệ thống không có cách nào thu hồi nó. Quarantine chỉ chặn bán lại cho khách khác.
+     * Đây là quyết định shop chịu thất thoát, không phải một thao tác an toàn.
+     */
+    private boolean acceptPotentialCredentialLoss;
 }

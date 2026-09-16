@@ -3,7 +3,6 @@ package com.botshop.bot.handlers;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -19,21 +18,26 @@ import com.botshop.bot.UserSession;
 import com.botshop.customer.entity.TelegramCustomer;
 import com.botshop.customer.repository.TelegramCustomerRepository;
 import com.botshop.payment.repository.PaymentConfigRepository;
+import com.botshop.wallet.service.DepositCodeGenerationException;
+import com.botshop.wallet.service.DepositRequestCoordinator;
 import com.botshop.wallet.service.WalletService;
 
 @Component
 public class WalletBotHandler {
 
     private final WalletService walletService;
+    private final DepositRequestCoordinator depositRequestCoordinator;
     private final BotSessionService sessionService;
     private final TelegramCustomerRepository customerRepository;
     private final PaymentConfigRepository paymentConfigRepository;
     private final BotMessageSender messageSender;
 
-    public WalletBotHandler(WalletService walletService, BotSessionService sessionService,
+    public WalletBotHandler(WalletService walletService, DepositRequestCoordinator depositRequestCoordinator,
+            BotSessionService sessionService,
             TelegramCustomerRepository customerRepository, PaymentConfigRepository paymentConfigRepository,
             BotMessageSender messageSender) {
         this.walletService = walletService;
+        this.depositRequestCoordinator = depositRequestCoordinator;
         this.sessionService = sessionService;
         this.customerRepository = customerRepository;
         this.paymentConfigRepository = paymentConfigRepository;
@@ -89,15 +93,7 @@ public class WalletBotHandler {
                 return;
             }
 
-            sessionService.clearSession(chatId);
-
-            String depositCode;
-            do {
-                // 12 hex (2^48): mã trùng = tiền vào ví người tạo trước, xem WalletService.referenceCodeExists
-                depositCode = "NAP_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
-            } while (walletService.referenceCodeExists(depositCode));
-
-            TelegramCustomer customer = customerRepository.findByTelegramId(chatId).orElseGet(() -> {
+            customerRepository.findByTelegramId(chatId).orElseGet(() -> {
                 TelegramCustomer newCustomer = new TelegramCustomer();
                 newCustomer.setTelegramId(chatId);
                 newCustomer.setFirstName(update.getMessage().getFrom().getFirstName());
@@ -105,7 +101,21 @@ public class WalletBotHandler {
                 newCustomer.setUsername(update.getMessage().getFrom().getUserName());
                 return customerRepository.save(newCustomer);
             });
-            walletService.createDepositRequest(chatId, amount, depositCode);
+
+            // Mã duy nhất được bảo đảm bởi uk_wallet_tx_deposit_request_code, không phải bởi kiểm tra
+            // trước khi insert (kiểm tra trước vẫn có khe hở giữa lúc đọc và lúc ghi).
+            String depositCode;
+            try {
+                depositCode = depositRequestCoordinator.createDepositRequestWithNewCode(chatId, amount);
+            } catch (DepositCodeGenerationException e) {
+                messageSender.sendMessageToUser(sender, chatId,
+                        "Hệ thống đang bận, chưa tạo được mã nạp tiền. Vui lòng thử lại sau ít phút.");
+                return;
+            }
+
+            // Chỉ xóa session sau khi yêu cầu nạp đã commit: xóa trước thì mọi lỗi database đều làm
+            // khách mất trạng thái nhập tiền và phải bắt đầu lại từ đầu.
+            sessionService.clearSession(chatId);
 
             com.botshop.payment.entity.PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
             String bankName = config != null ? config.getBankName() : "Chưa cấu hình";

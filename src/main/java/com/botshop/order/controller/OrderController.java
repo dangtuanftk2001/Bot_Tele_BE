@@ -142,7 +142,8 @@ public class OrderController {
                                                            Authentication authentication) {
         String adminUsername = authentication.getName();
         stepUpAuthService.verifyAdmin(adminUsername, request.getAdminPassword(), "REFUND_ORDER");
-        OrderTable order = orderService.refundPaidOrder(id, request.getReason(), adminUsername);
+        OrderTable order = orderService.refundPaidOrder(id, request.getReason(), adminUsername,
+                request.isAcceptPotentialCredentialLoss());
         return ResponseEntity.ok(Map.of(
                 "message", "Đã hoàn tiền " + String.format("%,d", order.getTotalAmount().longValue()) + "đ vào ví của khách hàng thành công.",
                 "orderCode", order.getOrderCode(),

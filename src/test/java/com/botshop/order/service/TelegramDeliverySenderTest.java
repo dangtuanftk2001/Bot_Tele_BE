@@ -126,4 +126,54 @@ class TelegramDeliverySenderTest {
         verify(gateway, atLeast(3)).sendMessage(captor.capture());
         captor.getAllValues().forEach(m -> assertTrue(m.getText().length() <= 4096));
     }
+
+    @Test
+    @DisplayName("Guard được hỏi trước MỖI phần nội dung (lease luôn còn hiệu lực khi gửi)")
+    void sendDelivery_shouldCheckGuardBeforeEveryPart() {
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway);
+        String content = "📦 <b>Cookie</b>\n" + "x".repeat(9000) + "\n• <b>Ghi chú:</b> ok";
+        int partCount = sender.buildParts(TelegramDeliverySender.HEADER, content, TelegramDeliverySender.FOOTER).size();
+        assertTrue(partCount > 1, "Kịch bản phải có nhiều phần mới kiểm được heartbeat");
+
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(ok(1));
+        java.util.concurrent.atomic.AtomicInteger guardCalls = new java.util.concurrent.atomic.AtomicInteger();
+
+        TelegramDeliverySender.Result result = sender.sendDelivery(1L, content, () -> {
+            guardCalls.incrementAndGet();
+            return true;
+        });
+
+        assertTrue(result.success());
+        assertEquals(partCount, guardCalls.get());
+    }
+
+    @Test
+    @DisplayName("Mất lease giữa chừng: dừng gửi ngay, báo uncertain, không gửi thêm tin nào")
+    void sendDelivery_whenLeaseLost_shouldStopAndReportUncertain() {
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway);
+        String content = "📦 <b>Cookie</b>\n" + "x".repeat(9000) + "\n• <b>Ghi chú:</b> ok";
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(ok(1));
+
+        // Còn quyền ở phần đầu, mất quyền từ phần thứ hai
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        TelegramDeliverySender.Result result = sender.sendDelivery(1L, content,
+                () -> calls.incrementAndGet() == 1);
+
+        assertFalse(result.success());
+        assertTrue(result.uncertain(), "Mất lease = không biết phần còn lại có tới khách không");
+        verify(gateway, times(1)).sendMessage(any(SendMessage.class));
+    }
+
+    @Test
+    @DisplayName("Mất lease ngay từ phần đầu: không gửi tin nào cho khách")
+    void sendDelivery_whenLeaseLostUpfront_shouldSendNothing() {
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway);
+
+        TelegramDeliverySender.Result result = sender.sendDelivery(1L, "<code>abc</code>", () -> false);
+
+        assertFalse(result.success());
+        assertTrue(result.uncertain());
+        assertNull(result.lastMessageId());
+        verifyNoInteractions(gateway);
+    }
 }

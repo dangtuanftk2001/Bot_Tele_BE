@@ -2,6 +2,7 @@ package com.botshop.bot;
 
 import java.util.Objects;
 
+import org.telegram.telegrambots.bots.DefaultBotOptions;
 import org.telegram.telegrambots.bots.TelegramLongPollingBot;
 import org.telegram.telegrambots.meta.api.objects.Chat;
 import org.telegram.telegrambots.meta.api.objects.Update;
@@ -25,13 +26,13 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
     private final OrderHistoryBotHandler orderHistoryBotHandler;
     private final CustomerService customerService;
 
-    public BotShopTelegramBot(String botToken, String botUsername,
+    public BotShopTelegramBot(DefaultBotOptions options, String botToken, String botUsername,
             BotConfig botConfig, BotSessionService sessionService,
             MenuBotHandler menuBotHandler, ProductBotHandler productBotHandler,
             OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
             OrderHistoryBotHandler orderHistoryBotHandler,
             CustomerService customerService) {
-        super(botToken);
+        super(options, botToken);
         this.botUsername = botUsername;
         this.botConfig = botConfig;
         this.sessionService = sessionService;

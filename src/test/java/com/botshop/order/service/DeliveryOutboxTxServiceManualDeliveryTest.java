@@ -20,6 +20,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Optional;
@@ -223,5 +225,56 @@ class DeliveryOutboxTxServiceManualDeliveryTest {
 
         assertEquals("MANUALLY_DELIVERED", outbox.getStatus());
         assertEquals("COMPLETED", order.getStatus());
+    }
+
+    @Test
+    @DisplayName("Đơn MANUAL đã chốt, bot gửi thất bại, Admin tự giao ngoài bot: đóng outbox, giữ nguồn giao và người chốt")
+    void markManuallyDelivered_manualCompletedFailed_shouldCloseOutboxAndKeepSource() {
+        order.setStatus("COMPLETED");
+        order.setDeliverySource(DeliverySource.CUSTOM);
+        order.setManuallyDeliveredBy("staff1");
+        DeliveryOutbox outbox = DeliveryOutbox.builder().id(20L).orderId(1L).status("FAILED").lockToken("t").build();
+        when(outboxRepository.findByOrderIdForUpdate(1L)).thenReturn(Optional.of(outbox));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
+
+        service.markManuallyDelivered(1L, "Đã gửi qua chat riêng", "admin");
+
+        assertEquals("MANUALLY_DELIVERED", outbox.getStatus());
+        assertNull(outbox.getLockToken());
+        assertEquals("COMPLETED", order.getStatus());
+        assertEquals(DeliverySource.CUSTOM, order.getDeliverySource());
+        assertEquals("staff1", order.getManuallyDeliveredBy());
+        assertTrue(order.getAdminNote().contains("[GIAO NGOÀI BOT] admin"));
+        assertTrue(order.getAdminNote().contains("Đã gửi qua chat riêng"));
+    }
+
+    @Test
+    @DisplayName("Đơn MANUAL đã chốt nhưng bot đã gửi thành công: không cho đánh dấu giao ngoài bot")
+    void markManuallyDelivered_manualCompletedNotFailed_shouldReject() {
+        order.setStatus("COMPLETED");
+        DeliveryOutbox outbox = DeliveryOutbox.builder().id(20L).orderId(1L).status("SENT").build();
+        when(outboxRepository.findByOrderIdForUpdate(1L)).thenReturn(Optional.of(outbox));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> service.markManuallyDelivered(1L, null, "admin"));
+
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        assertEquals("SENT", outbox.getStatus());
+    }
+
+    @Test
+    @DisplayName("Đơn MANUAL chưa chốt: phải giao qua panel, không được đánh dấu giao ngoài bot")
+    void markManuallyDelivered_manualPending_shouldReject() {
+        DeliveryOutbox outbox = DeliveryOutbox.builder().id(20L).orderId(1L).status("FAILED").build();
+        when(outboxRepository.findByOrderIdForUpdate(1L)).thenReturn(Optional.of(outbox));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> service.markManuallyDelivered(1L, null, "admin"));
+
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        assertEquals("FAILED", outbox.getStatus());
+        assertEquals("PAID_MANUAL_PENDING", order.getStatus());
     }
 }

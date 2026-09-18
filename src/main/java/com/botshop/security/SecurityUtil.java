@@ -47,6 +47,7 @@ public class SecurityUtil {
                 .expiresAt(now.plusMillis(accessTokenExpirationMs))
                 .subject(username)
                 .claim("type", "access")
+                .claim("tv", tokenVersionOf(user))
                 .claim("user", buildUserClaim(user))
                 .build();
 
@@ -60,9 +61,20 @@ public class SecurityUtil {
                 .expiresAt(now.plusMillis(refreshTokenExpirationMs))
                 .subject(username)
                 .claim("type", "refresh")
+                .claim("tv", tokenVersionOf(user))
                 .build();
 
         return encodeJwt(claims);
+    }
+
+    private static int tokenVersionOf(User user) {
+        return user.getTokenVersion() != null ? user.getTokenVersion() : 0;
+    }
+
+    /** Token cũ (trước khi có claim "tv") trả -1 để luôn lệch với DB và bị buộc đăng nhập lại. */
+    public static int tokenVersionClaim(Jwt jwt) {
+        Object tv = jwt.getClaim("tv");
+        return tv instanceof Number n ? n.intValue() : -1;
     }
 
     private Map<String, Object> buildUserClaim(User user) {

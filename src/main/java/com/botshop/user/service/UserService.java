@@ -167,16 +167,33 @@ public class UserService {
 
         Long currentUserId = SecurityUtil.getCurrentUserId();
 
-        // Kiểm tra hành động nhạy cảm: Nâng quyền ADMIN hoặc Đổi mật khẩu người khác
+        // Kiểm tra hành động nhạy cảm: Nâng quyền ADMIN, Đổi mật khẩu người khác, Đổi Telegram Chat ID nhận OTP
         boolean isPromotingToAdmin = (request.getRole() == Role.ADMIN && user.getRole() != Role.ADMIN);
         boolean isResettingPassword = (request.getNewPassword() != null && !request.getNewPassword().trim().isEmpty());
+        String requestedChatId = request.getTelegramChatId() != null ? request.getTelegramChatId().trim() : null;
+        String currentChatId = user.getTelegramChatId() != null ? user.getTelegramChatId().trim() : "";
+        boolean isChangingOtpChatId = requestedChatId != null && !requestedChatId.equals(currentChatId);
 
-        if (isPromotingToAdmin || isResettingPassword) {
+        // Nâng ADMIN = trao quyền cộng/hoàn tiền: đồng bộ với createUser, chỉ Super Admin
+        if (isPromotingToAdmin && currentUserId != 1L) {
+            throw new RuntimeException("Chỉ SUPER ADMIN mới có quyền nâng tài khoản lên ADMIN!");
+        }
+        // Chat ID nhận OTP quên mật khẩu = chìa khóa chiếm tài khoản.
+        // Tự đổi của mình phải qua Hồ sơ cá nhân (/users/me, bắt mật khẩu hiện tại); đổi của người khác chỉ Super Admin.
+        if (isChangingOtpChatId && currentUserId.equals(id)) {
+            throw new RuntimeException("Vui lòng đổi Telegram Chat ID của bạn tại mục Hồ sơ cá nhân.");
+        }
+        if (isChangingOtpChatId && currentUserId != 1L) {
+            throw new RuntimeException("Chỉ SUPER ADMIN mới có quyền đổi Telegram Chat ID nhận OTP của tài khoản khác!");
+        }
+
+        if (isPromotingToAdmin || isResettingPassword || isChangingOtpChatId) {
             User currentAdmin = userRepository.findById(currentUserId)
                     .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản quản trị"));
 
             if (request.getAdminPassword() == null || request.getAdminPassword().isBlank()) {
-                String actionText = isPromotingToAdmin ? "nâng quyền ADMIN" : "đổi mật khẩu tài khoản này";
+                String actionText = isPromotingToAdmin ? "nâng quyền ADMIN"
+                        : isResettingPassword ? "đổi mật khẩu tài khoản này" : "đổi Telegram Chat ID nhận OTP";
                 throw new RuntimeException("Vui lòng nhập mật khẩu xác nhận của bạn để " + actionText + ".");
             }
             rateLimiter.checkAllowed(currentAdmin.getUsername());
@@ -196,10 +213,12 @@ public class UserService {
         if (request.getIsSupportContact() != null) {
             user.setIsSupportContact(request.getIsSupportContact());
         }
-        if (request.getTelegramChatId() != null) {
-            String telegramChatId = request.getTelegramChatId().trim();
-            user.setTelegramChatId(telegramChatId.isEmpty() ? null : telegramChatId);
+        if (isChangingOtpChatId) {
+            user.setTelegramChatId(requestedChatId.isEmpty() ? null : requestedChatId);
         }
+
+        // Đổi quyền / khóa / đổi mật khẩu / đổi kênh nhận OTP phải thu hồi các token đang lưu hành
+        boolean securityChanged = isChangingOtpChatId;
 
         // Xử lý quyền (Role & isActive) - Chỉ khi sửa người khác
         if (!currentUserId.equals(id)) {
@@ -210,6 +229,9 @@ public class UserService {
             if (currentUserId != 1L && user.getRole() == Role.ADMIN) {
                 throw new RuntimeException("Bạn không có quyền sửa một ADMIN khác!");
             }
+            securityChanged = securityChanged
+                    || user.getRole() != request.getRole()
+                    || !java.util.Objects.equals(user.getIsActive(), request.getIsActive());
             user.setRole(request.getRole());
             user.setIsActive(request.getIsActive());
         }
@@ -217,6 +239,11 @@ public class UserService {
         // Đổi mật khẩu nếu có
         if (request.getNewPassword() != null && !request.getNewPassword().trim().isEmpty()) {
             user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+            securityChanged = true;
+        }
+
+        if (securityChanged) {
+            user.bumpTokenVersion();
         }
 
         return mapToDTO(userRepository.save(user));
@@ -255,6 +282,7 @@ public class UserService {
         String oldUsername = targetUser.getUsername();
         targetUser.setIsDeleted(true);
         targetUser.setIsActive(false);
+        targetUser.bumpTokenVersion();
         targetUser.setDeletedAt(LocalDateTime.now());
         targetUser.setUsername(oldUsername + "_DEL_" + System.currentTimeMillis());
         userRepository.save(targetUser);
@@ -343,6 +371,7 @@ public class UserService {
         }
 
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        user.bumpTokenVersion();
         userRepository.save(user);
     }
 

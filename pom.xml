@@ -17,6 +17,7 @@
         <java.version>17</java.version>
         <jjwt.version>0.12.5</jjwt.version>
         <telegrambots.version>6.9.7.1</telegrambots.version>
+        <testcontainers.version>1.19.7</testcontainers.version>
         <poi.version>5.2.5</poi.version>
     </properties>
     <dependencies>
@@ -107,6 +108,21 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- Ràng buộc uk_wallet_tx_deposit_request_code nằm trên cột sinh của MySQL/TiDB: mock và H2
+             không chứng minh được nó chặn đúng cái cần chặn và cho phép đúng cái phải cho phép. -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>mysql</artifactId>
+            <version>${testcontainers.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${testcontainers.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>

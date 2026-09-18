@@ -41,8 +41,9 @@ class BotShopTelegramBotChatFilterTest {
 
     @BeforeEach
     void setUp() {
-        bot = new BotShopTelegramBot("123:TEST", "test_bot", botConfig, sessionService, menuBotHandler,
-                productBotHandler, orderBotHandler, walletBotHandler, orderHistoryBotHandler, customerService);
+        bot = new BotShopTelegramBot(BotInstanceFactory.botOptions(), "123:TEST", "test_bot", botConfig,
+                sessionService, menuBotHandler, productBotHandler, orderBotHandler, walletBotHandler,
+                orderHistoryBotHandler, customerService);
     }
 
     private Update textUpdate(long chatId, String chatType, String text) {

@@ -31,12 +31,16 @@ public class AccountImportLog {
 
     private String fileName;
 
+    // @Builder.Default: thiếu nó builder để null -> vi phạm NOT NULL, import Excel lỗi ngay lần save đầu
+    @Builder.Default
     @Column(nullable = false)
     private Integer totalRows = 0;
 
+    @Builder.Default
     @Column(nullable = false)
     private Integer successCount = 0;
 
+    @Builder.Default
     @Column(nullable = false)
     private Integer errorCount = 0;
 

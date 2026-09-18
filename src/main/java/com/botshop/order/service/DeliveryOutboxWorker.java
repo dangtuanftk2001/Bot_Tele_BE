@@ -26,21 +26,29 @@ public class DeliveryOutboxWorker {
             boolean success = false;
             Long messageId = null;
             String errorMsg = null;
+            boolean uncertain = false;
 
             try {
-                TelegramDeliverySender.Result result = deliverySender.sendDelivery(claim.customerTelegramId(), claim.credentialContent());
+                // Gia hạn lease trước từng phần nội dung: lease 5 phút >> 60s socket timeout của một
+                // message, nên worker khác không thể cướp bản ghi mà worker này vẫn đang gửi.
+                TelegramDeliverySender.SendGuard guard = () -> txService.renewLease(claim.id(), claim.lockToken());
+                TelegramDeliverySender.Result result = deliverySender.sendDelivery(
+                        claim.customerTelegramId(), claim.credentialContent(), guard);
                 success = result.success();
                 messageId = result.lastMessageId();
                 errorMsg = result.error();
+                uncertain = result.uncertain();
                 if (!success) {
                     log.error("Telegram delivery failed for outbox ID {}: {}", claim.id(), errorMsg);
                 }
             } catch (Exception ex) {
+                // Không rõ lỗi xảy ra trước hay sau khi Telegram nhận tin
                 errorMsg = ex.getMessage();
+                uncertain = true;
                 log.error("Telegram delivery failed for outbox ID {}: {}", claim.id(), errorMsg);
             }
 
-            txService.completeDelivery(claim.id(), claim.lockToken(), success, messageId, errorMsg);
+            txService.completeDelivery(claim.id(), claim.lockToken(), success, messageId, errorMsg, uncertain);
         }
     }
 }

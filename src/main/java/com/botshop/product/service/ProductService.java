@@ -165,6 +165,10 @@ public class ProductService {
         Category category = resolveCategory(productDto.getCategoryId());
 
         Product product = mapToEntity(productDto, category);
+        if (!currentUserIsAdmin()) {
+            // STAFF chỉ tạo được bản nháp, ADMIN kiểm tra giá/chế độ giao rồi mới mở bán
+            product.setIsActive(false);
+        }
         Product savedProduct = productRepository.save(product);
         
         long priceLong = savedProduct.getPrice() != null ? savedProduct.getPrice().longValue() : 0L;
@@ -190,6 +194,24 @@ public class ProductService {
 
         Category category = resolveCategory(productDto.getCategoryId());
 
+        String oldMode = product.getDeliveryMode();
+        String newMode = productDto.getDeliveryMode();
+
+        // Các thay đổi quyết định tiền/kho chỉ ADMIN: đổi giá, mở bán, đổi chế độ giao
+        // (STAFF đổi AUTO -> MANUAL rồi reserve/release trên đơn MANUAL để đọc kho)
+        if (!currentUserIsAdmin()) {
+            if (product.getPrice() != null && productDto.getPrice() != null
+                    && product.getPrice().compareTo(productDto.getPrice()) != 0) {
+                throw new BusinessException("Chỉ ADMIN được thay đổi giá bán");
+            }
+            if (Boolean.TRUE.equals(productDto.getIsActive()) && !Boolean.TRUE.equals(product.getIsActive())) {
+                throw new BusinessException("Chỉ ADMIN được mở bán sản phẩm");
+            }
+            if (newMode != null && !newMode.equalsIgnoreCase(oldMode)) {
+                throw new BusinessException("Chỉ ADMIN được đổi chế độ giao hàng");
+            }
+        }
+
         product.setCategory(category);
         product.setName(productDto.getName());
         product.setSlug(productDto.getSlug());
@@ -199,9 +221,6 @@ public class ProductService {
         product.setIconCustomEmojiId(productDto.getIconCustomEmojiId());
 
         if (productDto.getIsActive() != null) product.setIsActive(productDto.getIsActive());
-
-        String oldMode = product.getDeliveryMode();
-        String newMode = productDto.getDeliveryMode();
 
         // Định nghĩa chung của "đơn chưa hoàn tất": mọi trạng thái còn đường hoàn kho.
         // Dùng cho cả việc đổi chế độ giao hàng lẫn việc sửa tồn kho thủ công, để hai nơi
@@ -264,6 +283,12 @@ public class ProductService {
             throw new BusinessException("Không thể xóa sản phẩm này vì đã từng phát sinh đơn hàng trong hệ thống. Bạn có thể chuyển sang trạng thái Ngừng bán (Tắt hoạt động)!");
         }
         productRepository.deleteById(id);
+    }
+
+    private boolean currentUserIsAdmin() {
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> "ADMIN".equals(a.getAuthority()));
     }
 
     private ProductDto mapToDto(Product product) {

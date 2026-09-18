@@ -37,7 +37,7 @@ public class VoucherController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<VoucherDto> updateVoucher(@PathVariable Long id, @RequestBody VoucherUpdateRequest request) {
+    public ResponseEntity<VoucherDto> updateVoucher(@PathVariable Long id, @Valid @RequestBody VoucherUpdateRequest request) {
         return ResponseEntity.ok(voucherService.updateVoucher(id, request));
     }
 

@@ -74,6 +74,8 @@ public class CustomerService {
         }
     }
 
+    private static final java.security.SecureRandom SECURE_RANDOM = new java.security.SecureRandom();
+
     private final java.util.concurrent.ConcurrentMap<String, OtpEntry> hardDeleteOtpCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     public CustomerService(TelegramCustomerRepository customerRepository,
@@ -262,7 +264,7 @@ public class CustomerService {
             }
         }
 
-        String otp = String.format("%06d", new java.util.Random().nextInt(1000000));
+        String otp = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
         hardDeleteOtpCache.put(cacheKey, new OtpEntry(otp, LocalDateTime.now().plusMinutes(5), adminUsername));
 
         BigDecimal walletBalance = walletRepository.findByCustomerId(customerId).map(Wallet::getBalance).orElse(BigDecimal.ZERO);

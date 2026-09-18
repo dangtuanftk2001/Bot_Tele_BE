@@ -45,10 +45,13 @@ public class PaymentConfig {
     @Column(nullable = false, length = 50)
     private String webhookProvider = "NONE"; // NONE, SEPAY, CASSO, PAY2S
 
-    @Column(length = 255)
+    // Mã hóa khi lưu DB: lộ key = giả được webhook cộng ví / thanh toán đơn
+    @Convert(converter = com.botshop.common.security.EncryptedStringConverter.class)
+    @Column(length = 1100)
     private String webhookSecret;
 
-    @Column(length = 255)
+    @Convert(converter = com.botshop.common.security.EncryptedStringConverter.class)
+    @Column(length = 1100)
     private String webhookApiKey;
 
     @Column(length = 100)
@@ -66,10 +69,10 @@ public class PaymentConfig {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal bankFeeAmount = BigDecimal.ZERO;
 
-    // Số đơn chờ thanh toán (chuyển khoản) tối đa mỗi khách giữ cùng lúc. 0 = không giới hạn.
+    // Số đơn chờ thanh toán (chuyển khoản) tối đa mỗi khách giữ cùng lúc. 0 = không giới hạn (Admin phải chủ động chọn).
     @Builder.Default
     @Column(name = "max_pending_orders_per_customer", nullable = false)
-    private Integer maxPendingOrdersPerCustomer = 0;
+    private Integer maxPendingOrdersPerCustomer = 3;
 
     @Column(columnDefinition = "TEXT")
     private String guideContent;

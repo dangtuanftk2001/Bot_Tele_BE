@@ -18,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -45,12 +46,15 @@ public class CheckoutProcessor {
     private final com.botshop.voucher.service.VoucherService voucherService;
     private final com.botshop.voucher.repository.VoucherRepository voucherRepository;
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public OrderTable processCheckoutInTransaction(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId) {
         return processCheckoutInTransaction(telegramId, productId, quantity, paymentMethod, checkoutRequestId, null);
     }
 
-    @Transactional
+    // READ_COMMITTED: các câu đếm lượt dùng voucher / đơn PENDING phải thấy dữ liệu đã commit SAU khi giữ lock
+    // customer + voucher. Ở REPEATABLE READ chúng đọc snapshot cũ -> 2 request đồng thời cùng vượt giới hạn.
+    // TiDB cần tidb_txn_mode = 'pessimistic' (optimistic sẽ lặng lẽ bỏ qua RC).
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public OrderTable processCheckoutInTransaction(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId, String voucherCode) {
         if (quantity <= 0) {
             throw new IllegalArgumentException("Số lượng phải lớn hơn 0");
@@ -88,12 +92,14 @@ public class CheckoutProcessor {
         BigDecimal fee = BigDecimal.ZERO;
         PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
 
+        // Mọi số tiền phải là đồng nguyên: bot hiển thị và ngân hàng chuyển số nguyên, webhook so sánh chính xác.
+        // Tổng có phần lẻ (VD 29.999,70đ) khiến khách chuyển đúng số hiển thị vẫn bị hủy do thiếu tiền.
         if ("BANK_TRANSFER".equalsIgnoreCase(method)) {
             if (config != null && config.getBankFeeAmount() != null && config.getBankFeeAmount().signum() > 0) {
                 if ("FIXED".equalsIgnoreCase(config.getBankFeeType())) {
-                    fee = config.getBankFeeAmount();
+                    fee = config.getBankFeeAmount().setScale(0, RoundingMode.CEILING);
                 } else if ("PERCENT".equalsIgnoreCase(config.getBankFeeType())) {
-                    fee = subtotal.multiply(config.getBankFeeAmount()).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+                    fee = subtotal.multiply(config.getBankFeeAmount()).divide(BigDecimal.valueOf(100), 0, RoundingMode.CEILING);
                 }
             }
         }

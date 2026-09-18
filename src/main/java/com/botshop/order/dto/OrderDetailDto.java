@@ -34,6 +34,11 @@ public class OrderDetailDto {
     private LocalDateTime manuallyDeliveredAt;
     private String deliveryOutboxStatus;
     private String deliveryOutboxError;
+
+    // Lần gửi trước không rõ kết quả: khách CÓ THỂ đang giữ credential. Admin phải thấy trước khi hoàn tiền.
+    private Boolean deliveryUncertain;
+    private LocalDateTime deliveryUncertainAt;
+    private String deliveryUncertainReason;
     private LocalDateTime createdAt;
     private List<OrderItemDto> items;
 

@@ -22,7 +22,8 @@ public class AdjustWalletRequest {
     private String reason;
 
     @NotBlank(message = "Mã chống trùng requestId không được để trống")
-    @Size(max = 100, message = "requestId không được vượt quá 100 ký tự")
+    // Lưu thành "ADMIN_ADJUST:" + requestId vào cột VARCHAR(100)
+    @Size(max = 87, message = "requestId không được vượt quá 87 ký tự")
     private String requestId;
 
     @NotBlank(message = "Vui lòng nhập mật khẩu xác nhận của bạn để thực hiện thao tác này")

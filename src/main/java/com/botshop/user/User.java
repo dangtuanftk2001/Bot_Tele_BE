@@ -62,5 +62,18 @@ public class User {
 
     @UpdateTimestamp
     private LocalDateTime updatedAt;
+
+    // Nhúng vào JWT (claim "tv"); lệch với DB = token đã bị thu hồi
+    @Column(name = "token_version", nullable = false)
+    @Builder.Default
+    private Integer tokenVersion = 0;
+
+    public void bumpTokenVersion() {
+        this.tokenVersion = (this.tokenVersion != null ? this.tokenVersion : 0) + 1;
+    }
+
+    public boolean matchesTokenVersion(int tokenVersionClaim) {
+        return (this.tokenVersion != null ? this.tokenVersion : 0) == tokenVersionClaim;
+    }
 }
 

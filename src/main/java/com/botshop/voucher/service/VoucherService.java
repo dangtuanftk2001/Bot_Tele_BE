@@ -1,6 +1,7 @@
 package com.botshop.voucher.service;
 
 import com.botshop.common.dto.PageResponse;
+import com.botshop.common.exception.BusinessException;
 import com.botshop.customer.entity.TelegramCustomer;
 import com.botshop.customer.repository.TelegramCustomerRepository;
 import com.botshop.product.entity.Product;
@@ -90,6 +91,7 @@ public class VoucherService {
             voucher.setTargetCustomers(customers);
         }
 
+        validateVoucherRules(voucher);
         voucher = voucherRepository.save(voucher);
         return VoucherDto.fromEntity(voucher);
     }
@@ -133,8 +135,39 @@ public class VoucherService {
             voucher.getTargetCustomers().clear();
         }
 
+        validateVoucherRules(voucher);
         voucher = voucherRepository.save(voucher);
         return VoucherDto.fromEntity(voucher);
+    }
+
+    // Ràng buộc chéo kiểm tra trên trạng thái cuối của entity (update chỉ gửi một phần field)
+    private void validateVoucherRules(Voucher voucher) {
+        if (!"PERCENT".equals(voucher.getDiscountType()) && !"FIXED".equals(voucher.getDiscountType())) {
+            throw new BusinessException("Loại giảm giá phải là PERCENT hoặc FIXED");
+        }
+        if (voucher.getDiscountValue() == null || voucher.getDiscountValue().signum() <= 0) {
+            throw new BusinessException("Giá trị giảm phải lớn hơn 0");
+        }
+        if ("PERCENT".equals(voucher.getDiscountType())
+                && voucher.getDiscountValue().compareTo(BigDecimal.valueOf(100)) > 0) {
+            throw new BusinessException("Giảm theo phần trăm không được vượt quá 100%");
+        }
+        if (voucher.getStartDate() != null && voucher.getEndDate() != null
+                && !voucher.getStartDate().isBefore(voucher.getEndDate())) {
+            throw new BusinessException("Ngày bắt đầu phải trước ngày kết thúc");
+        }
+        if (!"ALL".equals(voucher.getScope()) && !"PRODUCTS".equals(voucher.getScope())) {
+            throw new BusinessException("Phạm vi phải là ALL hoặc PRODUCTS");
+        }
+        if ("PRODUCTS".equals(voucher.getScope()) && voucher.getApplicableProducts().isEmpty()) {
+            throw new BusinessException("Voucher theo sản phẩm phải chọn ít nhất 1 sản phẩm");
+        }
+        if (!"PUBLIC".equals(voucher.getTarget()) && !"SPECIFIC".equals(voucher.getTarget())) {
+            throw new BusinessException("Đối tượng phải là PUBLIC hoặc SPECIFIC");
+        }
+        if ("SPECIFIC".equals(voucher.getTarget()) && voucher.getTargetCustomers().isEmpty()) {
+            throw new BusinessException("Voucher dành riêng phải chọn ít nhất 1 khách hàng");
+        }
     }
 
     @Transactional
@@ -288,15 +321,16 @@ public class VoucherService {
         }
 
         // 8. Tính tiền giảm
+        // Làm tròn XUỐNG về đồng nguyên để tổng đơn không có phần lẻ (xem CheckoutProcessor)
         BigDecimal discount;
         if ("PERCENT".equals(voucher.getDiscountType())) {
             discount = subtotal.multiply(voucher.getDiscountValue())
-                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+                    .divide(BigDecimal.valueOf(100), 0, RoundingMode.FLOOR);
             if (voucher.getMaxDiscountAmount() != null && discount.compareTo(voucher.getMaxDiscountAmount()) > 0) {
-                discount = voucher.getMaxDiscountAmount();
+                discount = voucher.getMaxDiscountAmount().setScale(0, RoundingMode.FLOOR);
             }
         } else {
-            discount = voucher.getDiscountValue();
+            discount = voucher.getDiscountValue().setScale(0, RoundingMode.FLOOR);
         }
 
         if (discount.compareTo(subtotal) > 0) {

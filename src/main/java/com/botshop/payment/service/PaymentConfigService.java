@@ -252,7 +252,7 @@ public class PaymentConfigService {
         if (target.getWebhookProvider() == null) target.setWebhookProvider("NONE");
         if (target.getBankFeeType() == null || target.getBankFeeType().isEmpty()) target.setBankFeeType("FIXED");
         if (target.getBankFeeAmount() == null) target.setBankFeeAmount(BigDecimal.ZERO);
-        if (target.getMaxPendingOrdersPerCustomer() == null) target.setMaxPendingOrdersPerCustomer(0);
+        if (target.getMaxPendingOrdersPerCustomer() == null) target.setMaxPendingOrdersPerCustomer(3);
     }
 
     private void rejectDefaultMutation(PaymentConfigSaveRequest request) {

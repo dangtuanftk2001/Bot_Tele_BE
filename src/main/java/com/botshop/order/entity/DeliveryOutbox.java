@@ -51,6 +51,19 @@ public class DeliveryOutbox {
     @Column(name = "last_error", columnDefinition = "TEXT")
     private String lastError;
 
+    // Từng có lần gửi lỗi mạng/timeout: Telegram có thể đã giao credential dù không trả messageId.
+    // Chỉ bật, không tắt; chặn hoàn 100% khi outbox FAILED.
+    @Column(name = "delivery_uncertain", nullable = false)
+    @Builder.Default
+    private Boolean deliveryUncertain = false;
+
+    @Column(name = "delivery_uncertain_at")
+    private LocalDateTime deliveryUncertainAt;
+
+    // SEND_TIMEOUT_OR_5XX | LOCK_EXPIRED_WHILE_PROCESSING (xem DeliveryUncertainReason)
+    @Column(name = "delivery_uncertain_reason", length = 100)
+    private String deliveryUncertainReason;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

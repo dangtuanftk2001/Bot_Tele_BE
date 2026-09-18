@@ -38,6 +38,10 @@ Trên Render, bạn chỉ cần nhập các biến cốt lõi sau:
 | `TELEGRAM_WEBHOOK_URL` | Tùy chọn | `https://<render-backend-app>.onrender.com/api/v1/telegram/webhook` |
 | `SPRING_JPA_HIBERNATE_DDL_AUTO` | Có | Đặt `none`; schema do Flyway quản lý |
 | `SPRING_FLYWAY_ENABLED` | Có | Đặt `true` |
+| `CORS_ALLOWED_ORIGINS` | Nên | Domain FE admin, ví dụ `https://admin.example.com` (nhiều domain cách nhau dấu phẩy). Bỏ trống = cho phép mọi origin |
+| `SPRINGDOC_ENABLED` | Nên | Đặt `false` ở production để tắt Swagger/OpenAPI |
+
+> **Bắt buộc với TiDB:** chạy `SHOW VARIABLES LIKE 'tidb_txn_mode';` phải ra `pessimistic`. Checkout dùng `READ COMMITTED` để chống vượt giới hạn voucher/đơn chờ khi nhiều request đồng thời; ở chế độ `optimistic` TiDB lặng lẽ bỏ qua mức cô lập này. Với MySQL: `SELECT @@binlog_format;` phải là `ROW`.
 
 ### Cách tạo `ENCRYPTION_KEY` và `JWT_SECRET` an toàn:
 Sử dụng **PowerShell** trên máy tính của bạn chạy các lệnh sau để tạo key chuẩn (Copy output dán vào Render):

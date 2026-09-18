@@ -2,6 +2,7 @@ package com.botshop.config;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Map;
 
@@ -24,6 +25,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.boot.autoconfigure.security.servlet.PathRequest;
@@ -34,6 +36,8 @@ import org.springframework.web.filter.CorsFilter;
 import com.botshop.security.CustomUserDetailsService;
 import com.botshop.security.JwtAuthenticationEntryPoint;
 import com.botshop.security.SecurityUtil;
+import com.botshop.user.User;
+import com.botshop.user.UserRepository;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.nimbusds.jose.util.Base64;
 
@@ -44,13 +48,19 @@ public class SecurityConfig {
 
     private final CustomUserDetailsService userDetailsService;
     private final JwtAuthenticationEntryPoint unauthorizedHandler;
+    private final UserRepository userRepository;
 
     @Value("${app.jwt.secret}")
     private String jwtSecret;
 
-    public SecurityConfig(CustomUserDetailsService userDetailsService, JwtAuthenticationEntryPoint unauthorizedHandler) {
+    @Value("${app.cors.allowed-origins:*}")
+    private String allowedOrigins;
+
+    public SecurityConfig(CustomUserDetailsService userDetailsService, JwtAuthenticationEntryPoint unauthorizedHandler,
+                          UserRepository userRepository) {
         this.userDetailsService = userDetailsService;
         this.unauthorizedHandler = unauthorizedHandler;
+        this.userRepository = userRepository;
     }
 
     @Bean
@@ -128,7 +138,11 @@ public class SecurityConfig {
     public UrlBasedCorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowCredentials(true);
-        config.addAllowedOriginPattern("*"); // Allow all origins for dev, restrict in prod
+        // Prod: đặt CORS_ALLOWED_ORIGINS=https://<domain-fe-admin> (nhiều domain cách nhau dấu phẩy)
+        Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .forEach(config::addAllowedOriginPattern);
         config.addAllowedHeader("*");
         config.addAllowedMethod("*");
         
@@ -173,16 +187,23 @@ public class SecurityConfig {
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
             String type = jwt.getClaimAsString("type");
             // BẢO MẬT: Chặn không cho dùng Refresh Token trực tiếp làm Bearer Token
+            // InvalidBearerTokenException là AuthenticationException -> 401 (JwtException sẽ lọt ra thành 500)
             if (!"access".equals(type)) {
-                throw new org.springframework.security.oauth2.jwt.JwtException("Invalid token type: expected access token");
+                throw new InvalidBearerTokenException("Invalid token type: expected access token");
             }
             Map<String, Object> userClaim = jwt.getClaim("user");
-            if (userClaim != null && userClaim.containsKey("role")) {
-                String role = userClaim.get("role").toString();
-                // Spring Security natively maps GrantedAuthority to roles
-                return Collections.singletonList(new SimpleGrantedAuthority(role));
+            if (userClaim == null || !userClaim.containsKey("id")) {
+                throw new InvalidBearerTokenException("Missing user claim");
             }
-            return Collections.emptyList();
+            Long userId = Long.valueOf(userClaim.get("id").toString());
+            int tokenVersion = SecurityUtil.tokenVersionClaim(jwt);
+
+            // Quyền lấy từ DB, không tin claim: hạ quyền / khóa / đổi mật khẩu có hiệu lực ngay
+            User user = userRepository.findById(userId)
+                    .filter(u -> Boolean.TRUE.equals(u.getIsActive()) && !Boolean.TRUE.equals(u.getIsDeleted()))
+                    .filter(u -> u.matchesTokenVersion(tokenVersion))
+                    .orElseThrow(() -> new InvalidBearerTokenException("Token đã bị thu hồi"));
+            return Collections.singletonList(new SimpleGrantedAuthority(user.getRole().name()));
         });
         return converter;
     }

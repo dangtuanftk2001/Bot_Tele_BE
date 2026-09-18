@@ -24,6 +24,7 @@ import com.botshop.order.repository.projection.TimelineBucketProjection;
 public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpecificationExecutor<OrderTable> {
     Optional<OrderTable> findByOrderCode(String orderCode);
     Optional<OrderTable> findByCheckoutRequestId(String checkoutRequestId);
+    boolean existsByManualPaymentRef(String manualPaymentRef);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT o FROM OrderTable o WHERE o.orderCode = :orderCode")

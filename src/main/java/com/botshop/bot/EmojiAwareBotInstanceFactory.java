@@ -1,0 +1,527 @@
+package com.botshop.bot;
+
+import com.botshop.bot.handlers.MenuBotHandler;
+import com.botshop.bot.handlers.OrderBotHandler;
+import com.botshop.bot.handlers.OrderHistoryBotHandler;
+import com.botshop.bot.handlers.ProductBotHandler;
+import com.botshop.bot.handlers.WalletBotHandler;
+import com.botshop.customer.service.CustomerService;
+import org.springframework.context.annotation.Primary;
+import org.springframework.stereotype.Component;
+import org.telegram.telegrambots.bots.DefaultBotOptions;
+import org.telegram.telegrambots.meta.api.methods.BotApiMethod;
+import org.telegram.telegrambots.meta.api.methods.ParseMode;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
+
+import java.io.Serializable;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Factory chính cho bot runtime, bổ sung việc render custom emoji ở một biên duy nhất.
+ */
+@Component
+@Primary
+public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
+
+    private final BotConfig botConfig;
+    private final BotSessionService sessionService;
+    private final MenuBotHandler menuBotHandler;
+    private final ProductBotHandler productBotHandler;
+    private final OrderBotHandler orderBotHandler;
+    private final WalletBotHandler walletBotHandler;
+    private final OrderHistoryBotHandler orderHistoryBotHandler;
+    private final CustomerService customerService;
+
+    public EmojiAwareBotInstanceFactory(
+            BotConfig botConfig,
+            BotSessionService sessionService,
+            MenuBotHandler menuBotHandler,
+            ProductBotHandler productBotHandler,
+            OrderBotHandler orderBotHandler,
+            WalletBotHandler walletBotHandler,
+            OrderHistoryBotHandler orderHistoryBotHandler,
+            CustomerService customerService) {
+        super(botConfig, sessionService, menuBotHandler, productBotHandler, orderBotHandler,
+                walletBotHandler, orderHistoryBotHandler, customerService);
+        this.botConfig = botConfig;
+        this.sessionService = sessionService;
+        this.menuBotHandler = menuBotHandler;
+        this.productBotHandler = productBotHandler;
+        this.orderBotHandler = orderBotHandler;
+        this.walletBotHandler = walletBotHandler;
+        this.orderHistoryBotHandler = orderHistoryBotHandler;
+        this.customerService = customerService;
+    }
+
+    @Override
+    public BotShopTelegramBot createBot(String plainToken, String botUsername) {
+        return new EmojiAwareBot(
+                BotInstanceFactory.botOptions(),
+                plainToken,
+                botUsername,
+                botConfig,
+                sessionService,
+                menuBotHandler,
+                productBotHandler,
+                orderBotHandler,
+                walletBotHandler,
+                orderHistoryBotHandler,
+                customerService
+        );
+    }
+
+    static class EmojiAwareBot extends BotShopTelegramBot {
+
+        EmojiAwareBot(
+                DefaultBotOptions options,
+                String botToken,
+                String botUsername,
+                BotConfig botConfig,
+                BotSessionService sessionService,
+                MenuBotHandler menuBotHandler,
+                ProductBotHandler productBotHandler,
+                OrderBotHandler orderBotHandler,
+                WalletBotHandler walletBotHandler,
+                OrderHistoryBotHandler orderHistoryBotHandler,
+                CustomerService customerService) {
+            super(options, botToken, botUsername, botConfig, sessionService, menuBotHandler,
+                    productBotHandler, orderBotHandler, walletBotHandler, orderHistoryBotHandler,
+                    customerService);
+        }
+
+        @Override
+        public <T extends Serializable, Method extends BotApiMethod<T>> T execute(Method method)
+                throws TelegramApiException {
+            TextRequest textRequest = TextRequest.from(method);
+            if (textRequest == null) {
+                return executeOnce(method);
+            }
+
+            String originalText = textRequest.text();
+            String originalParseMode = textRequest.parseMode();
+            EmojiRenderer.RenderedText rendered = EmojiRenderer.render(originalText, originalParseMode);
+            if (rendered == null) {
+                return executeOnce(method);
+            }
+
+            textRequest.setText(rendered.html());
+            textRequest.setParseMode(ParseMode.HTML);
+            try {
+                try {
+                    return executeOnce(method);
+                } catch (TelegramApiException firstFailure) {
+                    if (!isEmojiEntityRejection(firstFailure)) {
+                        throw firstFailure;
+                    }
+                    textRequest.setText(rendered.unicodeFallback());
+                    textRequest.setParseMode(originalParseMode);
+                    return executeOnce(method);
+                }
+            } finally {
+                // Handler có thể tái sử dụng request; tuyệt đối không để lộ payload tạm thời.
+                textRequest.setText(originalText);
+                textRequest.setParseMode(originalParseMode);
+            }
+        }
+
+        protected <T extends Serializable, Method extends BotApiMethod<T>> T executeOnce(Method method)
+                throws TelegramApiException {
+            return super.execute(method);
+        }
+
+        static boolean isEmojiEntityRejection(TelegramApiException failure) {
+            if (!(failure instanceof TelegramApiRequestException requestFailure)
+                    || !Integer.valueOf(400).equals(requestFailure.getErrorCode())) {
+                return false;
+            }
+
+            String detail = requestFailure.getApiResponse();
+            if (detail == null) {
+                detail = requestFailure.getMessage();
+            }
+            if (detail == null) {
+                return false;
+            }
+
+            String normalized = detail.toLowerCase(Locale.ROOT);
+            return normalized.contains("custom emoji")
+                    || normalized.contains("custom_emoji")
+                    || normalized.contains("emoji-id")
+                    || normalized.contains("emoji id")
+                    || normalized.contains("can't parse entities")
+                    || normalized.contains("cannot parse entities")
+                    || normalized.contains("unsupported start tag")
+                    || normalized.contains("unsupported end tag")
+                    || normalized.contains("can't find end tag")
+                    || normalized.contains("cannot find end tag");
+        }
+    }
+
+    private interface TextRequest {
+
+        String text();
+
+        String parseMode();
+
+        void setText(String text);
+
+        void setParseMode(String parseMode);
+
+        static TextRequest from(BotApiMethod<?> method) {
+            if (method instanceof SendMessage sendMessage) {
+                return new TextRequest() {
+                    @Override
+                    public String text() {
+                        return sendMessage.getText();
+                    }
+
+                    @Override
+                    public String parseMode() {
+                        return sendMessage.getParseMode();
+                    }
+
+                    @Override
+                    public void setText(String text) {
+                        sendMessage.setText(text);
+                    }
+
+                    @Override
+                    public void setParseMode(String parseMode) {
+                        sendMessage.setParseMode(parseMode);
+                    }
+                };
+            }
+            if (method instanceof EditMessageText editMessageText) {
+                return new TextRequest() {
+                    @Override
+                    public String text() {
+                        return editMessageText.getText();
+                    }
+
+                    @Override
+                    public String parseMode() {
+                        return editMessageText.getParseMode();
+                    }
+
+                    @Override
+                    public void setText(String text) {
+                        editMessageText.setText(text);
+                    }
+
+                    @Override
+                    public void setParseMode(String parseMode) {
+                        editMessageText.setParseMode(parseMode);
+                    }
+                };
+            }
+            return null;
+        }
+    }
+
+    static final class EmojiRenderer {
+
+        private static final Pattern SHORTCODE = Pattern.compile("\\[e:(\\d{10,25})]");
+        private static final String FALLBACK_EMOJI = "⭐";
+
+        private EmojiRenderer() {
+        }
+
+        static RenderedText render(String source, String parseMode) {
+            if (source == null) {
+                return null;
+            }
+
+            TransformResult transformed;
+            String fallback;
+            if (parseMode == null || parseMode.isBlank()) {
+                transformed = renderPlain(source);
+                fallback = replacePlainWithUnicode(source);
+            } else if (ParseMode.MARKDOWN.equalsIgnoreCase(parseMode)) {
+                RenderBuffer output = new RenderBuffer();
+                renderMarkdownRange(source, 0, source.length(), output);
+                transformed = new TransformResult(output.text.toString(), output.replaced);
+                fallback = replaceMarkdownWithUnicode(source);
+            } else if (ParseMode.HTML.equalsIgnoreCase(parseMode)) {
+                transformed = transformHtml(source, true);
+                fallback = transformHtml(source, false).text();
+            } else {
+                // Phạm vi đã duyệt chỉ gồm plain, legacy Markdown và HTML.
+                return null;
+            }
+
+            if (!transformed.replaced()) {
+                return null;
+            }
+            return new RenderedText(transformed.text(), fallback);
+        }
+
+        private static TransformResult renderPlain(String source) {
+            RenderBuffer output = new RenderBuffer();
+            appendEmojiText(source, 0, source.length(), output, true, true);
+            return new TransformResult(output.text.toString(), output.replaced);
+        }
+
+        private static String replacePlainWithUnicode(String source) {
+            RenderBuffer output = new RenderBuffer();
+            appendEmojiText(source, 0, source.length(), output, false, false);
+            return output.text.toString();
+        }
+
+        private static TransformResult transformHtml(String source, boolean customEmoji) {
+            RenderBuffer output = new RenderBuffer();
+            int protectedDepth = 0;
+            int cursor = 0;
+            while (cursor < source.length()) {
+                if (source.charAt(cursor) == '<') {
+                    int tagEnd = findHtmlTagEnd(source, cursor);
+                    if (tagEnd >= 0) {
+                        String tag = source.substring(cursor, tagEnd + 1);
+                        output.text.append(tag);
+                        protectedDepth = updateProtectedDepth(tag, protectedDepth);
+                        cursor = tagEnd + 1;
+                        continue;
+                    }
+                }
+
+                int nextTag = source.indexOf('<', cursor + 1);
+                int textEnd = nextTag >= 0 ? nextTag : source.length();
+                if (protectedDepth > 0) {
+                    output.text.append(source, cursor, textEnd);
+                } else {
+                    appendEmojiText(source, cursor, textEnd, output, false, customEmoji);
+                }
+                cursor = textEnd;
+            }
+            return new TransformResult(output.text.toString(), output.replaced);
+        }
+
+        private static int findHtmlTagEnd(String source, int tagStart) {
+            char quote = 0;
+            for (int i = tagStart + 1; i < source.length(); i++) {
+                char current = source.charAt(i);
+                if (quote != 0) {
+                    if (current == quote) {
+                        quote = 0;
+                    }
+                } else if (current == '\'' || current == '"') {
+                    quote = current;
+                } else if (current == '>') {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        private static int updateProtectedDepth(String tag, int currentDepth) {
+            String body = tag.substring(1, tag.length() - 1).trim();
+            if (body.isEmpty() || body.startsWith("!") || body.startsWith("?")) {
+                return currentDepth;
+            }
+
+            boolean closing = body.startsWith("/");
+            if (closing) {
+                body = body.substring(1).stripLeading();
+            }
+            int nameEnd = 0;
+            while (nameEnd < body.length() && Character.isLetterOrDigit(body.charAt(nameEnd))) {
+                nameEnd++;
+            }
+            if (nameEnd == 0) {
+                return currentDepth;
+            }
+
+            String tagName = body.substring(0, nameEnd).toLowerCase(Locale.ROOT);
+            if (!"code".equals(tagName) && !"pre".equals(tagName)) {
+                return currentDepth;
+            }
+            if (closing) {
+                return Math.max(0, currentDepth - 1);
+            }
+            if (body.endsWith("/")) {
+                return currentDepth;
+            }
+            return currentDepth + 1;
+        }
+
+        private static void renderMarkdownRange(String source, int start, int end, RenderBuffer output) {
+            int cursor = start;
+            while (cursor < end) {
+                if (source.startsWith("```", cursor)) {
+                    int close = source.indexOf("```", cursor + 3);
+                    if (close >= 0 && close < end) {
+                        output.text.append("<pre>");
+                        appendEscaped(output.text, source, cursor + 3, close);
+                        output.text.append("</pre>");
+                        cursor = close + 3;
+                        continue;
+                    }
+                }
+                if (source.charAt(cursor) == '`') {
+                    int close = source.indexOf('`', cursor + 1);
+                    if (close >= 0 && close < end) {
+                        output.text.append("<code>");
+                        appendEscaped(output.text, source, cursor + 1, close);
+                        output.text.append("</code>");
+                        cursor = close + 1;
+                        continue;
+                    }
+                }
+
+                String delimiter = markdownDelimiterAt(source, cursor, end);
+                if (delimiter != null) {
+                    int close = findMarkdownClose(source, cursor + delimiter.length(), end, delimiter);
+                    if (close >= 0) {
+                        String htmlTag = "_".equals(delimiter) ? "i" : "b";
+                        output.text.append('<').append(htmlTag).append('>');
+                        renderMarkdownRange(source, cursor + delimiter.length(), close, output);
+                        output.text.append("</").append(htmlTag).append('>');
+                        cursor = close + delimiter.length();
+                        continue;
+                    }
+                    appendEscaped(output.text, delimiter, 0, delimiter.length());
+                    cursor += delimiter.length();
+                    continue;
+                }
+
+                Matcher shortcode = SHORTCODE.matcher(source);
+                shortcode.region(cursor, end);
+                if (shortcode.lookingAt()) {
+                    appendCustomEmoji(output.text, shortcode.group(1));
+                    output.replaced = true;
+                    cursor = shortcode.end();
+                    continue;
+                }
+
+                appendEscaped(output.text, source, cursor, cursor + 1);
+                cursor++;
+            }
+        }
+
+        private static String markdownDelimiterAt(String source, int index, int end) {
+            if (source.startsWith("**", index) && index + 2 <= end) {
+                return "**";
+            }
+            char current = source.charAt(index);
+            if (current == '*' || current == '_') {
+                return String.valueOf(current);
+            }
+            return null;
+        }
+
+        private static int findMarkdownClose(String source, int from, int end, String delimiter) {
+            int candidate = source.indexOf(delimiter, from);
+            while (candidate >= 0 && candidate < end) {
+                if ("*".equals(delimiter)) {
+                    boolean belongsToDouble = (candidate > 0 && source.charAt(candidate - 1) == '*')
+                            || (candidate + 1 < source.length() && source.charAt(candidate + 1) == '*');
+                    if (belongsToDouble) {
+                        candidate = source.indexOf(delimiter, candidate + 1);
+                        continue;
+                    }
+                }
+                return candidate + delimiter.length() <= end ? candidate : -1;
+            }
+            return -1;
+        }
+
+        private static String replaceMarkdownWithUnicode(String source) {
+            RenderBuffer output = new RenderBuffer();
+            int cursor = 0;
+            while (cursor < source.length()) {
+                String codeDelimiter = source.startsWith("```", cursor) ? "```"
+                        : source.charAt(cursor) == '`' ? "`" : null;
+                if (codeDelimiter != null) {
+                    int close = source.indexOf(codeDelimiter, cursor + codeDelimiter.length());
+                    if (close >= 0) {
+                        int codeEnd = close + codeDelimiter.length();
+                        output.text.append(source, cursor, codeEnd);
+                        cursor = codeEnd;
+                        continue;
+                    }
+                    output.text.append(source.charAt(cursor));
+                    cursor++;
+                    continue;
+                }
+
+                int nextCode = source.indexOf('`', cursor);
+                int textEnd = nextCode >= 0 ? nextCode : source.length();
+                appendEmojiText(source, cursor, textEnd, output, false, false);
+                cursor = textEnd;
+            }
+            return output.text.toString();
+        }
+
+        private static void appendEmojiText(
+                String source,
+                int start,
+                int end,
+                RenderBuffer output,
+                boolean escapeText,
+                boolean customEmoji) {
+            Matcher matcher = SHORTCODE.matcher(source);
+            matcher.region(start, end);
+            int cursor = start;
+            while (matcher.find()) {
+                appendText(output.text, source, cursor, matcher.start(), escapeText);
+                if (customEmoji) {
+                    appendCustomEmoji(output.text, matcher.group(1));
+                } else {
+                    output.text.append(FALLBACK_EMOJI);
+                }
+                output.replaced = true;
+                cursor = matcher.end();
+            }
+            appendText(output.text, source, cursor, end, escapeText);
+        }
+
+        private static void appendCustomEmoji(StringBuilder output, String emojiId) {
+            output.append("<tg-emoji emoji-id=\"")
+                    .append(emojiId)
+                    .append("\">")
+                    .append(FALLBACK_EMOJI)
+                    .append("</tg-emoji>");
+        }
+
+        private static void appendText(
+                StringBuilder output,
+                String source,
+                int start,
+                int end,
+                boolean escapeText) {
+            if (escapeText) {
+                appendEscaped(output, source, start, end);
+            } else {
+                output.append(source, start, end);
+            }
+        }
+
+        private static void appendEscaped(StringBuilder output, String source, int start, int end) {
+            for (int i = start; i < end; i++) {
+                switch (source.charAt(i)) {
+                    case '&' -> output.append("&amp;");
+                    case '<' -> output.append("&lt;");
+                    case '>' -> output.append("&gt;");
+                    case '"' -> output.append("&quot;");
+                    case '\'' -> output.append("&#39;");
+                    default -> output.append(source.charAt(i));
+                }
+            }
+        }
+
+        record RenderedText(String html, String unicodeFallback) {
+        }
+
+        private record TransformResult(String text, boolean replaced) {
+        }
+
+        private static final class RenderBuffer {
+            private final StringBuilder text = new StringBuilder();
+            private boolean replaced;
+        }
+    }
+}

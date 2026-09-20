@@ -47,7 +47,7 @@ app:
   seed-admin:
     enabled: ${SEED_ADMIN_ENABLED:false}
     username: ${SEED_ADMIN_USERNAME:admin}
-    password: ${SEED_ADMIN_PASSWORD:}
+    password: ${SEED_ADMIN_PASSWORD:admin}
   jwt:
     secret: ${JWT_SECRET}
     expirationMs: ${JWT_EXPIRATION_MS:1800000}

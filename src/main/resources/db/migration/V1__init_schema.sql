@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS `user` (
     `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
     `username` VARCHAR(255) NOT NULL UNIQUE,
     `password` VARCHAR(255) NOT NULL,
+    `token_version` INT NOT NULL DEFAULT 0,
     `full_name` VARCHAR(255),
     `email` VARCHAR(255),
     `role` VARCHAR(50) NOT NULL DEFAULT 'STAFF',
@@ -29,6 +30,7 @@ CREATE TABLE IF NOT EXISTS `category` (
     `slug` VARCHAR(255) NOT NULL UNIQUE,
     `description` TEXT,
     `image_url` VARCHAR(255),
+    `icon_custom_emoji_id` VARCHAR(64) NULL,
     `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
     `sort_order` INT NOT NULL DEFAULT 0,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -42,6 +44,7 @@ CREATE TABLE IF NOT EXISTS `product` (
     `description` TEXT,
     `price` DECIMAL(19, 2) NOT NULL,
     `image_url` VARCHAR(255),
+    `icon_custom_emoji_id` VARCHAR(64) NULL,
     `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
     `delivery_mode` VARCHAR(50) NOT NULL DEFAULT 'AUTO',
     `stock_count` INT NOT NULL DEFAULT 0,
@@ -91,6 +94,8 @@ CREATE TABLE IF NOT EXISTS `order_table` (
     `status` VARCHAR(50) NOT NULL DEFAULT 'PENDING',
     `delivery_mode` VARCHAR(50) NOT NULL DEFAULT 'AUTO',
     `payment_method` VARCHAR(50),
+    `payment_confirmed_manually` BOOLEAN NOT NULL DEFAULT FALSE,
+    `manual_payment_ref` VARCHAR(100) NULL,
     `telegram_message_id` INT NULL,
     `delivery_source` VARCHAR(20) NULL,
     `manual_delivery_content` TEXT NULL,
@@ -104,6 +109,7 @@ CREATE TABLE IF NOT EXISTS `order_table` (
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT `fk_order_customer` FOREIGN KEY (`customer_id`) REFERENCES `telegram_customer`(`id`),
     CONSTRAINT `uk_order_checkout_request` UNIQUE (`checkout_request_id`),
+    CONSTRAINT `uk_order_manual_payment_ref` UNIQUE (`manual_payment_ref`),
     INDEX `idx_order_checkout_req` (`checkout_request_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -116,12 +122,16 @@ CREATE TABLE IF NOT EXISTS `wallet_transaction` (
     `balance_before` DECIMAL(19, 2) NOT NULL,
     `balance_after` DECIMAL(19, 2) NOT NULL,
     `reference_code` VARCHAR(100),
+    -- Chỉ DEPOSIT_REQUEST cần unique; các loại giao dịch khác được phép lặp reference_code.
+    `deposit_request_code` VARCHAR(100)
+        GENERATED ALWAYS AS (CASE WHEN `type` = 'DEPOSIT_REQUEST' THEN `reference_code` END) VIRTUAL,
     `order_id` BIGINT,
     `description` TEXT,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT `fk_wallet_tx_wallet` FOREIGN KEY (`wallet_id`) REFERENCES `wallet`(`id`),
     CONSTRAINT `fk_wallet_tx_order` FOREIGN KEY (`order_id`) REFERENCES `order_table`(`id`),
-    CONSTRAINT `uk_wallet_transaction_idempotency` UNIQUE (`idempotency_key`)
+    CONSTRAINT `uk_wallet_transaction_idempotency` UNIQUE (`idempotency_key`),
+    CONSTRAINT `uk_wallet_tx_deposit_request_code` UNIQUE (`deposit_request_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `order_item` (
@@ -181,10 +191,11 @@ CREATE TABLE IF NOT EXISTS `payment_config` (
         CASE WHEN `is_default` = TRUE THEN 1 ELSE NULL END
     ) STORED,
     `webhook_provider` VARCHAR(50) NOT NULL DEFAULT 'NONE',
-    `webhook_api_key` VARCHAR(255),
-    `webhook_secret` VARCHAR(255),
+    `webhook_api_key` VARCHAR(1100) NULL,
+    `webhook_secret` VARCHAR(1100) NULL,
     `provider_bank_acc_id` VARCHAR(100),
     `payment_timeout_minutes` INT NOT NULL DEFAULT 15,
+    `max_pending_orders_per_customer` INT NOT NULL DEFAULT 3,
     `bank_fee_type` VARCHAR(20) NOT NULL DEFAULT 'FIXED',
     `bank_fee_amount` DECIMAL(19, 2) NOT NULL DEFAULT 0.00,
     `guide_content` TEXT NULL,
@@ -259,6 +270,9 @@ CREATE TABLE IF NOT EXISTS `delivery_outbox` (
     `lock_token` VARCHAR(100) NULL,
     `telegram_message_id` BIGINT NULL,
     `last_error` TEXT NULL,
+    `delivery_uncertain` BOOLEAN NOT NULL DEFAULT FALSE,
+    `delivery_uncertain_at` DATETIME NULL,
+    `delivery_uncertain_reason` VARCHAR(100) NULL,
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT `uk_delivery_outbox_order` UNIQUE (`order_id`),
@@ -285,6 +299,7 @@ CREATE TABLE IF NOT EXISTS `bot_config` (
     `admin_chat_id` BIGINT NULL,
     `contact_telegram` VARCHAR(100) NULL,
     `contact_phone` VARCHAR(50) NULL,
+    `welcome_message` TEXT NULL,
     `status` VARCHAR(20) NOT NULL DEFAULT 'DISCONNECTED',
     `is_active` BOOLEAN NOT NULL DEFAULT FALSE,
     `active_guard` TINYINT(1) GENERATED ALWAYS AS (IF(`is_active` = 1, 1, NULL)) STORED,
@@ -389,22 +404,3 @@ CREATE TABLE IF NOT EXISTS `admin_audit_log` (
     INDEX `idx_admin_audit_action` (`action_type`),
     INDEX `idx_admin_audit_username` (`admin_username`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ========================================================
--- PHẦN 2: DỮ LIỆU BAN ĐẦU (SEED DATA)
--- ========================================================
-
--- 1. Tài khoản quản trị mặc định (admin / admin)
--- INSERT INTO `user` (`username`, `password`, `full_name`, `email`, `role`, `is_active`) 
--- VALUES ('admin', '$2a$10$t2GkjzrieJIwOX5J.eTDxedxY3kg9pCOTf3AHxJRyAZTyn3z/hEzy', 'Administrator', 'admin@botshop.com', 'ADMIN', TRUE)
--- ON DUPLICATE KEY UPDATE `id`=`id`;
-
--- 2. Cấu hình thanh toán mặc định
-INSERT INTO `payment_config` (`bank_name`, `account_number`, `account_holder`, `bank_code`, `is_active`, `is_default`, `webhook_provider`, `payment_timeout_minutes`, `bank_fee_type`, `bank_fee_amount`)
-VALUES ('MBBank', '0988888888', 'NGUYEN VAN A', 'MB', TRUE, TRUE, 'SEPAY', 15, 'FIXED', 0.00)
-ON DUPLICATE KEY UPDATE `id`=`id`;
-
--- 3. Đánh dấu job bảo trì vân tay hoàn thành
-INSERT INTO `maintenance_job` (`job_name`, `completed`)
-VALUES ('ACCOUNT_FINGERPRINT_BACKFILL_V2', TRUE)
-ON DUPLICATE KEY UPDATE `job_name`=`job_name`;

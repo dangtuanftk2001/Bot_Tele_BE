@@ -1,14 +1,18 @@
 package com.botshop.account.service;
 
 import com.botshop.account.dto.AccountBulkImportRequest;
+import com.botshop.account.dto.AccountBulkDeleteResponse;
+import com.botshop.account.dto.AccountDeleteConflictDto;
 import com.botshop.account.dto.AccountDto;
 import com.botshop.account.entity.Account;
+import com.botshop.account.exception.AccountBulkDeleteConflictException;
 import com.botshop.account.repository.AccountRepository;
 import com.botshop.account.specification.AccountSpecification;
 import com.botshop.account.util.CredentialMasker;
 import com.botshop.common.security.StepUpAuthService;
 import com.botshop.common.dto.PageResponse;
 import com.botshop.common.exception.ResourceNotFoundException;
+import com.botshop.common.exception.BusinessException;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
@@ -25,8 +29,11 @@ import java.security.MessageDigest;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -177,6 +184,75 @@ public class AccountService {
     }
 
     @Transactional
+    public AccountBulkDeleteResponse deleteAccountsBulk(List<Long> requestedIds, String adminUsername) {
+        LinkedHashSet<Long> accountIds = normalizeBulkDeleteIds(requestedIds);
+        List<Account> lockedAccounts = accountRepository.findAllByIdsForUpdate(accountIds);
+
+        Map<Long, Account> accountsById = lockedAccounts.stream()
+                .collect(Collectors.toMap(Account::getId, Function.identity()));
+        List<Long> missingIds = accountIds.stream()
+                .filter(id -> !accountsById.containsKey(id))
+                .toList();
+        List<AccountDeleteConflictDto> conflicts = lockedAccounts.stream()
+                .filter(account -> !"AVAILABLE".equals(account.getStatus()))
+                .map(account -> new AccountDeleteConflictDto(
+                        account.getId(),
+                        account.getStatus(),
+                        bulkDeleteConflictReason(account.getStatus())
+                ))
+                .toList();
+
+        if (!missingIds.isEmpty() || !conflicts.isEmpty()) {
+            throw new AccountBulkDeleteConflictException(missingIds, conflicts);
+        }
+
+        Set<Long> affectedProductIds = lockedAccounts.stream()
+                .map(account -> account.getProduct().getId())
+                .collect(Collectors.toSet());
+        List<Long> deletedIds = lockedAccounts.stream().map(Account::getId).toList();
+
+        accountRepository.deleteAll(lockedAccounts);
+        accountRepository.flush();
+
+        List<Product> affectedProducts = productRepository.findAllById(affectedProductIds);
+        if (affectedProducts.size() != affectedProductIds.size()) {
+            throw new BusinessException("Không tìm thấy đầy đủ sản phẩm cần cập nhật tồn kho");
+        }
+        affectedProducts.forEach(this::updateProductStock);
+
+        stepUpAuthService.audit(
+                adminUsername,
+                "BULK_DELETE_ACCOUNTS",
+                deletedIds.stream().map(String::valueOf).collect(Collectors.joining(",")),
+                "Xóa hàng loạt " + deletedIds.size() + " account AVAILABLE khỏi kho"
+        );
+
+        return new AccountBulkDeleteResponse(deletedIds.size(), deletedIds);
+    }
+
+    private LinkedHashSet<Long> normalizeBulkDeleteIds(List<Long> requestedIds) {
+        if (requestedIds == null || requestedIds.isEmpty()) {
+            throw new BusinessException("Phải chọn ít nhất một account");
+        }
+        if (requestedIds.size() > 500) {
+            throw new BusinessException("Chỉ được xóa tối đa 500 account mỗi lần");
+        }
+        if (requestedIds.stream().anyMatch(id -> id == null || id <= 0)) {
+            throw new BusinessException("Danh sách chứa ID account không hợp lệ");
+        }
+        return new LinkedHashSet<>(requestedIds);
+    }
+
+    private String bulkDeleteConflictReason(String status) {
+        return switch (status) {
+            case "RESERVED" -> "Account đang được giữ cho đơn hàng";
+            case "SOLD" -> "Account đã được bán";
+            case "QUARANTINED" -> "Account đang bị cách ly để kiểm tra";
+            default -> "Account không ở trạng thái có thể xóa";
+        };
+    }
+
+    @Transactional
     public void deleteAccount(Long id, String adminUsername) {
         // Khóa dòng: tránh xóa đúng account mà checkout vừa chuyển sang RESERVED
         Account account = accountRepository.findByIdForUpdate(id)
@@ -198,8 +274,8 @@ public class AccountService {
         if (!"AUTO".equalsIgnoreCase(product.getDeliveryMode())) {
             return;
         }
-        int count = accountRepository.findByProductIdAndStatus(product.getId(), "AVAILABLE").size();
-        product.setStockCount(count);
+        long count = accountRepository.countByProductIdAndStatus(product.getId(), "AVAILABLE");
+        product.setStockCount(Math.toIntExact(count));
         productRepository.save(product);
     }
 

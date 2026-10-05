@@ -1,5 +1,6 @@
 package com.botshop.common.exception;
 
+import com.botshop.account.exception.AccountBulkDeleteConflictException;
 import com.botshop.common.response.RestResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @RestControllerAdvice
@@ -78,6 +80,19 @@ public class GlobalExceptionHandler {
         response.setError("Từ chối truy cập");
         response.setMessage("Bạn không có quyền (phải là ADMIN) để thực hiện thao tác này.");
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(response);
+    }
+
+    @ExceptionHandler(AccountBulkDeleteConflictException.class)
+    public ResponseEntity<RestResponse<Object>> handleAccountBulkDeleteConflict(AccountBulkDeleteConflictException exception) {
+        RestResponse<Object> response = new RestResponse<>();
+        response.setStatusCode(HttpStatus.CONFLICT.value());
+        response.setError("Không thể xóa hàng loạt");
+        response.setMessage(exception.getMessage());
+        response.setData(Map.of(
+                "missingIds", exception.getMissingIds(),
+                "conflicts", exception.getConflicts()
+        ));
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
     }
 
     @ExceptionHandler(Exception.class)

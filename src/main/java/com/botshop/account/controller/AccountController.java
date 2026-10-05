@@ -1,6 +1,8 @@
 package com.botshop.account.controller;
 
 import com.botshop.common.dto.PageResponse;
+import com.botshop.account.dto.AccountBulkDeleteRequest;
+import com.botshop.account.dto.AccountBulkDeleteResponse;
 import com.botshop.account.dto.AccountBulkImportRequest;
 import com.botshop.account.dto.AccountDto;
 import com.botshop.account.entity.AccountImportLog;
@@ -63,6 +65,15 @@ public class AccountController {
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(java.util.Collections.singletonMap("error", "Import failed: " + e.getMessage()));
         }
+    }
+
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @PostMapping("/bulk-delete")
+    public ResponseEntity<AccountBulkDeleteResponse> deleteAccountsBulk(
+            @Valid @RequestBody AccountBulkDeleteRequest request,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(accountService.deleteAccountsBulk(request.getAccountIds(), authentication.getName()));
     }
 
     // Xóa hàng khỏi kho không để lại dấu vết = phá kho: chỉ ADMIN, có audit

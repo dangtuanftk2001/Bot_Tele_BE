@@ -46,6 +46,14 @@ class VietQrQuickLinkImageProviderTest {
     }
 
     @Test
+    void warmUpSvgConversionDoesNotCallVietQr() {
+        VietQrQuickLinkImageProvider provider = new VietQrQuickLinkImageProvider(HttpClient.newHttpClient(),
+                "https://example.test/image", "compact2", Duration.ofSeconds(2), 1024 * 1024);
+
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(provider::warmUpSvgConversion);
+    }
+
+    @Test
     void generateUsesBankCodeAndReturnsDownloadedPng() throws Exception {
         byte[] png = new byte[] { 1, 2, 3, 4 };
         AtomicReference<String> requestedUri = new AtomicReference<>();

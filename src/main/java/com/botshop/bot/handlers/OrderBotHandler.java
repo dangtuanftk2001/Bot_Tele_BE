@@ -440,8 +440,6 @@ public class OrderBotHandler {
                 .append(" phút. Sau ").append(timeout).append(" phút đơn sẽ tự động hủy và hoàn trả tồn kho)_");
         bankInfo = sb.toString();
 
-        messageSender.deleteMessage(sender, chatId, (int) messageId);
-
         InlineKeyboardMarkup qrMarkup = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> qrRows = new ArrayList<>();
         List<InlineKeyboardButton> qrRow1 = new ArrayList<>();
@@ -455,6 +453,7 @@ public class OrderBotHandler {
         Integer qrMsgId = messageSender.sendVietQR(sender, chatId, bankName, bankCode, accNum, accName, order.getTotalAmount(),
                 orderCode, bankInfo, qrMarkup);
         if (qrMsgId != null) {
+            messageSender.deleteMessage(sender, chatId, (int) messageId);
             order.setTelegramMessageId(qrMsgId);
             orderRepository.save(order);
         }

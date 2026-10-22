@@ -13,6 +13,7 @@ import com.botshop.order.repository.OrderRepository;
 import com.botshop.order.service.CheckoutFacade;
 import com.botshop.order.service.OrderCancellationService;
 import com.botshop.order.service.OrderService;
+import com.botshop.payment.entity.PaymentConfig;
 import com.botshop.payment.repository.PaymentConfigRepository;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
@@ -162,6 +163,67 @@ class OrderBotHandlerCheckoutNonceTest {
         handler.processWalletPayment(sender, callback(OrderBotHandler.PAY_WALLET_PREFIX + "abc123def456"));
 
         verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    @DisplayName("Tin đang tạo QR chỉ bị xóa sau khi Telegram đã nhận tin QR")
+    void bankPayment_shouldDeleteProgressMessageAfterQrWasSent() {
+        sessionWithNonce("abc123def456");
+        stubProductAndCustomer();
+        OrderTable order = OrderTable.builder()
+                .orderCode("ORD_11112222")
+                .subtotalAmount(new BigDecimal("250000"))
+                .feeAmount(BigDecimal.ZERO)
+                .totalAmount(new BigDecimal("250000"))
+                .build();
+        PaymentConfig config = PaymentConfig.builder()
+                .bankName("MBBank")
+                .bankCode("MB")
+                .accountNumber("0123456789")
+                .accountHolder("NGUYEN VAN A")
+                .paymentTimeoutMinutes(5)
+                .build();
+        when(checkoutFacade.checkoutOnce(anyLong(), anyLong(), anyInt(), anyString(), anyString(), any()))
+                .thenReturn(new CheckoutFacade.CheckoutResult(order, false));
+        when(paymentConfigRepository.findByIsDefaultTrue()).thenReturn(Optional.of(config));
+        when(messageSender.sendVietQR(any(), anyLong(), anyString(), anyString(), anyString(), anyString(),
+                any(BigDecimal.class), anyString(), anyString(), any(InlineKeyboardMarkup.class))).thenReturn(77);
+
+        handler.processBankPayment(sender, callback(OrderBotHandler.PAY_BANK_PREFIX + "abc123def456"));
+
+        var ordered = inOrder(messageSender);
+        ordered.verify(messageSender).sendVietQR(any(), eq(CHAT_ID), anyString(), anyString(), anyString(), anyString(),
+                any(BigDecimal.class), anyString(), anyString(), any(InlineKeyboardMarkup.class));
+        ordered.verify(messageSender).deleteMessage(sender, CHAT_ID, 10);
+        assertEquals(77, order.getTelegramMessageId());
+    }
+
+    @Test
+    @DisplayName("Nếu không gửi được QR hoặc fallback thì giữ lại tin đang xử lý")
+    void bankPayment_shouldKeepProgressMessageWhenNothingWasSent() {
+        sessionWithNonce("abc123def456");
+        stubProductAndCustomer();
+        OrderTable order = OrderTable.builder()
+                .orderCode("ORD_11112222")
+                .subtotalAmount(new BigDecimal("250000"))
+                .feeAmount(BigDecimal.ZERO)
+                .totalAmount(new BigDecimal("250000"))
+                .build();
+        PaymentConfig config = PaymentConfig.builder()
+                .bankName("MBBank")
+                .bankCode("MB")
+                .accountNumber("0123456789")
+                .accountHolder("NGUYEN VAN A")
+                .build();
+        when(checkoutFacade.checkoutOnce(anyLong(), anyLong(), anyInt(), anyString(), anyString(), any()))
+                .thenReturn(new CheckoutFacade.CheckoutResult(order, false));
+        when(paymentConfigRepository.findByIsDefaultTrue()).thenReturn(Optional.of(config));
+        when(messageSender.sendVietQR(any(), anyLong(), anyString(), anyString(), anyString(), anyString(),
+                any(BigDecimal.class), anyString(), anyString(), any(InlineKeyboardMarkup.class))).thenReturn(null);
+
+        handler.processBankPayment(sender, callback(OrderBotHandler.PAY_BANK_PREFIX + "abc123def456"));
+
+        verify(messageSender, never()).deleteMessage(any(), anyLong(), anyInt());
     }
 
     @Test

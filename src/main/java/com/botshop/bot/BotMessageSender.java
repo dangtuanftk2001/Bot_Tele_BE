@@ -213,9 +213,12 @@ public class BotMessageSender {
             String accNum, String accName,
             BigDecimal amount,
             String content, String caption, InlineKeyboardMarkup markup) {
+        long totalStartedAt = System.nanoTime();
+        long imageReadyAt = 0L;
+        String bankId = bankCode != null && !bankCode.isBlank() ? bankCode : bankName;
         try {
-            String bankId = bankCode != null && !bankCode.isBlank() ? bankCode : bankName;
             QrImage qrImage = paymentQrImageProvider.generate(bankId, accNum, accName, amount, content);
+            imageReadyAt = System.nanoTime();
 
             SendPhoto sendPhoto = new SendPhoto();
             sendPhoto.setChatId(String.valueOf(chatId));
@@ -227,20 +230,35 @@ public class BotMessageSender {
             }
             if (sender != null) {
                 org.telegram.telegrambots.meta.api.objects.Message sent = sender.execute(sendPhoto);
+                logQrSuccess(bankId, totalStartedAt, imageReadyAt);
                 return sent != null ? sent.getMessageId() : null;
             } else {
                 TelegramSendResult result = telegramGateway.sendPhoto(sendPhoto);
                 if (!result.isSuccess()) {
                     throw new IllegalStateException("Telegram rejected VietQR image: " + result.getStatus());
                 }
+                logQrSuccess(bankId, totalStartedAt, imageReadyAt);
                 return result.getMessage() != null ? result.getMessage().getMessageId() : null;
             }
         } catch (Exception e) {
-            log.warn("Unable to create/send VietQR image for bank {}; falling back to text: {}",
-                    bankCode != null && !bankCode.isBlank() ? bankCode : bankName, e.getMessage());
+            log.warn("Unable to create/send VietQR image for bank {}; totalDurationMs={}; falling back to text: {}",
+                    bankId, elapsedMillis(totalStartedAt), e.getMessage());
             return sendMessageToUser(sender, chatId, caption
                     + "\n\n_(⚠️ Không thể tải ảnh mã QR lúc này, bạn vui lòng copy thủ công số tài khoản ở trên nhé)_");
         }
+    }
+
+    private void logQrSuccess(String bankId, long totalStartedAt, long imageReadyAt) {
+        long completedAt = System.nanoTime();
+        log.info("VietQR photo sent: bankId={}, prepareMs={}, telegramUploadMs={}, totalMs={}",
+                bankId,
+                java.time.Duration.ofNanos(imageReadyAt - totalStartedAt).toMillis(),
+                java.time.Duration.ofNanos(completedAt - imageReadyAt).toMillis(),
+                java.time.Duration.ofNanos(completedAt - totalStartedAt).toMillis());
+    }
+
+    private static long elapsedMillis(long startedAt) {
+        return java.time.Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
     }
 
 }

@@ -86,6 +86,28 @@ class VietQrQuickLinkImageProviderTest {
     }
 
     @Test
+    void generateConvertsSvgResponseToPng() throws Exception {
+        byte[] svg = ("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\">"
+                + "<rect width=\"20\" height=\"20\" fill=\"black\"/></svg>")
+                .getBytes(StandardCharsets.UTF_8);
+        startServer(exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "image/svg+xml; charset=utf-8");
+            exchange.sendResponseHeaders(200, svg.length);
+            exchange.getResponseBody().write(svg);
+            exchange.close();
+        });
+
+        QrImage result = provider(1024 * 1024).generate("MB", "0123456789", "A",
+                new BigDecimal("50000"), "ORD123");
+
+        assertEquals("vietqr.png", result.fileName());
+        byte[] png = result.content();
+        assertTrue(png.length > 8);
+        assertArrayEquals(new byte[] { (byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a },
+                java.util.Arrays.copyOf(png, 8));
+    }
+
+    @Test
     void generateRejectsOversizedResponse() throws Exception {
         startServer(exchange -> {
             byte[] body = new byte[] { 1, 2, 3, 4 };

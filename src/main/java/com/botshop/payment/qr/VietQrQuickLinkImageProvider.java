@@ -1,5 +1,7 @@
 package com.botshop.payment.qr;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -13,6 +15,10 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.apache.batik.transcoder.TranscoderException;
+import org.apache.batik.transcoder.TranscoderInput;
+import org.apache.batik.transcoder.TranscoderOutput;
+import org.apache.batik.transcoder.image.PNGTranscoder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -22,7 +28,8 @@ public class VietQrQuickLinkImageProvider implements PaymentQrImageProvider {
     private static final Pattern BANK_ID_PATTERN = Pattern.compile("[A-Za-z0-9]{2,20}");
     private static final Pattern ACCOUNT_NUMBER_PATTERN = Pattern.compile("[A-Za-z0-9]{1,19}");
     private static final Pattern TEMPLATE_PATTERN = Pattern.compile("[A-Za-z0-9_-]{1,30}");
-    private static final Set<String> ALLOWED_IMAGE_TYPES = Set.of("image/png", "image/jpeg");
+    private static final Set<String> RASTER_IMAGE_TYPES = Set.of("image/png", "image/jpeg");
+    private static final String SVG_IMAGE_TYPE = "image/svg+xml";
 
     private final HttpClient httpClient;
     private final String baseUrl;
@@ -65,7 +72,7 @@ public class VietQrQuickLinkImageProvider implements PaymentQrImageProvider {
                 + "&addInfo=" + encode(transferContent)
                 + "&accountName=" + encode(accountName));
         HttpRequest request = HttpRequest.newBuilder(uri).timeout(requestTimeout)
-                .header("Accept", "image/png,image/jpeg").GET().build();
+                .header("Accept", "image/png,image/jpeg,image/svg+xml").GET().build();
 
         try {
             HttpResponse<byte[]> response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
@@ -74,12 +81,15 @@ public class VietQrQuickLinkImageProvider implements PaymentQrImageProvider {
             }
             String contentType = response.headers().firstValue("Content-Type").orElse("")
                     .split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
-            if (!ALLOWED_IMAGE_TYPES.contains(contentType)) {
+            if (!RASTER_IMAGE_TYPES.contains(contentType) && !SVG_IMAGE_TYPE.equals(contentType)) {
                 throw new IllegalStateException("VietQR returned unsupported content type");
             }
             byte[] image = response.body();
             if (image.length == 0 || image.length > maxImageBytes) {
                 throw new IllegalStateException("VietQR image size is invalid");
+            }
+            if (SVG_IMAGE_TYPE.equals(contentType)) {
+                return new QrImage(convertSvgToPng(image), "vietqr.png");
             }
             return new QrImage(image, contentType.equals("image/jpeg") ? "vietqr.jpg" : "vietqr.png");
         } catch (InterruptedException e) {
@@ -87,6 +97,21 @@ public class VietQrQuickLinkImageProvider implements PaymentQrImageProvider {
             throw new IllegalStateException("Interrupted while downloading VietQR image", e);
         } catch (IOException e) {
             throw new IllegalStateException("Unable to download VietQR image", e);
+        }
+    }
+
+    private byte[] convertSvgToPng(byte[] svg) {
+        try (ByteArrayInputStream input = new ByteArrayInputStream(svg);
+                ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            PNGTranscoder transcoder = new PNGTranscoder();
+            transcoder.transcode(new TranscoderInput(input), new TranscoderOutput(output));
+            byte[] png = output.toByteArray();
+            if (png.length == 0 || png.length > maxImageBytes) {
+                throw new IllegalStateException("Converted VietQR image size is invalid");
+            }
+            return png;
+        } catch (IOException | TranscoderException e) {
+            throw new IllegalStateException("Unable to convert VietQR SVG to PNG", e);
         }
     }
 

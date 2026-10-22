@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 class VietQrQuickLinkImageProviderTest {
 
@@ -26,6 +27,22 @@ class VietQrQuickLinkImageProviderTest {
         if (server != null) {
             server.stop(0);
         }
+    }
+
+    @Test
+    void springCreatesProviderUsingConfiguredConstructor() {
+        new ApplicationContextRunner()
+                .withBean(VietQrQuickLinkImageProvider.class)
+                .withPropertyValues(
+                        "app.vietqr.base-url=https://example.test/image",
+                        "app.vietqr.template=compact2",
+                        "app.vietqr.connect-timeout-ms=1000",
+                        "app.vietqr.read-timeout-ms=2000",
+                        "app.vietqr.max-image-bytes=1024")
+                .run(context -> {
+                    assertTrue(context.isRunning());
+                    assertEquals(1, context.getBeansOfType(VietQrQuickLinkImageProvider.class).size());
+                });
     }
 
     @Test

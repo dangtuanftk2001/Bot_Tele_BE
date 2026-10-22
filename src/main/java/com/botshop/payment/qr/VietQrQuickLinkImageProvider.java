@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -29,15 +30,16 @@ public class VietQrQuickLinkImageProvider implements PaymentQrImageProvider {
     private final Duration requestTimeout;
     private final int maxImageBytes;
 
+    @Autowired
     public VietQrQuickLinkImageProvider(
-            @Value("${app.vietqr.base-url:https://img.vietqr.io/image}") String baseUrl,
-            @Value("${app.vietqr.template:compact2}") String template,
-            @Value("${app.vietqr.connect-timeout:5s}") Duration connectTimeout,
-            @Value("${app.vietqr.read-timeout:10s}") Duration requestTimeout,
-            @Value("${app.vietqr.max-image-bytes:5242880}") int maxImageBytes) {
-        this(HttpClient.newBuilder().connectTimeout(connectTimeout)
+            @Value("${app.vietqr.base-url}") String baseUrl,
+            @Value("${app.vietqr.template}") String template,
+            @Value("${app.vietqr.connect-timeout-ms}") long connectTimeoutMs,
+            @Value("${app.vietqr.read-timeout-ms}") long requestTimeoutMs,
+            @Value("${app.vietqr.max-image-bytes}") int maxImageBytes) {
+        this(HttpClient.newBuilder().connectTimeout(Duration.ofMillis(connectTimeoutMs))
                         .followRedirects(HttpClient.Redirect.NORMAL).build(),
-                baseUrl, template, requestTimeout, maxImageBytes);
+                baseUrl, template, Duration.ofMillis(requestTimeoutMs), maxImageBytes);
     }
 
     VietQrQuickLinkImageProvider(HttpClient httpClient, String baseUrl, String template,

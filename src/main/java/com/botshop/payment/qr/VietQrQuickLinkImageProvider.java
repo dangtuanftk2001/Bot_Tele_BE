@@ -101,7 +101,8 @@ public class VietQrQuickLinkImageProvider implements PaymentQrImageProvider {
     }
 
     private byte[] convertSvgToPng(byte[] svg) {
-        try (ByteArrayInputStream input = new ByteArrayInputStream(svg);
+        byte[] batikCompatibleSvg = makeSvgImagesBatikCompatible(svg);
+        try (ByteArrayInputStream input = new ByteArrayInputStream(batikCompatibleSvg);
                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             PNGTranscoder transcoder = new PNGTranscoder();
             transcoder.transcode(new TranscoderInput(input), new TranscoderOutput(output));
@@ -113,6 +114,19 @@ public class VietQrQuickLinkImageProvider implements PaymentQrImageProvider {
         } catch (IOException | TranscoderException e) {
             throw new IllegalStateException("Unable to convert VietQR SVG to PNG", e);
         }
+    }
+
+    private static byte[] makeSvgImagesBatikCompatible(byte[] svg) {
+        String content = new String(svg, StandardCharsets.UTF_8);
+        if (!content.contains("<image") || !content.matches("(?s).*<image\\b[^>]*\\shref=.*")) {
+            return svg;
+        }
+        if (!content.contains("xmlns:xlink=")) {
+            content = content.replaceFirst("<svg\\b",
+                    "<svg xmlns:xlink=\"http://www.w3.org/1999/xlink\"");
+        }
+        content = content.replaceAll("(<image\\b[^>]*?\\s)href=", "$1xlink:href=");
+        return content.getBytes(StandardCharsets.UTF_8);
     }
 
     private static String requireMatch(String field, String value, Pattern pattern) {

@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 class VietQrQuickLinkImageProviderTest {
 
@@ -26,6 +27,22 @@ class VietQrQuickLinkImageProviderTest {
         if (server != null) {
             server.stop(0);
         }
+    }
+
+    @Test
+    void springCreatesProviderUsingConfiguredConstructor() {
+        new ApplicationContextRunner()
+                .withBean(VietQrQuickLinkImageProvider.class)
+                .withPropertyValues(
+                        "app.vietqr.base-url=https://example.test/image",
+                        "app.vietqr.template=compact2",
+                        "app.vietqr.connect-timeout-ms=1000",
+                        "app.vietqr.read-timeout-ms=2000",
+                        "app.vietqr.max-image-bytes=1024")
+                .run(context -> {
+                    assertTrue(context.isRunning());
+                    assertEquals(1, context.getBeansOfType(VietQrQuickLinkImageProvider.class).size());
+                });
     }
 
     @Test
@@ -66,6 +83,49 @@ class VietQrQuickLinkImageProviderTest {
                         new BigDecimal("50000"), "ORD123"));
 
         assertEquals("VietQR returned unsupported content type", error.getMessage());
+    }
+
+    @Test
+    void generateConvertsSvgResponseToPng() throws Exception {
+        byte[] svg = ("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\">"
+                + "<rect width=\"20\" height=\"20\" fill=\"black\"/></svg>")
+                .getBytes(StandardCharsets.UTF_8);
+        startServer(exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "image/svg+xml; charset=utf-8");
+            exchange.sendResponseHeaders(200, svg.length);
+            exchange.getResponseBody().write(svg);
+            exchange.close();
+        });
+
+        QrImage result = provider(1024 * 1024).generate("MB", "0123456789", "A",
+                new BigDecimal("50000"), "ORD123");
+
+        assertEquals("vietqr.png", result.fileName());
+        byte[] png = result.content();
+        assertTrue(png.length > 8);
+        assertArrayEquals(new byte[] { (byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a },
+                java.util.Arrays.copyOf(png, 8));
+    }
+
+    @Test
+    void generateConvertsVietQrStyleSvg2ImageHrefToPng() throws Exception {
+        String embeddedPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        byte[] svg = ("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\">"
+                + "<image x=\"0\" y=\"0\" width=\"20\" height=\"20\" href=\"data:image/png;base64,"
+                + embeddedPng + "\"/></svg>").getBytes(StandardCharsets.UTF_8);
+        startServer(exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "image/svg+xml");
+            exchange.sendResponseHeaders(200, svg.length);
+            exchange.getResponseBody().write(svg);
+            exchange.close();
+        });
+
+        QrImage result = provider(1024 * 1024).generate("MB", "0123456789", "A",
+                new BigDecimal("50000"), "ORD123");
+
+        assertEquals("vietqr.png", result.fileName());
+        assertArrayEquals(new byte[] { (byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a },
+                java.util.Arrays.copyOf(result.content(), 8));
     }
 
     @Test

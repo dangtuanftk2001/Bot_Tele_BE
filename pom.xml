@@ -19,6 +19,7 @@
         <telegrambots.version>6.9.7.1</telegrambots.version>
         <testcontainers.version>1.19.7</testcontainers.version>
         <poi.version>5.2.5</poi.version>
+        <batik.version>1.19</batik.version>
     </properties>
     <dependencies>
         <!-- Spring Boot Starters -->
@@ -76,6 +77,18 @@
             <groupId>org.telegram</groupId>
             <artifactId>telegrambots-spring-boot-starter</artifactId>
             <version>${telegrambots.version}</version>
+        </dependency>
+
+        <!-- VietQR now serves SVG-first; rasterize it before Telegram sendPhoto. -->
+        <dependency>
+            <groupId>org.apache.xmlgraphics</groupId>
+            <artifactId>batik-transcoder</artifactId>
+            <version>${batik.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.xmlgraphics</groupId>
+            <artifactId>batik-codec</artifactId>
+            <version>${batik.version}</version>
         </dependency>
 
         <!-- Fix thiếu class javax do Java 17 loại bỏ JAXB (Thư viện telegram dùng) -->

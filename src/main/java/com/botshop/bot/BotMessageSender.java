@@ -1,11 +1,15 @@
 package com.botshop.bot;
 
+import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
 import com.botshop.bot.gateway.TelegramMessageGateway;
 import com.botshop.bot.gateway.TelegramSendResult;
+import com.botshop.payment.qr.PaymentQrImageProvider;
+import com.botshop.payment.qr.QrImage;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -21,17 +25,21 @@ import com.botshop.user.User;
 import com.botshop.user.UserRepository;
 
 @Component
+@Slf4j
 public class BotMessageSender {
 
     private final BotConfig botConfig;
     private final UserRepository userRepository;
     private final TelegramMessageGateway telegramGateway;
+    private final PaymentQrImageProvider paymentQrImageProvider;
 
     public BotMessageSender(BotConfig botConfig, UserRepository userRepository,
-            @Lazy TelegramMessageGateway telegramGateway) {
+            @Lazy TelegramMessageGateway telegramGateway,
+            PaymentQrImageProvider paymentQrImageProvider) {
         this.botConfig = botConfig;
         this.userRepository = userRepository;
         this.telegramGateway = telegramGateway;
+        this.paymentQrImageProvider = paymentQrImageProvider;
     }
 
     public InlineKeyboardMarkup buildAdminContactKeyboard() {
@@ -201,21 +209,17 @@ public class BotMessageSender {
         }
     }
 
-    public Integer sendVietQR(AbsSender sender, long chatId, String bankName, String accNum, String accName,
+    public Integer sendVietQR(AbsSender sender, long chatId, String bankName, String bankCode,
+            String accNum, String accName,
             BigDecimal amount,
             String content, String caption, InlineKeyboardMarkup markup) {
         try {
-            String encodedContent = java.net.URLEncoder.encode(content,
-                    java.nio.charset.StandardCharsets.UTF_8.toString());
-            String encodedAccName = java.net.URLEncoder.encode(accName,
-                    java.nio.charset.StandardCharsets.UTF_8.toString());
-
-            String qrUrl = "https://img.vietqr.io/image/" + bankName + "-" + accNum + "-compact2.png?amount="
-                    + amount.toPlainString() + "&addInfo=" + encodedContent + "&accountName=" + encodedAccName;
+            String bankId = bankCode != null && !bankCode.isBlank() ? bankCode : bankName;
+            QrImage qrImage = paymentQrImageProvider.generate(bankId, accNum, accName, amount, content);
 
             SendPhoto sendPhoto = new SendPhoto();
             sendPhoto.setChatId(String.valueOf(chatId));
-            sendPhoto.setPhoto(new InputFile(qrUrl));
+            sendPhoto.setPhoto(new InputFile(new ByteArrayInputStream(qrImage.content()), qrImage.fileName()));
             sendPhoto.setCaption(caption);
             sendPhoto.setParseMode("Markdown");
             if (markup != null) {
@@ -226,10 +230,14 @@ public class BotMessageSender {
                 return sent != null ? sent.getMessageId() : null;
             } else {
                 TelegramSendResult result = telegramGateway.sendPhoto(sendPhoto);
-                return (result.isSuccess() && result.getMessage() != null) ? result.getMessage().getMessageId() : null;
+                if (!result.isSuccess()) {
+                    throw new IllegalStateException("Telegram rejected VietQR image: " + result.getStatus());
+                }
+                return result.getMessage() != null ? result.getMessage().getMessageId() : null;
             }
         } catch (Exception e) {
-            System.err.println("Lỗi tạo/gửi ảnh QR, chuyển về gửi text: " + e.getMessage());
+            log.warn("Unable to create/send VietQR image for bank {}; falling back to text: {}",
+                    bankCode != null && !bankCode.isBlank() ? bankCode : bankName, e.getMessage());
             return sendMessageToUser(sender, chatId, caption
                     + "\n\n_(⚠️ Không thể tải ảnh mã QR lúc này, bạn vui lòng copy thủ công số tài khoản ở trên nhé)_");
         }

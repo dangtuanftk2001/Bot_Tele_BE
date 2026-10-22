@@ -44,6 +44,12 @@ app:
   telegram:
     webhook-enabled: ${WEBHOOK_ENABLED:false}
     webhook-url: ${TELEGRAM_WEBHOOK_URL:}
+  vietqr:
+    base-url: ${VIETQR_BASE_URL:https://img.vietqr.io/image}
+    template: ${VIETQR_TEMPLATE:compact2}
+    connect-timeout: ${VIETQR_CONNECT_TIMEOUT:5s}
+    read-timeout: ${VIETQR_READ_TIMEOUT:10s}
+    max-image-bytes: ${VIETQR_MAX_IMAGE_BYTES:5242880}
   seed-admin:
     enabled: ${SEED_ADMIN_ENABLED:false}
     username: ${SEED_ADMIN_USERNAME:admin}

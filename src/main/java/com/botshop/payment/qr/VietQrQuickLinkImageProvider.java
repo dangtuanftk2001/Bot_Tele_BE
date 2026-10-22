@@ -1,0 +1,113 @@
+package com.botshop.payment.qr;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+@Component
+public class VietQrQuickLinkImageProvider implements PaymentQrImageProvider {
+    private static final Pattern BANK_ID_PATTERN = Pattern.compile("[A-Za-z0-9]{2,20}");
+    private static final Pattern ACCOUNT_NUMBER_PATTERN = Pattern.compile("[A-Za-z0-9]{1,19}");
+    private static final Pattern TEMPLATE_PATTERN = Pattern.compile("[A-Za-z0-9_-]{1,30}");
+    private static final Set<String> ALLOWED_IMAGE_TYPES = Set.of("image/png", "image/jpeg");
+
+    private final HttpClient httpClient;
+    private final String baseUrl;
+    private final String template;
+    private final Duration requestTimeout;
+    private final int maxImageBytes;
+
+    public VietQrQuickLinkImageProvider(
+            @Value("${app.vietqr.base-url:https://img.vietqr.io/image}") String baseUrl,
+            @Value("${app.vietqr.template:compact2}") String template,
+            @Value("${app.vietqr.connect-timeout:5s}") Duration connectTimeout,
+            @Value("${app.vietqr.read-timeout:10s}") Duration requestTimeout,
+            @Value("${app.vietqr.max-image-bytes:5242880}") int maxImageBytes) {
+        this(HttpClient.newBuilder().connectTimeout(connectTimeout)
+                        .followRedirects(HttpClient.Redirect.NORMAL).build(),
+                baseUrl, template, requestTimeout, maxImageBytes);
+    }
+
+    VietQrQuickLinkImageProvider(HttpClient httpClient, String baseUrl, String template,
+            Duration requestTimeout, int maxImageBytes) {
+        this.httpClient = httpClient;
+        this.baseUrl = stripTrailingSlash(baseUrl);
+        this.template = requireMatch("template", template, TEMPLATE_PATTERN);
+        this.requestTimeout = requestTimeout;
+        this.maxImageBytes = maxImageBytes;
+    }
+
+    @Override
+    public QrImage generate(String bankId, String accountNumber, String accountName,
+            BigDecimal amount, String transferContent) {
+        String safeBankId = requireMatch("bankId", bankId, BANK_ID_PATTERN);
+        String safeAccountNumber = requireMatch("accountNumber", accountNumber, ACCOUNT_NUMBER_PATTERN);
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("amount must be positive");
+        }
+
+        URI uri = URI.create(baseUrl + "/" + safeBankId + "-" + safeAccountNumber + "-" + template
+                + ".png?amount=" + amount.toPlainString()
+                + "&addInfo=" + encode(transferContent)
+                + "&accountName=" + encode(accountName));
+        HttpRequest request = HttpRequest.newBuilder(uri).timeout(requestTimeout)
+                .header("Accept", "image/png,image/jpeg").GET().build();
+
+        try {
+            HttpResponse<byte[]> response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() != 200) {
+                throw new IllegalStateException("VietQR returned HTTP " + response.statusCode());
+            }
+            String contentType = response.headers().firstValue("Content-Type").orElse("")
+                    .split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+            if (!ALLOWED_IMAGE_TYPES.contains(contentType)) {
+                throw new IllegalStateException("VietQR returned unsupported content type");
+            }
+            byte[] image = response.body();
+            if (image.length == 0 || image.length > maxImageBytes) {
+                throw new IllegalStateException("VietQR image size is invalid");
+            }
+            return new QrImage(image, contentType.equals("image/jpeg") ? "vietqr.jpg" : "vietqr.png");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while downloading VietQR image", e);
+        } catch (IOException e) {
+            throw new IllegalStateException("Unable to download VietQR image", e);
+        }
+    }
+
+    private static String requireMatch(String field, String value, Pattern pattern) {
+        String normalized = value == null ? "" : value.trim();
+        if (!pattern.matcher(normalized).matches()) {
+            throw new IllegalArgumentException(field + " is invalid");
+        }
+        return normalized;
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8);
+    }
+
+    private static String stripTrailingSlash(String value) {
+        String normalized = value == null ? "" : value.trim();
+        while (normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        if (!normalized.startsWith("https://") && !normalized.startsWith("http://")) {
+            throw new IllegalArgumentException("VietQR base URL must use HTTP or HTTPS");
+        }
+        return normalized;
+    }
+}

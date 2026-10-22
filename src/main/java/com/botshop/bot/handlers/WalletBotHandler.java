@@ -119,6 +119,7 @@ public class WalletBotHandler {
 
             com.botshop.payment.entity.PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
             String bankName = config != null ? config.getBankName() : "Chưa cấu hình";
+            String bankCode = config != null ? config.getBankCode() : null;
             String accNum = config != null ? config.getAccountNumber() : "Chưa cấu hình";
             String accName = config != null ? config.getAccountHolder() : "Chưa cấu hình";
 
@@ -132,7 +133,7 @@ public class WalletBotHandler {
 
             messageSender.deleteMessage(sender, chatId, update.getMessage().getMessageId() - 1);
 
-            messageSender.sendVietQR(sender, chatId, bankName, accNum, accName, amount, depositCode, bankInfo, null);
+            messageSender.sendVietQR(sender, chatId, bankName, bankCode, accNum, accName, amount, depositCode, bankInfo, null);
 
         } catch (NumberFormatException e) {
             messageSender.sendMessageToUser(sender, chatId, "Vui lòng chỉ nhập số hợp lệ (VD: 50000).");

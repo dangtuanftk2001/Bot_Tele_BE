@@ -1,0 +1,97 @@
+package com.botshop.payment.qr;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.net.InetSocketAddress;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicReference;
+
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+class VietQrQuickLinkImageProviderTest {
+
+    private HttpServer server;
+
+    @AfterEach
+    void stopServer() {
+        if (server != null) {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void generateUsesBankCodeAndReturnsDownloadedPng() throws Exception {
+        byte[] png = new byte[] { 1, 2, 3, 4 };
+        AtomicReference<String> requestedUri = new AtomicReference<>();
+        startServer(exchange -> {
+            requestedUri.set(exchange.getRequestURI().toString());
+            exchange.getResponseHeaders().set("Content-Type", "image/png");
+            exchange.sendResponseHeaders(200, png.length);
+            exchange.getResponseBody().write(png);
+            exchange.close();
+        });
+
+        QrImage result = provider(1024).generate("MB", "0123456789", "NGUYEN VAN A",
+                new BigDecimal("50000"), "ORD 123");
+
+        assertArrayEquals(png, result.content());
+        assertEquals("vietqr.png", result.fileName());
+        assertTrue(requestedUri.get().startsWith("/image/MB-0123456789-compact2.png?"));
+        assertTrue(requestedUri.get().contains("amount=50000"));
+        assertTrue(requestedUri.get().contains("addInfo=ORD+123"));
+        assertTrue(requestedUri.get().contains("accountName=NGUYEN+VAN+A"));
+    }
+
+    @Test
+    void generateRejectsNonImageResponse() throws Exception {
+        startServer(exchange -> {
+            byte[] body = "error".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "text/html");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> provider(1024).generate("MB", "0123456789", "A",
+                        new BigDecimal("50000"), "ORD123"));
+
+        assertEquals("VietQR returned unsupported content type", error.getMessage());
+    }
+
+    @Test
+    void generateRejectsOversizedResponse() throws Exception {
+        startServer(exchange -> {
+            byte[] body = new byte[] { 1, 2, 3, 4 };
+            exchange.getResponseHeaders().set("Content-Type", "image/png");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+
+        assertThrows(IllegalStateException.class,
+                () -> provider(3).generate("MB", "0123456789", "A",
+                        new BigDecimal("50000"), "ORD123"));
+    }
+
+    private VietQrQuickLinkImageProvider provider(int maxImageBytes) {
+        return new VietQrQuickLinkImageProvider(HttpClient.newHttpClient(),
+                "http://localhost:" + server.getAddress().getPort() + "/image",
+                "compact2", Duration.ofSeconds(2), maxImageBytes);
+    }
+
+    private void startServer(com.sun.net.httpserver.HttpHandler handler) throws IOException {
+        server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.createContext("/image", handler);
+        server.start();
+    }
+}

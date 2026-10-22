@@ -407,6 +407,7 @@ public class OrderBotHandler {
 
         PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
         String bankName = config != null ? config.getBankName() : "Chưa cấu hình";
+        String bankCode = config != null ? config.getBankCode() : null;
         String accNum = config != null ? config.getAccountNumber() : "Chưa cấu hình";
         String accName = config != null ? config.getAccountHolder() : "Chưa cấu hình";
 
@@ -451,7 +452,7 @@ public class OrderBotHandler {
         qrRows.add(qrRow1);
         qrMarkup.setKeyboard(qrRows);
 
-        Integer qrMsgId = messageSender.sendVietQR(sender, chatId, bankName, accNum, accName, order.getTotalAmount(),
+        Integer qrMsgId = messageSender.sendVietQR(sender, chatId, bankName, bankCode, accNum, accName, order.getTotalAmount(),
                 orderCode, bankInfo, qrMarkup);
         if (qrMsgId != null) {
             order.setTelegramMessageId(qrMsgId);

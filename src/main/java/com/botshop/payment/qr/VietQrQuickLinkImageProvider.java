@@ -22,6 +22,8 @@ import org.apache.batik.transcoder.image.PNGTranscoder;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -32,6 +34,10 @@ public class VietQrQuickLinkImageProvider implements PaymentQrImageProvider {
     private static final Pattern TEMPLATE_PATTERN = Pattern.compile("[A-Za-z0-9_-]{1,30}");
     private static final Set<String> RASTER_IMAGE_TYPES = Set.of("image/png", "image/jpeg");
     private static final String SVG_IMAGE_TYPE = "image/svg+xml";
+    private static final byte[] SVG_WARMUP_IMAGE = ("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\">"
+            + "<image width=\"1\" height=\"1\" href=\"data:image/png;base64,"
+            + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+            + "\"/></svg>").getBytes(StandardCharsets.UTF_8);
 
     private final HttpClient httpClient;
     private final String baseUrl;
@@ -58,6 +64,18 @@ public class VietQrQuickLinkImageProvider implements PaymentQrImageProvider {
         this.template = requireMatch("template", template, TEMPLATE_PATTERN);
         this.requestTimeout = requestTimeout;
         this.maxImageBytes = maxImageBytes;
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void warmUpSvgConversion() {
+        long startedAt = System.nanoTime();
+        try {
+            convertSvgToPng(SVG_WARMUP_IMAGE);
+            log.info("VietQR SVG converter warm-up completed: durationMs={}", elapsedMillis(startedAt));
+        } catch (RuntimeException e) {
+            log.warn("VietQR SVG converter warm-up failed; the first QR request will initialize it instead: {}",
+                    e.getMessage());
+        }
     }
 
     @Override

@@ -96,6 +96,26 @@ public class OrderTable {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal discountAmount = BigDecimal.ZERO;
 
+    /** STANDARD | BUFF_TOKEN */
+    @Builder.Default
+    @Column(name = "order_type", nullable = false, length = 30)
+    private String orderType = "STANDARD";
+
+    @Column(name = "buff_orders_text", columnDefinition = "TEXT")
+    private String buffOrdersText;
+
+    @Column(name = "buff_total_billions")
+    private Integer buffTotalBillions;
+
+    @Column(name = "expected_supplier_cost", precision = 19, scale = 2)
+    private BigDecimal expectedSupplierCost;
+
+    @Column(name = "supplier_cost_total", precision = 19, scale = 2)
+    private BigDecimal supplierCostTotal;
+
+    @Column(name = "external_order_ref", length = 100)
+    private String externalOrderRef;
+
     @CreationTimestamp
     @Column(updatable = false)
     private LocalDateTime createdAt;

@@ -45,6 +45,7 @@ public class OrderService {
 
     public enum ConfirmPaymentResult {
         DELIVERY_PENDING,
+        SUPPLIER_PENDING,
         MANUAL_PENDING,
         REVIEW_REQUIRED,
         ALREADY_PROCESSED
@@ -63,6 +64,8 @@ public class OrderService {
     private final com.botshop.voucher.service.VoucherService voucherService;
     private final DeliveryContentBuilder deliveryContentBuilder;
     private final com.botshop.common.security.StepUpAuthService stepUpAuthService;
+    private final com.botshop.supplier.repository.SupplierFulfillmentOutboxRepository supplierFulfillmentOutboxRepository;
+    private final com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository;
 
     public OrderService(OrderRepository orderRepository,
                         OrderItemRepository orderItemRepository,
@@ -77,6 +80,29 @@ public class OrderService {
                         com.botshop.voucher.service.VoucherService voucherService,
                         DeliveryContentBuilder deliveryContentBuilder,
                         com.botshop.common.security.StepUpAuthService stepUpAuthService) {
+        this(orderRepository, orderItemRepository, accountRepository, productRepository, deliveryOutboxRepository,
+                walletService, notificationService, messageSender, accountReservationService, customerRepository,
+                voucherService, deliveryContentBuilder, stepUpAuthService, null, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public OrderService(OrderRepository orderRepository,
+                        OrderItemRepository orderItemRepository,
+                        AccountRepository accountRepository,
+                        ProductRepository productRepository,
+                        DeliveryOutboxRepository deliveryOutboxRepository,
+                        WalletService walletService,
+                        NotificationService notificationService,
+                        BotMessageSender messageSender,
+                        com.botshop.account.service.AccountReservationService accountReservationService,
+                        TelegramCustomerRepository customerRepository,
+                        com.botshop.voucher.service.VoucherService voucherService,
+                        DeliveryContentBuilder deliveryContentBuilder,
+                        com.botshop.common.security.StepUpAuthService stepUpAuthService,
+                        @org.springframework.beans.factory.annotation.Autowired(required = false)
+                        com.botshop.supplier.repository.SupplierFulfillmentOutboxRepository supplierFulfillmentOutboxRepository,
+                        @org.springframework.beans.factory.annotation.Autowired(required = false)
+                        com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.accountRepository = accountRepository;
@@ -90,6 +116,8 @@ public class OrderService {
         this.voucherService = voucherService;
         this.deliveryContentBuilder = deliveryContentBuilder;
         this.stepUpAuthService = stepUpAuthService;
+        this.supplierFulfillmentOutboxRepository = supplierFulfillmentOutboxRepository;
+        this.supplierConfigRepository = supplierConfigRepository;
     }
 
     @Transactional(readOnly = true)
@@ -179,6 +207,12 @@ public class OrderService {
                 .voucherCode(order.getVoucherCode())
                 .status(order.getStatus())
                 .deliveryMode(order.getDeliveryMode())
+                .orderType(order.getOrderType())
+                .buffOrdersText(order.getBuffOrdersText())
+                .buffTotalBillions(order.getBuffTotalBillions())
+                .expectedSupplierCost(order.getExpectedSupplierCost())
+                .supplierCostTotal(order.getSupplierCostTotal())
+                .externalOrderRef(order.getExternalOrderRef())
                 .paymentMethod(order.getPaymentMethod())
                 .deliverySource(order.getDeliverySource())
                 .manualDeliveryContent(order.getManualDeliveryContent())
@@ -200,7 +234,72 @@ public class OrderService {
         }
 
         List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
+        boolean isBuffToken = "BUFF_TOKEN".equalsIgnoreCase(order.getOrderType());
+        boolean isExternalApi = isBuffToken || "EXTERNAL_API".equalsIgnoreCase(order.getDeliveryMode());
         boolean isAuto = "AUTO".equalsIgnoreCase(order.getDeliveryMode());
+
+        if (isExternalApi) {
+            if (supplierFulfillmentOutboxRepository == null || supplierConfigRepository == null) {
+                order.setStatus("SUPPLIER_REVIEW_REQUIRED");
+                orderRepository.save(order);
+                return ConfirmPaymentResult.REVIEW_REQUIRED;
+            }
+            Long supplierId = null;
+            if (!isBuffToken && !items.isEmpty() && items.get(0).getProduct() != null) {
+                supplierId = items.get(0).getProduct().getSupplierId();
+            }
+            if (supplierId == null) {
+                supplierId = supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc()
+                        .or(() -> supplierConfigRepository.findFirstByOrderByIdAsc())
+                        .map(com.botshop.supplier.entity.SupplierConfig::getId)
+                        .orElse(null);
+            }
+            if (supplierId == null) {
+                order.setStatus("SUPPLIER_REVIEW_REQUIRED");
+                orderRepository.save(order);
+                return ConfirmPaymentResult.REVIEW_REQUIRED;
+            }
+
+            BigDecimal expectedCost = order.getExpectedSupplierCost();
+            if (expectedCost == null) {
+                expectedCost = order.getTotalAmount() != null ? order.getTotalAmount() : BigDecimal.ZERO;
+            }
+
+            order.setStatus("SUPPLIER_PENDING");
+            orderRepository.save(order);
+
+            final Long resolvedSupplierId = supplierId;
+            final BigDecimal resolvedExpectedCost = expectedCost;
+            final String fulfillmentType = isBuffToken ? "BUFF_TOKEN" : "BUY_PRODUCT";
+
+            com.botshop.supplier.entity.SupplierFulfillmentOutbox supOutbox = supplierFulfillmentOutboxRepository
+                    .findByOrderId(order.getId())
+                    .orElseGet(() -> com.botshop.supplier.entity.SupplierFulfillmentOutbox.builder()
+                            .orderId(order.getId())
+                            .supplierId(resolvedSupplierId)
+                            .fulfillmentType(fulfillmentType)
+                            .expectedMaxCostVnd(resolvedExpectedCost)
+                            .soldTotalVnd(order.getTotalAmount() != null ? order.getTotalAmount() : BigDecimal.ZERO)
+                            .status("PENDING")
+                            .build());
+            supOutbox.setStatus("PENDING");
+            supplierFulfillmentOutboxRepository.save(supOutbox);
+
+            Long customerTelegramId = order.getCustomerTelegramId();
+            if (customerTelegramId == null && order.getCustomer() != null) {
+                customerTelegramId = order.getCustomer().getTelegramId();
+            }
+            if (customerTelegramId != null) {
+                updateCustomerMetricsOnPayment(customerTelegramId, order.getTotalAmount());
+                if (order.getVoucherId() != null && order.getDiscountAmount() != null && order.getDiscountAmount().compareTo(BigDecimal.ZERO) > 0) {
+                    Long custId = order.getCustomer() != null ? order.getCustomer().getId() : null;
+                    if (custId != null) {
+                        voucherService.recordUsageWithLock(order.getVoucherId(), custId, order.getId(), order.getDiscountAmount());
+                    }
+                }
+            }
+            return ConfirmPaymentResult.SUPPLIER_PENDING;
+        }
 
         if (isAuto) {
             StringBuilder credentialBuilder = new StringBuilder(deliveryContentBuilder.orderHeader(order));
@@ -382,7 +481,8 @@ public class OrderService {
                 "PAID_REVIEW_REQUIRED",
                 "DELIVERY_FAILED",
                 "PAID_MANUAL_PENDING",
-                "DELIVERY_REVIEW_REQUIRED"
+                "DELIVERY_REVIEW_REQUIRED",
+                "SUPPLIER_REVIEW_REQUIRED"
         );
 
         // Đơn MANUAL được chốt COMPLETED trước khi bot gửi; gửi thất bại hẳn (không uncertain) = khách chưa nhận hàng
@@ -422,9 +522,10 @@ public class OrderService {
 
         // 7. Reconcile Stock / Credentials
         List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
+        boolean isExternalApi = "EXTERNAL_API".equalsIgnoreCase(order.getDeliveryMode());
         if (items != null) {
             for (OrderItem item : items) {
-                if (isAuto || manualCompletedUndelivered) {
+                if (isAuto || isExternalApi || manualCompletedUndelivered) {
                     // manualCompletedUndelivered: credential đã nằm trong nội dung gửi (SOLD) -> cách ly, không hoàn tồn kho số
                     List<Account> accounts = accountRepository.findByOrderItemIdForUpdate(item.getId());
                     for (Account acc : accounts) {

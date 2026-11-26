@@ -45,4 +45,29 @@ public class CheckoutFacade {
             throw ex;
         }
     }
+
+    public CheckoutResult checkoutBuffOnce(Long telegramId,
+                                           String buffOrdersText,
+                                           int totalBillions,
+                                           java.math.BigDecimal expectedSupplierCostVnd,
+                                           java.math.BigDecimal sellSubtotalVnd,
+                                           String paymentMethod,
+                                           String checkoutRequestId) {
+        try {
+            return new CheckoutResult(
+                    processor.processBuffCheckoutInTransaction(telegramId, buffOrdersText, totalBillions,
+                            expectedSupplierCostVnd, sellSubtotalVnd, paymentMethod, checkoutRequestId),
+                    false);
+        } catch (DataIntegrityViolationException ex) {
+            if (checkoutRequestId != null) {
+                OrderTable existingOrder = orderRepository.findByCheckoutRequestId(checkoutRequestId.trim()).orElse(null);
+                if (existingOrder != null) {
+                    log.info("Duplicate buff checkout request caught safely: checkoutRequestId={}, returning existing order {}",
+                            checkoutRequestId, existingOrder.getOrderCode());
+                    return new CheckoutResult(existingOrder, true);
+                }
+            }
+            throw ex;
+        }
+    }
 }

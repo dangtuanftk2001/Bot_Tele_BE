@@ -57,6 +57,16 @@ public class ProductDto {
 
     private Map<String, String> attributes = new HashMap<>();
 
+    private Long supplierId;
+    private Long externalProductId;
+    private String pricingMode = "INHERIT_SUPPLIER";
+    private BigDecimal markupValue;
+    private BigDecimal minProfit;
+    private BigDecimal supplierCostPrice;
+    private Integer supplierDiscountThreshold;
+    private BigDecimal supplierDiscountPrice;
+    private LocalDateTime lastStockSyncedAt;
+
     private LocalDateTime createdAt;
 }
 

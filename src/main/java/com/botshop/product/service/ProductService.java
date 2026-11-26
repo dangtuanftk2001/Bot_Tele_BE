@@ -39,6 +39,8 @@ public class ProductService {
     private final AccountRepository accountRepository;
     private final PaymentConfigRepository paymentConfigRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository;
+    private final com.botshop.supplier.service.SupplierPricingService supplierPricingService;
 
     public ProductService(ProductRepository productRepository,
                           CategoryRepository categoryRepository,
@@ -46,12 +48,27 @@ public class ProductService {
                           AccountRepository accountRepository,
                           PaymentConfigRepository paymentConfigRepository,
                           ApplicationEventPublisher eventPublisher) {
+        this(productRepository, categoryRepository, orderItemRepository, accountRepository,
+                paymentConfigRepository, eventPublisher, null, null);
+    }
+
+    @Autowired
+    public ProductService(ProductRepository productRepository,
+                          CategoryRepository categoryRepository,
+                          OrderItemRepository orderItemRepository,
+                          AccountRepository accountRepository,
+                          PaymentConfigRepository paymentConfigRepository,
+                          ApplicationEventPublisher eventPublisher,
+                          @Autowired(required = false) com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository,
+                          @Autowired(required = false) com.botshop.supplier.service.SupplierPricingService supplierPricingService) {
         this.productRepository = productRepository;
         this.categoryRepository = categoryRepository;
         this.orderItemRepository = orderItemRepository;
         this.accountRepository = accountRepository;
         this.paymentConfigRepository = paymentConfigRepository;
         this.eventPublisher = eventPublisher;
+        this.supplierConfigRepository = supplierConfigRepository;
+        this.supplierPricingService = supplierPricingService;
     }
 
     public int getAvailableStock(Product product) {
@@ -226,7 +243,8 @@ public class ProductService {
         // Dùng cho cả việc đổi chế độ giao hàng lẫn việc sửa tồn kho thủ công, để hai nơi
         // không bao giờ lệch nhau. DELIVERY_FAILED không có ở đây vì chỉ đơn AUTO vào được.
         java.util.List<String> activeStatuses = java.util.List.of(
-                "PENDING", "DELIVERY_PENDING", "PAID_MANUAL_PENDING", "PAID_REVIEW_REQUIRED", "DELIVERY_REVIEW_REQUIRED"
+                "PENDING", "DELIVERY_PENDING", "SUPPLIER_PENDING", "PAID_MANUAL_PENDING",
+                "PAID_REVIEW_REQUIRED", "DELIVERY_REVIEW_REQUIRED", "SUPPLIER_REVIEW_REQUIRED"
         );
 
         if (newMode != null && !newMode.equalsIgnoreCase(oldMode)) {
@@ -244,10 +262,18 @@ public class ProductService {
                 product.setDeliveryMode("MANUAL");
                 product.setStockCount(productDto.getStockCount() != null ? Math.max(0, productDto.getStockCount()) : 0);
             }
-            // 3. Chuyển MANUAL -> AUTO
+            // 3. Chuyển MANUAL/EXTERNAL_API -> AUTO
             else if ("AUTO".equalsIgnoreCase(newMode)) {
                 product.setDeliveryMode("AUTO");
                 product.setStockCount(0); // Quản lý hoàn toàn theo bảng account AVAILABLE
+            }
+            // 4. Chuyển sang EXTERNAL_API (Dropship từ API nguồn)
+            else if ("EXTERNAL_API".equalsIgnoreCase(newMode)) {
+                int reservedCount = getReservedStock(product);
+                if (reservedCount > 0) {
+                    throw new BusinessException("Không thể chuyển sang EXTERNAL_API vì còn " + reservedCount + " tài khoản đang được giữ chỗ (RESERVED)!");
+                }
+                product.setDeliveryMode("EXTERNAL_API");
             }
         } else {
             // stockCount == null nghĩa là admin không đụng tới ô tồn kho -> không can thiệp.
@@ -266,6 +292,27 @@ public class ProductService {
         if (productDto.getAccountFormat() != null) product.setAccountFormat(productDto.getAccountFormat());
         if (productDto.getDisplayType() != null) product.setDisplayType(productDto.getDisplayType());
         if (productDto.getAttributes() != null) product.setAttributes(productDto.getAttributes());
+
+        if ("EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())) {
+            if (productDto.getSupplierId() != null) product.setSupplierId(productDto.getSupplierId());
+            if (productDto.getExternalProductId() != null) product.setExternalProductId(productDto.getExternalProductId());
+            if (productDto.getPricingMode() != null) product.setPricingMode(productDto.getPricingMode());
+            product.setMarkupValue(productDto.getMarkupValue());
+            product.setMinProfit(productDto.getMinProfit());
+
+            // Tự động tính lại giá bán nếu có giá vốn nguồn và không đặt FIXED
+            if (!"FIXED".equalsIgnoreCase(product.getPricingMode())
+                    && product.getSupplierCostPrice() != null && product.getSupplierCostPrice().signum() > 0
+                    && supplierPricingService != null && supplierConfigRepository != null) {
+                com.botshop.supplier.entity.SupplierConfig sup = product.getSupplierId() != null
+                        ? supplierConfigRepository.findById(product.getSupplierId()).orElse(null)
+                        : supplierConfigRepository.findFirstByOrderByIdAsc().orElse(null);
+                java.math.BigDecimal recalculated = supplierPricingService.calculateProductSellPrice(product, sup, product.getSupplierCostPrice());
+                if (recalculated != null && recalculated.signum() > 0) {
+                    product.setPrice(recalculated);
+                }
+            }
+        }
 
         product = productRepository.save(product);
         return mapToDto(product);
@@ -314,6 +361,15 @@ public class ProductService {
         dto.setAccountFormat(product.getAccountFormat());
         dto.setDisplayType(product.getDisplayType());
         dto.setAttributes(product.getAttributes());
+        dto.setSupplierId(product.getSupplierId());
+        dto.setExternalProductId(product.getExternalProductId());
+        dto.setPricingMode(product.getPricingMode());
+        dto.setMarkupValue(product.getMarkupValue());
+        dto.setMinProfit(product.getMinProfit());
+        dto.setSupplierCostPrice(product.getSupplierCostPrice());
+        dto.setSupplierDiscountThreshold(product.getSupplierDiscountThreshold());
+        dto.setSupplierDiscountPrice(product.getSupplierDiscountPrice());
+        dto.setLastStockSyncedAt(product.getLastStockSyncedAt());
         dto.setCreatedAt(product.getCreatedAt());
         return dto;
     }
@@ -332,7 +388,14 @@ public class ProductService {
                 .accountFormat(dto.getAccountFormat() != null ? dto.getAccountFormat() : "Tài khoản|Mật khẩu")
                 .displayType(dto.getDisplayType() != null ? dto.getDisplayType() : "MULTI_LINE")
                 .attributes(dto.getAttributes() != null ? dto.getAttributes() : new java.util.HashMap<>())
-                .stockCount("MANUAL".equalsIgnoreCase(dto.getDeliveryMode()) && dto.getStockCount() != null
+                .supplierId(dto.getSupplierId())
+                .externalProductId(dto.getExternalProductId())
+                .pricingMode(dto.getPricingMode() != null ? dto.getPricingMode() : "INHERIT_SUPPLIER")
+                .markupValue(dto.getMarkupValue())
+                .minProfit(dto.getMinProfit())
+                .supplierCostPrice(dto.getSupplierCostPrice())
+                .stockCount(("MANUAL".equalsIgnoreCase(dto.getDeliveryMode()) || "EXTERNAL_API".equalsIgnoreCase(dto.getDeliveryMode()))
+                        && dto.getStockCount() != null
                         ? dto.getStockCount()
                         : 0)
                 .build();

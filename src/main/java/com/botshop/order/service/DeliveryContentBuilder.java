@@ -35,7 +35,11 @@ public class DeliveryContentBuilder {
                 : new String[]{"Tài khoản", "Mật khẩu"};
 
         sb.append("📦 <b>").append(escapeHtml(product != null ? product.getName() : ""))
-                .append("</b> (x").append(item.getQuantity()).append("):\n");
+                .append("</b> (x").append(item.getQuantity());
+        if (accounts != null && accounts.size() > item.getQuantity()) {
+            sb.append(" + ").append(accounts.size() - item.getQuantity()).append(" tặng kèm");
+        }
+        sb.append("):\n");
 
         String displayType = product != null ? product.getDisplayType() : "MULTI_LINE";
         boolean isSingleLine = "RAW".equalsIgnoreCase(displayType) || "SINGLE_LINE".equalsIgnoreCase(displayType);

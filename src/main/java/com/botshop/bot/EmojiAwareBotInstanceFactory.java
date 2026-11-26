@@ -1,11 +1,13 @@
 package com.botshop.bot;
 
+import com.botshop.bot.handlers.BuffTokenBotHandler;
 import com.botshop.bot.handlers.MenuBotHandler;
 import com.botshop.bot.handlers.OrderBotHandler;
 import com.botshop.bot.handlers.OrderHistoryBotHandler;
 import com.botshop.bot.handlers.ProductBotHandler;
 import com.botshop.bot.handlers.WalletBotHandler;
 import com.botshop.customer.service.CustomerService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.bots.DefaultBotOptions;
@@ -36,6 +38,7 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
     private final WalletBotHandler walletBotHandler;
     private final OrderHistoryBotHandler orderHistoryBotHandler;
     private final CustomerService customerService;
+    private final BuffTokenBotHandler buffTokenBotHandler;
 
     public EmojiAwareBotInstanceFactory(
             BotConfig botConfig,
@@ -46,8 +49,23 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
             WalletBotHandler walletBotHandler,
             OrderHistoryBotHandler orderHistoryBotHandler,
             CustomerService customerService) {
+        this(botConfig, sessionService, menuBotHandler, productBotHandler, orderBotHandler,
+                walletBotHandler, orderHistoryBotHandler, customerService, null);
+    }
+
+    @Autowired
+    public EmojiAwareBotInstanceFactory(
+            BotConfig botConfig,
+            BotSessionService sessionService,
+            MenuBotHandler menuBotHandler,
+            ProductBotHandler productBotHandler,
+            OrderBotHandler orderBotHandler,
+            WalletBotHandler walletBotHandler,
+            OrderHistoryBotHandler orderHistoryBotHandler,
+            CustomerService customerService,
+            @Autowired(required = false) BuffTokenBotHandler buffTokenBotHandler) {
         super(botConfig, sessionService, menuBotHandler, productBotHandler, orderBotHandler,
-                walletBotHandler, orderHistoryBotHandler, customerService);
+                walletBotHandler, orderHistoryBotHandler, customerService, buffTokenBotHandler);
         this.botConfig = botConfig;
         this.sessionService = sessionService;
         this.menuBotHandler = menuBotHandler;
@@ -56,6 +74,7 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
         this.walletBotHandler = walletBotHandler;
         this.orderHistoryBotHandler = orderHistoryBotHandler;
         this.customerService = customerService;
+        this.buffTokenBotHandler = buffTokenBotHandler;
     }
 
     @Override
@@ -71,7 +90,8 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
                 orderBotHandler,
                 walletBotHandler,
                 orderHistoryBotHandler,
-                customerService
+                customerService,
+                buffTokenBotHandler
         );
     }
 
@@ -89,9 +109,27 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
                 WalletBotHandler walletBotHandler,
                 OrderHistoryBotHandler orderHistoryBotHandler,
                 CustomerService customerService) {
+            this(options, botToken, botUsername, botConfig, sessionService, menuBotHandler,
+                    productBotHandler, orderBotHandler, walletBotHandler, orderHistoryBotHandler,
+                    customerService, null);
+        }
+
+        EmojiAwareBot(
+                DefaultBotOptions options,
+                String botToken,
+                String botUsername,
+                BotConfig botConfig,
+                BotSessionService sessionService,
+                MenuBotHandler menuBotHandler,
+                ProductBotHandler productBotHandler,
+                OrderBotHandler orderBotHandler,
+                WalletBotHandler walletBotHandler,
+                OrderHistoryBotHandler orderHistoryBotHandler,
+                CustomerService customerService,
+                BuffTokenBotHandler buffTokenBotHandler) {
             super(options, botToken, botUsername, botConfig, sessionService, menuBotHandler,
                     productBotHandler, orderBotHandler, walletBotHandler, orderHistoryBotHandler,
-                    customerService);
+                    customerService, buffTokenBotHandler);
         }
 
         @Override

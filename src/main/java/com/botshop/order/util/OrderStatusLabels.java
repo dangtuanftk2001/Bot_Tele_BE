@@ -13,6 +13,8 @@ public final class OrderStatusLabels {
             case "PENDING" -> "chờ thanh toán";
             case "PAID" -> "đã thanh toán";
             case "DELIVERY_PENDING" -> "đang chờ giao hàng";
+            case "SUPPLIER_PENDING" -> "đang xử lý từ nguồn hàng";
+            case "SUPPLIER_REVIEW_REQUIRED" -> "cần kiểm tra đơn nguồn";
             case "PAID_MANUAL_PENDING" -> "chờ giao hàng thủ công";
             case "DELIVERY_FAILED" -> "giao hàng thất bại";
             case "DELIVERY_REVIEW_REQUIRED" -> "cần kiểm tra giao hàng";

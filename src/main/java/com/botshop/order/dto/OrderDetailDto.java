@@ -26,6 +26,12 @@ public class OrderDetailDto {
     private String voucherCode;
     private String status;
     private String deliveryMode;
+    private String orderType;
+    private String buffOrdersText;
+    private Integer buffTotalBillions;
+    private BigDecimal expectedSupplierCost;
+    private BigDecimal supplierCostTotal;
+    private String externalOrderRef;
     private String paymentMethod;
     private String adminNote;
     private com.botshop.order.enums.DeliverySource deliverySource;
@@ -67,6 +73,12 @@ public class OrderDetailDto {
                 .voucherCode(entity.getVoucherCode())
                 .status(entity.getStatus())
                 .deliveryMode(entity.getDeliveryMode())
+                .orderType(entity.getOrderType())
+                .buffOrdersText(entity.getBuffOrdersText())
+                .buffTotalBillions(entity.getBuffTotalBillions())
+                .expectedSupplierCost(entity.getExpectedSupplierCost())
+                .supplierCostTotal(entity.getSupplierCostTotal())
+                .externalOrderRef(entity.getExternalOrderRef())
                 .paymentMethod(entity.getPaymentMethod())
                 .deliverySource(entity.getDeliverySource())
                 .manualDeliveryContent(entity.getManualDeliveryContent())

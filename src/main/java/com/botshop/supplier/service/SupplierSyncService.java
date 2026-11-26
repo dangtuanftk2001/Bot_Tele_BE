@@ -1,0 +1,244 @@
+package com.botshop.supplier.service;
+
+import com.botshop.bot.BotConfig;
+import com.botshop.bot.BotMessageSender;
+import com.botshop.notification.service.NotificationService;
+import com.botshop.product.entity.Product;
+import com.botshop.product.repository.ProductRepository;
+import com.botshop.supplier.client.SupplierApiClient;
+import com.botshop.supplier.dto.SupplierApiDtos;
+import com.botshop.supplier.entity.SupplierConfig;
+import com.botshop.supplier.repository.SupplierConfigRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class SupplierSyncService {
+
+    private static final long LIVE_CACHE_TTL_MS = 8_000L;
+
+    private final SupplierConfigRepository supplierConfigRepository;
+    private final ProductRepository productRepository;
+    private final SupplierApiClient apiClient;
+    private final SupplierPricingService pricingService;
+    private final NotificationService notificationService;
+    private final BotMessageSender messageSender;
+    private final BotConfig botConfig;
+
+    private record CachedProducts(Instant fetchedAt, Map<Long, SupplierApiDtos.RemoteProduct> byId) {}
+    private final ConcurrentHashMap<Long, CachedProducts> liveProductCache = new ConcurrentHashMap<>();
+
+    public record SyncSummary(int syncedProducts, int updatedPrices, BigDecimal balanceVnd, String error) {}
+
+    /**
+     * Đồng bộ tồn kho, giá nguồn và số dư ví cho 1 nhà cung cấp.
+     * Chạy gọi HTTP ngoài DB transaction rồi mới cập nhật DB để không giữ connection.
+     */
+    public SyncSummary syncSupplier(Long supplierId) {
+        SupplierConfig config = supplierConfigRepository.findById(supplierId).orElse(null);
+        if (config == null || config.getApiKeyEncrypted() == null || config.getApiKeyEncrypted().isBlank()) {
+            return new SyncSummary(0, 0, null, "Chưa cấu hình API Key nguồn hàng");
+        }
+
+        SupplierApiClient.HttpCallResult<SupplierApiDtos.ProductsResponse> prodRes = apiClient.getProducts(config);
+        SupplierApiClient.HttpCallResult<SupplierApiDtos.BalanceResponse> balRes = apiClient.getBalance(config);
+
+        Map<Long, SupplierApiDtos.RemoteProduct> remoteById = Collections.emptyMap();
+        String error = null;
+        if (prodRes.is2xx() && prodRes.body() != null && prodRes.body().isSuccess() && prodRes.body().getProducts() != null) {
+            remoteById = prodRes.body().getProducts().stream()
+                    .filter(p -> p.getId() != null)
+                    .collect(Collectors.toMap(SupplierApiDtos.RemoteProduct::getId, p -> p, (a, b) -> a));
+            liveProductCache.put(supplierId, new CachedProducts(Instant.now(), remoteById));
+        } else {
+            error = "Lỗi đồng bộ sản phẩm: " + (prodRes.errorMessage() != null ? prodRes.errorMessage() : "Không rõ");
+            log.warn("Supplier #{} product sync failed: {}", supplierId, error);
+        }
+
+        SupplierApiDtos.BalanceResponse balanceBody =
+                (balRes.is2xx() && balRes.body() != null && balRes.body().isSuccess()) ? balRes.body() : null;
+        if (balanceBody == null && error == null) {
+            error = "Lỗi kiểm tra số dư: " + (balRes.errorMessage() != null ? balRes.errorMessage() : "Không rõ");
+        }
+
+        return applySyncResults(supplierId, remoteById, balanceBody, error);
+    }
+
+    @Transactional
+    protected SyncSummary applySyncResults(Long supplierId,
+                                           Map<Long, SupplierApiDtos.RemoteProduct> remoteById,
+                                           SupplierApiDtos.BalanceResponse balanceBody,
+                                           String initialError) {
+        SupplierConfig config = supplierConfigRepository.findById(supplierId).orElse(null);
+        if (config == null) {
+            return new SyncSummary(0, 0, null, "Không tìm thấy cấu hình nguồn hàng");
+        }
+
+        int synced = 0;
+        int priceChanged = 0;
+        LocalDateTime now = LocalDateTime.now();
+
+        if (!remoteById.isEmpty()) {
+            List<Product> linkedProducts = productRepository.findBySupplierId(supplierId);
+            for (Product product : linkedProducts) {
+                if (!"EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode()) || product.getExternalProductId() == null) {
+                    continue;
+                }
+                SupplierApiDtos.RemoteProduct remote = remoteById.get(product.getExternalProductId());
+                if (remote == null) {
+                    // Sản phẩm không còn trên API nguồn -> đặt tồn kho về 0
+                    product.setStockCount(0);
+                    product.setLastStockSyncedAt(now);
+                    productRepository.save(product);
+                    synced++;
+                    continue;
+                }
+                boolean updatedPrice = applyRemoteProductToLocal(product, config, remote, now);
+                if (updatedPrice) {
+                    priceChanged++;
+                }
+                productRepository.save(product);
+                synced++;
+            }
+        }
+
+        BigDecimal balanceVnd = config.getLastBalanceVnd();
+        boolean shouldSendLowBalanceAlert = false;
+        if (balanceBody != null) {
+            balanceVnd = balanceBody.getBalanceVnd();
+            config.setLastBalanceVnd(balanceBody.getBalanceVnd());
+            config.setLastBalanceUsdt(balanceBody.getBalanceUsdt());
+            config.setLastUsdtVndRate(balanceBody.getUsdtVnd());
+            config.setLastRemoteUsername(balanceBody.getUsername());
+            config.setLastBalanceCheckedAt(now);
+
+            BigDecimal threshold = config.getLowBalanceThresholdVnd();
+            if (Boolean.TRUE.equals(config.getIsActive())
+                    && balanceVnd != null && threshold != null && threshold.signum() > 0
+                    && balanceVnd.compareTo(threshold) < 0) {
+                boolean recentlyAlerted = config.getLowBalanceAlertedAt() != null
+                        && config.getLowBalanceAlertedAt().isAfter(now.minusHours(6));
+                if (!recentlyAlerted) {
+                    config.setLowBalanceAlertedAt(now);
+                    shouldSendLowBalanceAlert = true;
+                }
+            } else if (balanceVnd != null && threshold != null && balanceVnd.compareTo(threshold) >= 0) {
+                config.setLowBalanceAlertedAt(null);
+            }
+            supplierConfigRepository.save(config);
+        }
+
+        if (shouldSendLowBalanceAlert && balanceVnd != null) {
+            String msg = String.format(
+                    "Số dư ví nguồn \"%s\" hiện chỉ còn %,dđ (dưới ngưỡng cảnh báo %,dđ). Vui lòng nạp thêm để tránh đơn hàng bị hoàn tiền tự động!",
+                    config.getName(), balanceVnd.longValue(), config.getLowBalanceThresholdVnd().longValue());
+            notificationService.createNotification("Cảnh báo số dư ví nguồn thấp", msg, "SUPPLIER", String.valueOf(config.getId()));
+            sendAdminTelegramAlert("⚠️ *CẢNH BÁO SỐ DƯ VÍ NGUỒN THẤP*\n\n" + msg);
+        }
+
+        return new SyncSummary(synced, priceChanged, balanceVnd, initialError);
+    }
+
+    /**
+     * Cập nhật 1 sản phẩm local theo dữ liệu mới nhất từ API nguồn.
+     * Trả true nếu giá bán (product.price) thay đổi.
+     */
+    public boolean applyRemoteProductToLocal(Product product, SupplierConfig config,
+                                             SupplierApiDtos.RemoteProduct remote, LocalDateTime now) {
+        int newStock = remote.getStock() != null ? Math.max(0, remote.getStock()) : 0;
+        product.setStockCount(newStock);
+        product.setSupplierCostPrice(remote.getPriceVnd());
+        product.setSupplierDiscountThreshold(remote.getDiscountThreshold());
+        product.setSupplierDiscountPrice(remote.getDiscountPriceVnd());
+        product.setLastStockSyncedAt(now);
+
+        if (remote.getPriceVnd() == null || remote.getPriceVnd().signum() <= 0) {
+            return false;
+        }
+
+        BigDecimal oldSellPrice = product.getPrice();
+        if (!"FIXED".equalsIgnoreCase(product.getPricingMode())) {
+            BigDecimal newSellPrice = pricingService.calculateProductSellPrice(product, config, remote.getPriceVnd());
+            if (newSellPrice != null && newSellPrice.signum() > 0
+                    && (oldSellPrice == null || oldSellPrice.compareTo(newSellPrice) != 0)) {
+                product.setPrice(newSellPrice);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Làm mới tồn kho & giá nóng cho 1 sản phẩm EXTERNAL_API (dùng cache 8 giây để bấm xem trên bot mượt).
+     */
+    public Product refreshProductLiveIfExternal(Product product, boolean bypassCache) {
+        if (product == null || !"EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())
+                || product.getSupplierId() == null || product.getExternalProductId() == null) {
+            return product;
+        }
+        SupplierConfig config = supplierConfigRepository.findById(product.getSupplierId()).orElse(null);
+        if (config == null || !Boolean.TRUE.equals(config.getIsActive())
+                || config.getApiKeyEncrypted() == null || config.getApiKeyEncrypted().isBlank()) {
+            return product;
+        }
+
+        SupplierApiDtos.RemoteProduct remote = fetchRemoteProduct(config, product.getExternalProductId(), bypassCache);
+        if (remote == null) {
+            return product;
+        }
+        applyRemoteProductToLocal(product, config, remote, LocalDateTime.now());
+        return productRepository.save(product);
+    }
+
+    public SupplierApiDtos.RemoteProduct fetchRemoteProduct(SupplierConfig config, Long externalProductId, boolean bypassCache) {
+        if (config == null || externalProductId == null) {
+            return null;
+        }
+        if (!bypassCache) {
+            CachedProducts cached = liveProductCache.get(config.getId());
+            if (cached != null && Instant.now().toEpochMilli() - cached.fetchedAt().toEpochMilli() < LIVE_CACHE_TTL_MS) {
+                return cached.byId().get(externalProductId);
+            }
+        }
+        SupplierApiClient.HttpCallResult<SupplierApiDtos.ProductsResponse> res = apiClient.getProducts(config);
+        if (res.is2xx() && res.body() != null && res.body().isSuccess() && res.body().getProducts() != null) {
+            Map<Long, SupplierApiDtos.RemoteProduct> byId = res.body().getProducts().stream()
+                    .filter(p -> p.getId() != null)
+                    .collect(Collectors.toMap(SupplierApiDtos.RemoteProduct::getId, p -> p, (a, b) -> a));
+            liveProductCache.put(config.getId(), new CachedProducts(Instant.now(), byId));
+            return byId.get(externalProductId);
+        }
+        return null;
+    }
+
+    public void updateCachedBalance(Long supplierId, BigDecimal newBalanceVnd) {
+        if (supplierId == null || newBalanceVnd == null) return;
+        supplierConfigRepository.findById(supplierId).ifPresent(cfg -> {
+            cfg.setLastBalanceVnd(newBalanceVnd);
+            cfg.setLastBalanceCheckedAt(LocalDateTime.now());
+            supplierConfigRepository.save(cfg);
+        });
+    }
+
+    public void sendAdminTelegramAlert(String markdownMessage) {
+        Long adminChatId = botConfig != null ? botConfig.getAdminChatId() : null;
+        if (adminChatId != null && messageSender != null) {
+            try {
+                messageSender.sendMessageToUser(adminChatId, markdownMessage);
+            } catch (Exception e) {
+                log.warn("Không thể gửi cảnh báo Telegram cho Admin: {}", e.getMessage());
+            }
+        }
+    }
+}

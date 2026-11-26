@@ -130,10 +130,19 @@ public class OrderHistoryBotHandler {
         List<OrderItem> items = orderItemRepository.findByOrderIdOrderByIdAsc(order.getId());
         StringBuilder text = new StringBuilder("🧾 <b>CHI TIẾT ĐƠN HÀNG</b>\n\n");
         text.append("• <b>Mã đơn:</b> <code>").append(escapeHtml(order.getOrderCode())).append("</code>\n");
-        text.append("• <b>Sản phẩm:</b>\n");
-        for (OrderItem item : items) {
-            text.append("   - ").append(escapeHtml(item.getProduct() != null ? item.getProduct().getName() : ""))
-                    .append(" (x").append(item.getQuantity()).append(")\n");
+        if ("BUFF_TOKEN".equalsIgnoreCase(order.getOrderType())) {
+            text.append("• <b>Dịch vụ:</b> ⚡ Buff Token Muse AI (<b>")
+                    .append(order.getBuffTotalBillions() != null ? order.getBuffTotalBillions() : 0)
+                    .append("B</b> token)\n");
+            if (order.getBuffOrdersText() != null && !order.getBuffOrdersText().isBlank()) {
+                text.append("• <b>Chi tiết mã mời:</b>\n<pre>").append(escapeHtml(order.getBuffOrdersText())).append("</pre>\n");
+            }
+        } else {
+            text.append("• <b>Sản phẩm:</b>\n");
+            for (OrderItem item : items) {
+                text.append("   - ").append(escapeHtml(item.getProduct() != null ? item.getProduct().getName() : ""))
+                        .append(" (x").append(item.getQuantity()).append(")\n");
+            }
         }
         if (order.getVoucherCode() != null && !order.getVoucherCode().isBlank()) {
             text.append("• <b>Mã giảm giá:</b> ").append(escapeHtml(order.getVoucherCode())).append("\n");
@@ -211,9 +220,9 @@ public class OrderHistoryBotHandler {
         if (status == null) return "•";
         return switch (status) {
             case "COMPLETED" -> "✅";
-            case "PENDING", "DELIVERY_PENDING", "PAID_MANUAL_PENDING" -> "⏳";
+            case "PENDING", "DELIVERY_PENDING", "SUPPLIER_PENDING", "PAID_MANUAL_PENDING" -> "⏳";
             case "REFUNDED" -> "💰";
-            case "DELIVERY_FAILED", "PAID_REVIEW_REQUIRED", "DELIVERY_REVIEW_REQUIRED" -> "⚠️";
+            case "DELIVERY_FAILED", "PAID_REVIEW_REQUIRED", "DELIVERY_REVIEW_REQUIRED", "SUPPLIER_REVIEW_REQUIRED" -> "⚠️";
             default -> "❌";
         };
     }

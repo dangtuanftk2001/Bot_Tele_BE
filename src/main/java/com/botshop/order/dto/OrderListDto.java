@@ -22,6 +22,9 @@ public class OrderListDto {
     private String voucherCode;
     private String status;
     private String deliveryMode;
+    private String orderType;
+    private BigDecimal supplierCostTotal;
+    private String externalOrderRef;
     private String paymentMethod;
     private String adminNote;
     private LocalDateTime createdAt;
@@ -51,6 +54,9 @@ public class OrderListDto {
                 .voucherCode(entity.getVoucherCode())
                 .status(entity.getStatus())
                 .deliveryMode(entity.getDeliveryMode())
+                .orderType(entity.getOrderType())
+                .supplierCostTotal(entity.getSupplierCostTotal())
+                .externalOrderRef(entity.getExternalOrderRef())
                 .paymentMethod(entity.getPaymentMethod())
                 .adminNote(entity.getAdminNote())
                 .createdAt(entity.getCreatedAt())

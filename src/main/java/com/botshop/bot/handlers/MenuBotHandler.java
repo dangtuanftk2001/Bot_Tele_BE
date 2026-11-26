@@ -28,6 +28,7 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 public class MenuBotHandler {
 
     public static final String MY_ORDERS_BUTTON = "📦 Đơn hàng của tôi";
+    public static final String BUFF_TOKEN_BUTTON = "⚡ Buff Token Muse AI";
 
     /** Dùng khi Admin chưa cấu hình lời chào riêng (welcome_message = NULL). */
     public static final String DEFAULT_WELCOME_TEMPLATE =
@@ -48,13 +49,23 @@ public class MenuBotHandler {
     private final ApplicationContext applicationContext;
     private final UserRepository userRepository;
     private final PaymentConfigRepository paymentConfigRepository;
+    private final com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository;
 
     public MenuBotHandler(BotConfig botConfig, BotMessageSender messageSender, ApplicationContext applicationContext, UserRepository userRepository, PaymentConfigRepository paymentConfigRepository) {
+        this(botConfig, messageSender, applicationContext, userRepository, paymentConfigRepository, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public MenuBotHandler(BotConfig botConfig, BotMessageSender messageSender, ApplicationContext applicationContext,
+                          UserRepository userRepository, PaymentConfigRepository paymentConfigRepository,
+                          @org.springframework.beans.factory.annotation.Autowired(required = false)
+                          com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository) {
         this.botConfig = botConfig;
         this.messageSender = messageSender;
         this.applicationContext = applicationContext;
         this.userRepository = userRepository;
         this.paymentConfigRepository = paymentConfigRepository;
+        this.supplierConfigRepository = supplierConfigRepository;
     }
 
     private static String safe(String raw) {
@@ -139,6 +150,14 @@ public class MenuBotHandler {
         row2.add(new KeyboardButton("ℹ️ Hướng dẫn"));
 
         KeyboardRow row3 = new KeyboardRow();
+        boolean showBuff = supplierConfigRepository != null && supplierConfigRepository
+                .findFirstByIsActiveTrueOrderByIdAsc()
+                .map(cfg -> Boolean.TRUE.equals(cfg.getBuffEnabled())
+                        && cfg.getApiKeyEncrypted() != null && !cfg.getApiKeyEncrypted().isBlank())
+                .orElse(false);
+        if (showBuff) {
+            row3.add(new KeyboardButton(BUFF_TOKEN_BUTTON));
+        }
         row3.add(new KeyboardButton("📞 Liên hệ Admin"));
 
         rows.add(row1);

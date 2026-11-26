@@ -7,6 +7,7 @@ import org.telegram.telegrambots.bots.TelegramLongPollingBot;
 import org.telegram.telegrambots.meta.api.objects.Chat;
 import org.telegram.telegrambots.meta.api.objects.Update;
 
+import com.botshop.bot.handlers.BuffTokenBotHandler;
 import com.botshop.bot.handlers.MenuBotHandler;
 import com.botshop.bot.handlers.OrderBotHandler;
 import com.botshop.bot.handlers.OrderHistoryBotHandler;
@@ -25,6 +26,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
     private final WalletBotHandler walletBotHandler;
     private final OrderHistoryBotHandler orderHistoryBotHandler;
     private final CustomerService customerService;
+    private final BuffTokenBotHandler buffTokenBotHandler;
 
     public BotShopTelegramBot(DefaultBotOptions options, String botToken, String botUsername,
             BotConfig botConfig, BotSessionService sessionService,
@@ -32,6 +34,17 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
             OrderHistoryBotHandler orderHistoryBotHandler,
             CustomerService customerService) {
+        this(options, botToken, botUsername, botConfig, sessionService, menuBotHandler, productBotHandler,
+                orderBotHandler, walletBotHandler, orderHistoryBotHandler, customerService, null);
+    }
+
+    public BotShopTelegramBot(DefaultBotOptions options, String botToken, String botUsername,
+            BotConfig botConfig, BotSessionService sessionService,
+            MenuBotHandler menuBotHandler, ProductBotHandler productBotHandler,
+            OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
+            OrderHistoryBotHandler orderHistoryBotHandler,
+            CustomerService customerService,
+            BuffTokenBotHandler buffTokenBotHandler) {
         super(options, botToken);
         this.botUsername = botUsername;
         this.botConfig = botConfig;
@@ -42,6 +55,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         this.walletBotHandler = walletBotHandler;
         this.orderHistoryBotHandler = orderHistoryBotHandler;
         this.customerService = customerService;
+        this.buffTokenBotHandler = buffTokenBotHandler;
     }
 
     @Override
@@ -163,7 +177,8 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
 
         boolean isCommandOrMenu = messageText.startsWith("/") || messageText.equals("🛒 Xem sản phẩm")
                 || messageText.equals("💳 Ví của tôi") || messageText.equals("ℹ️ Hướng dẫn")
-                || messageText.equals("📞 Liên hệ Admin") || messageText.equals(MenuBotHandler.MY_ORDERS_BUTTON);
+                || messageText.equals("📞 Liên hệ Admin") || messageText.equals(MenuBotHandler.MY_ORDERS_BUTTON)
+                || messageText.equals(MenuBotHandler.BUFF_TOKEN_BUTTON);
 
         if (isCommandOrMenu) {
             sessionService.clearSession(chatId);
@@ -177,6 +192,9 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
                 return;
             } else if (session.getState() == SessionState.AWAITING_VOUCHER_CODE) {
                 orderBotHandler.handleVoucherCodeInput(this, chatId, messageText, session, update);
+                return;
+            } else if (session.getState() == SessionState.AWAITING_BUFF_INPUT && buffTokenBotHandler != null) {
+                buffTokenBotHandler.handleBuffTextInput(this, chatId, messageText, session);
                 return;
             }
         }
@@ -193,6 +211,10 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         } else if (messageText.equals("/orders") || messageText.equals(MenuBotHandler.MY_ORDERS_BUTTON)) {
             Long fromId = update.getMessage().getFrom() != null ? update.getMessage().getFrom().getId() : null;
             orderHistoryBotHandler.sendOrderList(this, chatId, fromId != null ? fromId : chatId, 0, null);
+        } else if ((messageText.equals("/buff") || messageText.equals(MenuBotHandler.BUFF_TOKEN_BUTTON))
+                && buffTokenBotHandler != null) {
+            sessionService.clearSession(chatId);
+            buffTokenBotHandler.handleBuffRequest(this, chatId);
         } else if (messageText.equals("ℹ️ Hướng dẫn") || messageText.equals("/help")) {
             menuBotHandler.sendHelp(this, chatId);
         } else if (messageText.equals("📞 Liên hệ Admin")) {
@@ -230,6 +252,10 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         } else if (callData.startsWith(OrderBotHandler.PAY_WALLET_PREFIX)
                 || callData.startsWith(OrderBotHandler.PAY_FREE_PREFIX)) {
             orderBotHandler.processWalletPayment(this, update);
+        } else if (callData.startsWith(BuffTokenBotHandler.BUFF_BANK_PREFIX) && buffTokenBotHandler != null) {
+            buffTokenBotHandler.processBuffBankPayment(this, update);
+        } else if (callData.startsWith(BuffTokenBotHandler.BUFF_WALLET_PREFIX) && buffTokenBotHandler != null) {
+            buffTokenBotHandler.processBuffWalletPayment(this, update);
         } else if (callData.equals("PAY_CANCEL")) {
             sessionService.clearSession(chatId);
             try {

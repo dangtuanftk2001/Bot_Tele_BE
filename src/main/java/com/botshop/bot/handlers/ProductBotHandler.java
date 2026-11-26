@@ -31,14 +31,24 @@ public class ProductBotHandler {
     private final ProductService productService;
     private final BotMessageSender messageSender;
     private final BotSessionService sessionService;
+    private final com.botshop.supplier.service.SupplierSyncService supplierSyncService;
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
             ProductService productService, BotMessageSender messageSender, BotSessionService sessionService) {
+        this(categoryRepository, productRepository, productService, messageSender, sessionService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
+            ProductService productService, BotMessageSender messageSender, BotSessionService sessionService,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            com.botshop.supplier.service.SupplierSyncService supplierSyncService) {
         this.categoryRepository = categoryRepository;
         this.productRepository = productRepository;
         this.productService = productService;
         this.messageSender = messageSender;
         this.sessionService = sessionService;
+        this.supplierSyncService = supplierSyncService;
     }
 
     /**
@@ -123,6 +133,9 @@ public class ProductBotHandler {
             Long productId = Long.parseLong(callData.substring(2));
             Product product = productRepository.findById(productId).orElse(null);
             if (product != null) {
+                if (supplierSyncService != null) {
+                    product = supplierSyncService.refreshProductLiveIfExternal(product, false);
+                }
                 int availableStock = productService.getAvailableStock(product);
                 StringBuilder textBuilder = new StringBuilder();
                 textBuilder.append("📦 **").append(product.getName()).append("**\n\n");
@@ -197,6 +210,9 @@ public class ProductBotHandler {
     public void handleBuyProduct(AbsSender sender, long chatId, String callData) {
         Long productId = Long.parseLong(callData.substring(4));
         Product product = productRepository.findById(productId).orElse(null);
+        if (product != null && supplierSyncService != null) {
+            product = supplierSyncService.refreshProductLiveIfExternal(product, true);
+        }
 
         if (product == null || productService.getAvailableStock(product) <= 0) {
             messageSender.sendMessageToUser(sender, chatId,

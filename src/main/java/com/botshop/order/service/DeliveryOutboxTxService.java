@@ -205,9 +205,11 @@ public class DeliveryOutboxTxService {
         OrderTable order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng #" + orderId));
         boolean manualCompleted = isManualCompleted(order);
-        boolean autoFailed = "AUTO".equalsIgnoreCase(order.getDeliveryMode()) && "DELIVERY_FAILED".equals(order.getStatus());
+        boolean autoFailed = ("AUTO".equalsIgnoreCase(order.getDeliveryMode())
+                || "EXTERNAL_API".equalsIgnoreCase(order.getDeliveryMode()))
+                && "DELIVERY_FAILED".equals(order.getStatus());
         if (!autoFailed && !manualCompleted) {
-            throw new IllegalStateException("Chỉ được gửi lại đơn AUTO đang ở trạng thái DELIVERY_FAILED hoặc đơn thủ công đã hoàn tất");
+            throw new IllegalStateException("Chỉ được gửi lại đơn tự động đang ở trạng thái DELIVERY_FAILED hoặc đơn thủ công đã hoàn tất");
         }
 
         outbox.setStatus("PENDING");
@@ -449,7 +451,8 @@ public class DeliveryOutboxTxService {
             return;
         }
 
-        boolean isAuto = "AUTO".equalsIgnoreCase(order.getDeliveryMode());
+        boolean isAuto = "AUTO".equalsIgnoreCase(order.getDeliveryMode())
+                || "EXTERNAL_API".equalsIgnoreCase(order.getDeliveryMode());
         boolean autoFailed = isAuto && "DELIVERY_FAILED".equals(order.getStatus()) && "FAILED".equals(outbox.getStatus());
         boolean autoPartial = isAuto && "DELIVERY_REVIEW_REQUIRED".equals(order.getStatus())
                 && "PARTIAL_SENT_REVIEW_REQUIRED".equals(outbox.getStatus());

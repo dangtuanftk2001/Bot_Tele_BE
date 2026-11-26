@@ -235,7 +235,7 @@ public class PaymentWebhookProcessor {
                 }
                 event.setReferenceCode(matchedCode);
                 switch (confirmResult) {
-                    case DELIVERY_PENDING, MANUAL_PENDING -> event.setStatus("PAYMENT_APPLIED");
+                    case DELIVERY_PENDING, SUPPLIER_PENDING, MANUAL_PENDING -> event.setStatus("PAYMENT_APPLIED");
                     case REVIEW_REQUIRED -> {
                         // Tiền ĐÃ áp vào đơn (PAID_REVIEW_REQUIRED / DELIVERY_REVIEW_REQUIRED). Không để event ở trạng thái
                         // resolvable: Cộng ví từ event + Hoàn tiền đơn = trả 2 lần. Đồng bộ với PaymentEventResolutionService.linkOrder.
@@ -264,6 +264,7 @@ public class PaymentWebhookProcessor {
                             "SEPAY_SURPLUS_" + cleanTxId);
 
                     boolean paymentApplied = confirmResult == OrderService.ConfirmPaymentResult.DELIVERY_PENDING
+                            || confirmResult == OrderService.ConfirmPaymentResult.SUPPLIER_PENDING
                             || confirmResult == OrderService.ConfirmPaymentResult.MANUAL_PENDING;
                     String resultDescription = paymentApplied
                             ? "Thanh toán đơn đã được ghi nhận"
@@ -304,8 +305,9 @@ public class PaymentWebhookProcessor {
                             "ORDER",
                             matchedCode);
                 }
-            } else if ("DELIVERY_PENDING".equals(status) || "COMPLETED".equals(status) || "CANCELLED".equals(status)
-                    || "EXPIRED".equals(status) || "CANCELLED_UNDERPAID".equals(status)) {
+            } else if ("DELIVERY_PENDING".equals(status) || "SUPPLIER_PENDING".equals(status)
+                    || "SUPPLIER_REVIEW_REQUIRED".equals(status) || "COMPLETED".equals(status)
+                    || "CANCELLED".equals(status) || "EXPIRED".equals(status) || "CANCELLED_UNDERPAID".equals(status)) {
                 if (customerTelegramId != null) {
                     WalletTransaction extraTx = walletService.deposit(
                             customerTelegramId,

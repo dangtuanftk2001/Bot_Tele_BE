@@ -1,18 +1,18 @@
 package com.botshop.bot;
 
+import com.botshop.bot.handlers.BuffTokenBotHandler;
 import com.botshop.bot.handlers.MenuBotHandler;
 import com.botshop.bot.handlers.OrderBotHandler;
 import com.botshop.bot.handlers.OrderHistoryBotHandler;
 import com.botshop.bot.handlers.ProductBotHandler;
 import com.botshop.bot.handlers.WalletBotHandler;
 import com.botshop.customer.service.CustomerService;
-import lombok.RequiredArgsConstructor;
 import org.apache.http.client.config.RequestConfig;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.bots.DefaultBotOptions;
 
 @Component
-@RequiredArgsConstructor
 public class BotInstanceFactory {
 
     // DefaultAbsSender áp 75s cho cả ba timeout khi RequestConfig null (mặc định ngầm của thư viện,
@@ -34,6 +34,32 @@ public class BotInstanceFactory {
     private final WalletBotHandler walletBotHandler;
     private final OrderHistoryBotHandler orderHistoryBotHandler;
     private final CustomerService customerService;
+    private final BuffTokenBotHandler buffTokenBotHandler;
+
+    public BotInstanceFactory(BotConfig botConfig, BotSessionService sessionService,
+                              MenuBotHandler menuBotHandler, ProductBotHandler productBotHandler,
+                              OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
+                              OrderHistoryBotHandler orderHistoryBotHandler, CustomerService customerService) {
+        this(botConfig, sessionService, menuBotHandler, productBotHandler, orderBotHandler,
+                walletBotHandler, orderHistoryBotHandler, customerService, null);
+    }
+
+    @Autowired
+    public BotInstanceFactory(BotConfig botConfig, BotSessionService sessionService,
+                              MenuBotHandler menuBotHandler, ProductBotHandler productBotHandler,
+                              OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
+                              OrderHistoryBotHandler orderHistoryBotHandler, CustomerService customerService,
+                              @Autowired(required = false) BuffTokenBotHandler buffTokenBotHandler) {
+        this.botConfig = botConfig;
+        this.sessionService = sessionService;
+        this.menuBotHandler = menuBotHandler;
+        this.productBotHandler = productBotHandler;
+        this.orderBotHandler = orderBotHandler;
+        this.walletBotHandler = walletBotHandler;
+        this.orderHistoryBotHandler = orderHistoryBotHandler;
+        this.customerService = customerService;
+        this.buffTokenBotHandler = buffTokenBotHandler;
+    }
 
     static DefaultBotOptions botOptions() {
         DefaultBotOptions options = new DefaultBotOptions();
@@ -57,7 +83,8 @@ public class BotInstanceFactory {
                 orderBotHandler,
                 walletBotHandler,
                 orderHistoryBotHandler,
-                customerService
+                customerService,
+                buffTokenBotHandler
         );
     }
 }

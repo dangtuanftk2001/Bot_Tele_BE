@@ -55,10 +55,39 @@ public class Product {
     private Boolean isActive = true;
 
     @Column(nullable = false)
-    private String deliveryMode = "AUTO"; // AUTO, MANUAL
+    private String deliveryMode = "AUTO"; // AUTO, MANUAL, EXTERNAL_API
 
     @Column(nullable = false)
     private Integer stockCount = 0;
+
+    @Column(name = "supplier_id")
+    private Long supplierId;
+
+    @Column(name = "external_product_id")
+    private Long externalProductId;
+
+    /** INHERIT_SUPPLIER | FIXED | MARKUP_FIXED | MARKUP_PERCENT */
+    @Builder.Default
+    @Column(name = "pricing_mode", nullable = false, length = 30)
+    private String pricingMode = "INHERIT_SUPPLIER";
+
+    @Column(name = "markup_value", precision = 19, scale = 2)
+    private BigDecimal markupValue;
+
+    @Column(name = "min_profit", precision = 19, scale = 2)
+    private BigDecimal minProfit;
+
+    @Column(name = "supplier_cost_price", precision = 19, scale = 2)
+    private BigDecimal supplierCostPrice;
+
+    @Column(name = "supplier_discount_threshold")
+    private Integer supplierDiscountThreshold;
+
+    @Column(name = "supplier_discount_price", precision = 19, scale = 2)
+    private BigDecimal supplierDiscountPrice;
+
+    @Column(name = "last_stock_synced_at")
+    private LocalDateTime lastStockSyncedAt;
 
     @Column(name = "account_format")
     private String accountFormat = "Tài khoản|Mật khẩu";

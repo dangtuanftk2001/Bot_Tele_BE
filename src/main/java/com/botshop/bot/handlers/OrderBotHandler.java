@@ -63,6 +63,7 @@ public class OrderBotHandler {
     private final CheckoutFacade checkoutFacade;
     private final OrderCancellationService cancellationService;
     private final com.botshop.voucher.service.VoucherService voucherService;
+    private final com.botshop.supplier.service.SupplierSyncService supplierSyncService;
 
     public OrderBotHandler(ProductRepository productRepository,
             ProductService productService,
@@ -79,6 +80,30 @@ public class OrderBotHandler {
             CheckoutFacade checkoutFacade,
             OrderCancellationService cancellationService,
             com.botshop.voucher.service.VoucherService voucherService) {
+        this(productRepository, productService, sessionService, walletService, customerRepository,
+                orderRepository, orderItemRepository, orderService, paymentConfigRepository,
+                notificationService, messageSender, botConfig, checkoutFacade, cancellationService,
+                voucherService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public OrderBotHandler(ProductRepository productRepository,
+            ProductService productService,
+            BotSessionService sessionService,
+            WalletService walletService,
+            TelegramCustomerRepository customerRepository,
+            OrderRepository orderRepository,
+            OrderItemRepository orderItemRepository,
+            @Lazy OrderService orderService,
+            PaymentConfigRepository paymentConfigRepository,
+            NotificationService notificationService,
+            BotMessageSender messageSender,
+            BotConfig botConfig,
+            CheckoutFacade checkoutFacade,
+            OrderCancellationService cancellationService,
+            com.botshop.voucher.service.VoucherService voucherService,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            com.botshop.supplier.service.SupplierSyncService supplierSyncService) {
         this.productRepository = productRepository;
         this.productService = productService;
         this.sessionService = sessionService;
@@ -94,6 +119,7 @@ public class OrderBotHandler {
         this.checkoutFacade = checkoutFacade;
         this.cancellationService = cancellationService;
         this.voucherService = voucherService;
+        this.supplierSyncService = supplierSyncService;
     }
 
     public void handleQuantityInput(AbsSender sender, long chatId, String messageText, UserSession session,
@@ -106,6 +132,14 @@ public class OrderBotHandler {
             }
 
             Product product = productRepository.findById(session.getProductId()).orElse(null);
+            if (product != null && supplierSyncService != null) {
+                product = supplierSyncService.refreshProductLiveIfExternal(product, false);
+            }
+            if (product != null && "EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode()) && quantity > 100) {
+                messageSender.sendMessageToUser(sender, chatId,
+                        "⚠️ Mỗi đơn hàng cho sản phẩm này chỉ hỗ trợ tối đa **100** sản phẩm. Vui lòng nhập số lượng từ **1 đến 100**.");
+                return;
+            }
             if (product == null || productService.getAvailableStock(product) <= 0) {
                 messageSender.sendMessageToUser(sender, chatId,
                         "❌ **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
@@ -240,6 +274,9 @@ public class OrderBotHandler {
 
         String code = messageText.trim().toUpperCase();
         Product product = productRepository.findById(session.getProductId()).orElse(null);
+        if (product != null && supplierSyncService != null) {
+            product = supplierSyncService.refreshProductLiveIfExternal(product, true);
+        }
         if (product == null) {
             messageSender.sendMessageToUser(sender, chatId, "Sản phẩm không tồn tại hoặc đã bị xóa.");
             sessionService.clearSession(chatId);
@@ -368,6 +405,9 @@ public class OrderBotHandler {
                 "⏳ Đang tạo mã QR thanh toán, vui lòng chờ trong giây lát...", null);
 
         Product product = productRepository.findById(session.getProductId()).orElse(null);
+        if (product != null && supplierSyncService != null) {
+            product = supplierSyncService.refreshProductLiveIfExternal(product, true);
+        }
         int availableStock = productService.getAvailableStock(product);
         if (product == null || availableStock < session.getQuantity()) {
             messageSender.sendMessageToUser(sender, chatId, "Xin lỗi, sản phẩm hiện chỉ còn " + availableStock
@@ -479,6 +519,9 @@ public class OrderBotHandler {
                 "⏳ Đang xử lý thanh toán ví, vui lòng chờ trong giây lát...", null);
 
         Product product = productRepository.findById(session.getProductId()).orElse(null);
+        if (product != null && supplierSyncService != null) {
+            product = supplierSyncService.refreshProductLiveIfExternal(product, true);
+        }
         if (product == null) {
             messageSender.sendMessageToUser(sender, chatId,
                     "❌ Sản phẩm không tồn tại hoặc đã bị xóa. Vui lòng đặt lại đơn hàng.");

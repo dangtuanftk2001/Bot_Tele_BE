@@ -21,6 +21,9 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     boolean existsByCategoryId(Long categoryId);
     List<Product> findByCategoryIdAndIsActiveTrue(Long categoryId);
     List<Product> findByIsActiveTrue();
+    List<Product> findBySupplierId(Long supplierId);
+    Optional<Product> findBySupplierIdAndExternalProductId(Long supplierId, Long externalProductId);
+    List<Product> findByDeliveryModeIgnoreCase(String deliveryMode);
 
     long countByCategoryId(Long categoryId);
 

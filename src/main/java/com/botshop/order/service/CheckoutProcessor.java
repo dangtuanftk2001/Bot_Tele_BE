@@ -182,6 +182,24 @@ public class CheckoutProcessor {
             if (updated <= 0) {
                 throw new RuntimeException("Sản phẩm không đủ tồn kho khả dụng");
             }
+        } else if ("EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())) {
+            if (quantity > 100) {
+                throw new BusinessException("Mỗi đơn hàng sản phẩm nguồn API chỉ được mua tối đa 100 sản phẩm.");
+            }
+            int available = product.getStockCount() != null ? product.getStockCount() : 0;
+            if (available < quantity) {
+                throw new RuntimeException("Sản phẩm bên nguồn hiện chỉ còn " + available + " sản phẩm khả dụng");
+            }
+            BigDecimal expectedUnitCost = product.getSupplierCostPrice();
+            if (product.getSupplierDiscountThreshold() != null && product.getSupplierDiscountThreshold() > 0
+                    && quantity >= product.getSupplierDiscountThreshold()
+                    && product.getSupplierDiscountPrice() != null && product.getSupplierDiscountPrice().signum() > 0) {
+                expectedUnitCost = product.getSupplierDiscountPrice();
+            }
+            if (expectedUnitCost != null && expectedUnitCost.signum() > 0) {
+                order.setExpectedSupplierCost(expectedUnitCost.multiply(BigDecimal.valueOf(quantity)));
+                orderRepository.save(order);
+            }
         }
 
         if (isZeroAmountOrder) {
@@ -197,6 +215,99 @@ public class CheckoutProcessor {
             OrderService.ConfirmPaymentResult confirmResult = orderService.confirmPayment(order.getOrderCode());
             if (confirmResult == OrderService.ConfirmPaymentResult.REVIEW_REQUIRED) {
                 log.warn("Wallet payment processed but order requires review: orderCode={}", order.getOrderCode());
+            }
+        }
+
+        return order;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public OrderTable processBuffCheckoutInTransaction(Long telegramId,
+                                                       String buffOrdersText,
+                                                       int totalBillions,
+                                                       BigDecimal expectedSupplierCostVnd,
+                                                       BigDecimal sellSubtotalVnd,
+                                                       String paymentMethod,
+                                                       String checkoutRequestId) {
+        if (buffOrdersText == null || buffOrdersText.isBlank() || totalBillions <= 0) {
+            throw new IllegalArgumentException("Dữ liệu Buff Token không hợp lệ");
+        }
+        if (sellSubtotalVnd == null || sellSubtotalVnd.signum() <= 0) {
+            throw new IllegalArgumentException("Giá đơn Buff Token phải lớn hơn 0");
+        }
+        if (checkoutRequestId == null || checkoutRequestId.trim().isEmpty()) {
+            throw new IllegalArgumentException("Missing checkoutRequestId");
+        }
+        String method = paymentMethod != null ? paymentMethod.toUpperCase() : "BANK_TRANSFER";
+        if (!ALLOWED_METHODS.contains(method)) {
+            throw new IllegalArgumentException("Phương thức thanh toán không hợp lệ: " + paymentMethod);
+        }
+
+        TelegramCustomer customer = customerRepository.findByTelegramIdForUpdate(telegramId)
+                .orElseGet(() -> {
+                    TelegramCustomer newCustomer = TelegramCustomer.builder()
+                            .telegramId(telegramId)
+                            .isDeleted(false)
+                            .totalOrders(0)
+                            .totalSpent(BigDecimal.ZERO)
+                            .build();
+                    return customerRepository.save(newCustomer);
+                });
+
+        BigDecimal subtotal = sellSubtotalVnd.setScale(0, RoundingMode.CEILING);
+        BigDecimal fee = BigDecimal.ZERO;
+        PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
+
+        if ("BANK_TRANSFER".equalsIgnoreCase(method)) {
+            if (config != null && config.getBankFeeAmount() != null && config.getBankFeeAmount().signum() > 0) {
+                if ("FIXED".equalsIgnoreCase(config.getBankFeeType())) {
+                    fee = config.getBankFeeAmount().setScale(0, RoundingMode.CEILING);
+                } else if ("PERCENT".equalsIgnoreCase(config.getBankFeeType())) {
+                    fee = subtotal.multiply(config.getBankFeeAmount()).divide(BigDecimal.valueOf(100), 0, RoundingMode.CEILING);
+                }
+            }
+            int maxPending = (config != null && config.getMaxPendingOrdersPerCustomer() != null)
+                    ? config.getMaxPendingOrdersPerCustomer() : 0;
+            if (maxPending > 0) {
+                long pendingCount = orderRepository.countByCustomerTelegramIdAndStatus(telegramId, "PENDING");
+                if (pendingCount >= maxPending) {
+                    throw new BusinessException("Bạn đang có " + pendingCount + " đơn chờ thanh toán (tối đa " + maxPending
+                            + " đơn). Vui lòng thanh toán hoặc hủy bớt đơn cũ trước khi tạo đơn mới.");
+                }
+            }
+        }
+
+        BigDecimal total = subtotal.add(fee);
+
+        OrderTable order = new OrderTable();
+        order.setOrderCode("ORD_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        order.setCheckoutRequestId(checkoutRequestId.trim());
+        order.setCustomer(customer);
+        order.setCustomerTelegramId(telegramId);
+        order.setCustomerUsername(customer.getUsername());
+        order.setCustomerFullName(customer.getFirstName());
+        order.setSubtotalAmount(subtotal);
+        order.setFeeAmount(fee);
+        order.setTotalAmount(total);
+        order.setPaymentMethod(method);
+        order.setDeliveryMode("EXTERNAL_API");
+        order.setOrderType("BUFF_TOKEN");
+        order.setBuffOrdersText(buffOrdersText.trim());
+        order.setBuffTotalBillions(totalBillions);
+        order.setExpectedSupplierCost(expectedSupplierCostVnd);
+        order.setStatus("PENDING");
+        order.setDiscountAmount(BigDecimal.ZERO);
+
+        order = orderRepository.saveAndFlush(order);
+
+        if ("WALLET".equalsIgnoreCase(method)) {
+            boolean success = walletService.purchase(telegramId, total, order);
+            if (!success) {
+                throw new RuntimeException("Số dư ví không đủ để thanh toán");
+            }
+            OrderService.ConfirmPaymentResult confirmResult = orderService.confirmPayment(order.getOrderCode());
+            if (confirmResult == OrderService.ConfirmPaymentResult.REVIEW_REQUIRED) {
+                log.warn("Wallet buff payment processed but requires review: orderCode={}", order.getOrderCode());
             }
         }
 

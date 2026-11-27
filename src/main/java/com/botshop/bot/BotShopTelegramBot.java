@@ -300,11 +300,17 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             sessionService.clearSession(chatId);
             menuBotHandler.handleContactAdmin(this, chatId);
         } else if (callData.equals("MENU") || callData.equals("ALL_PRODUCTS") || callData.startsWith("C_")) {
+            sessionService.clearSession(chatId);
             productBotHandler.handleCategorySelection(this, chatId, messageId, callData);
         } else if (callData.startsWith("P_") || callData.startsWith("PR_")) {
+            sessionService.clearSession(chatId);
             productBotHandler.handleProductSelection(this, chatId, messageId, callData);
         } else if (callData.startsWith("BUY_")) {
             productBotHandler.handleBuyProduct(this, chatId, callData);
+        } else if (callData.startsWith(ProductBotHandler.QTY_CUSTOM_PREFIX)) {
+            productBotHandler.handleCustomQuantityPrompt(this, chatId, messageId, callData);
+        } else if (callData.startsWith(ProductBotHandler.QTY_SELECT_PREFIX)) {
+            handleQuickQuantityCallback(update, chatId, messageId, callData);
         } else if (callData.startsWith(OrderBotHandler.PAY_BANK_PREFIX)) {
             orderBotHandler.processBankPayment(this, update);
         } else if (callData.startsWith(OrderBotHandler.PAY_WALLET_PREFIX)
@@ -336,6 +342,28 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         } else if (callData.startsWith(OrderHistoryBotHandler.CALLBACK_PAGE_PREFIX)
                 || callData.startsWith(OrderHistoryBotHandler.CALLBACK_VIEW_PREFIX)) {
             handleOrderHistoryCallback(update, callData, chatId, messageId);
+        }
+    }
+
+    private void handleQuickQuantityCallback(Update update, long chatId, long messageId, String callData) {
+        String payload = callData.substring(ProductBotHandler.QTY_SELECT_PREFIX.length());
+        int sepIdx = payload.lastIndexOf('_');
+        if (sepIdx <= 0 || sepIdx >= payload.length() - 1) {
+            return;
+        }
+        try {
+            long productId = Long.parseLong(payload.substring(0, sepIdx));
+            int quantity = Integer.parseInt(payload.substring(sepIdx + 1));
+            UserSession session = sessionService.getSession(chatId);
+            session.setState(SessionState.AWAITING_QUANTITY);
+            session.setProductId(productId);
+            session.setQuantity(null);
+            session.setVoucherCode(null);
+            session.setCheckoutNonce(null);
+            sessionService.updateSession(chatId, session);
+            orderBotHandler.handleQuantityInput(this, chatId, String.valueOf(quantity), session, update, messageId);
+        } catch (NumberFormatException ignored) {
+            // Callback data không hợp lệ -> bỏ qua
         }
     }
 

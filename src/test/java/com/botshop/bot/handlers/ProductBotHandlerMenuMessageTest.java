@@ -200,7 +200,43 @@ class ProductBotHandlerMenuMessageTest {
         assertTrue(text.contains("• **BẢO HÀNH TRỌN VÒNG ĐỜI GÓI**"));
         assertTrue(text.contains("[e:5197434882321567830] **Giá:** 120,000đ"));
         assertTrue(text.contains("[e:5229064374403998351] **Còn lại:** 12 sản phẩm"));
-        assertTrue(text.contains("[e:6181487163431984652] **Mô tả sản phẩm:**"));
-        assertTrue(text.contains("[e:6181487163431984652] **Cấu trúc tài khoản bàn giao gồm:**"));
+        assertTrue(text.contains("[e:5197269100878907942] **Mô tả sản phẩm:**"));
+        assertTrue(text.contains("[e:5992359000107133774] **Cấu trúc tài khoản bàn giao gồm:**"));
+    }
+
+    @Test
+    @DisplayName("Bấm Mua ngay hiển thị chọn nhanh số lượng 1/2/3, 5/10, Nhập số khác, Quay lại và Đóng")
+    void handleBuyProduct_buildsQuickQuantityPickerKeyboard() throws Exception {
+        Product product = Product.builder()
+                .id(42L)
+                .name("CHATGPT PLUS 1M [W1DAY] - CARD")
+                .price(new BigDecimal("100000"))
+                .description("Hạn sử dụng 1 tháng")
+                .iconCustomEmojiId("5368324170671202286")
+                .build();
+        when(productRepository.findById(42L)).thenReturn(Optional.of(product));
+        when(productService.getAvailableStock(product)).thenReturn(12);
+        when(sessionService.getSession(12345L)).thenReturn(new com.botshop.bot.UserSession());
+
+        handler.handleBuyProduct(sender, 12345L, "BUY_42");
+
+        ArgumentCaptor<SendMessage> captor = ArgumentCaptor.forClass(SendMessage.class);
+        verify(sender).execute(captor.capture());
+
+        String text = captor.getValue().getText();
+        assertTrue(text.contains("[e:5229064374403998351] ┌ Còn lại: **12**"));
+        assertTrue(text.contains("[e:5197434882321567830] └ Giá: **100,000đ** / tài khoản"));
+        assertTrue(text.contains("[e:5197269100878907942] **Mô tả:**"));
+
+        var markup = (org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup)
+                captor.getValue().getReplyMarkup();
+        assertEquals(4, markup.getKeyboard().size());
+        assertEquals(List.of("1", "2", "3"),
+                markup.getKeyboard().get(0).stream().map(b -> b.getText()).toList());
+        assertEquals(List.of("5", "10"),
+                markup.getKeyboard().get(1).stream().map(b -> b.getText()).toList());
+        assertEquals("Nhập số khác", markup.getKeyboard().get(2).get(0).getText());
+        assertEquals(List.of("Quay lại", "Đóng"),
+                markup.getKeyboard().get(3).stream().map(b -> b.getText()).toList());
     }
 }

@@ -21,11 +21,11 @@ public class MenuBuilder {
     public static final String EMOJI_ADD = "5443127283898405358";
     public static final String EMOJI_STOCK = "5229064374403998351";
     public static final String EMOJI_CATEGORY = "5312361253610475399";
-    public static final String EMOJI_WALLET = "5332455502917949981";
+    public static final String EMOJI_WALLET = "6088990159334808217";
     public static final String EMOJI_DEPOSIT = "5409048419211682843";
     public static final String EMOJI_HISTORY = "5197269100878907942";
     public static final String EMOJI_BUFF_TOKEN = "5199785165735367039";
-    public static final String EMOJI_GUIDE = "6181487163431984652";
+    public static final String EMOJI_GUIDE = "6089047892285200811";
     public static final String EMOJI_SUPPORT = "6257917132961483195";
     public static final String EMOJI_BUY = "5240228673738527951";
     public static final String EMOJI_BACK = "5332348837405145999";
@@ -39,6 +39,8 @@ public class MenuBuilder {
     public static final String EMOJI_WARRANTY_NW = "4956337889593000947";
     public static final String EMOJI_WARRANTY_DAYS = "5348236797606379943";
     public static final String EMOJI_WARRANTY_FULL = "5197288647275071607";
+    public static final String EMOJI_DESCRIPTION = "5197269100878907942";
+    public static final String EMOJI_DELIVERY_FORMAT = "5992359000107133774";
 
     /** Custom emoji ID dùng chung cho tất cả nút "Làm mới". */
     public static final String REFRESH_ICON_CUSTOM_EMOJI_ID = "5386367538735104399";

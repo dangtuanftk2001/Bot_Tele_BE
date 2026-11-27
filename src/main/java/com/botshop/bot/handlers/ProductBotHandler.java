@@ -24,6 +24,8 @@ import com.botshop.product.service.ProductService;
 @Component
 public class ProductBotHandler {
 
+    public static final String QTY_SELECT_PREFIX = "QTY_";
+    public static final String QTY_CUSTOM_PREFIX = "QTY_CUSTOM_";
     public static final String DEFAULT_CATEGORY_MENU_TEXT = "Vui lòng chọn danh mục bạn quan tâm 👇";
     public static final String DEFAULT_CATEGORY_PRODUCTS_TEXT = "Dưới đây là các sản phẩm thuộc danh mục này:";
     private static final String EMPTY_SHOP_TEXT = "Hiện tại cửa hàng chưa có sản phẩm nào. Vui lòng quay lại sau 🙏";
@@ -41,13 +43,15 @@ public class ProductBotHandler {
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
             ProductService productService, BotMessageSender messageSender, BotSessionService sessionService) {
-        this(categoryRepository, productRepository, productService, messageSender, sessionService, null, null, null, null);
+        this(categoryRepository, productRepository, productService, messageSender, sessionService, null, null, null,
+                null);
     }
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
             ProductService productService, BotMessageSender messageSender, BotSessionService sessionService,
             com.botshop.supplier.service.SupplierSyncService supplierSyncService) {
-        this(categoryRepository, productRepository, productService, messageSender, sessionService, supplierSyncService, null, null, null);
+        this(categoryRepository, productRepository, productService, messageSender, sessionService, supplierSyncService,
+                null, null, null);
     }
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
@@ -70,14 +74,10 @@ public class ProductBotHandler {
     @org.springframework.beans.factory.annotation.Autowired
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
             ProductService productService, BotMessageSender messageSender, BotSessionService sessionService,
-            @org.springframework.beans.factory.annotation.Autowired(required = false)
-            com.botshop.supplier.service.SupplierSyncService supplierSyncService,
-            @org.springframework.beans.factory.annotation.Autowired(required = false)
-            com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository,
-            @org.springframework.beans.factory.annotation.Autowired(required = false)
-            BotConfig botConfig,
-            @org.springframework.beans.factory.annotation.Autowired(required = false)
-            com.botshop.supplier.service.SupplierPricingService supplierPricingService) {
+            @org.springframework.beans.factory.annotation.Autowired(required = false) com.botshop.supplier.service.SupplierSyncService supplierSyncService,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) BotConfig botConfig,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) com.botshop.supplier.service.SupplierPricingService supplierPricingService) {
         this.categoryRepository = categoryRepository;
         this.productRepository = productRepository;
         this.productService = productService;
@@ -136,13 +136,17 @@ public class ProductBotHandler {
     /**
      * Danh mục hiển thị trên bot.
      *
-     * Chỉ ẩn DUY NHẤT danh mục mặc định ("Sản phẩm khác", slug = other) khi tồn kho của nó
-     * bằng 0 — tức đúng lúc nút sắp hiện "(0)" đỏ. Đó là danh mục hệ thống hứng sản phẩm
-     * mồ côi khi admin xoá danh mục, bình thường luôn rỗng nên không có gì để quảng cáo.
+     * Chỉ ẩn DUY NHẤT danh mục mặc định ("Sản phẩm khác", slug = other) khi tồn kho
+     * của nó
+     * bằng 0 — tức đúng lúc nút sắp hiện "(0)" đỏ. Đó là danh mục hệ thống hứng sản
+     * phẩm
+     * mồ côi khi admin xoá danh mục, bình thường luôn rỗng nên không có gì để quảng
+     * cáo.
      *
      * Mọi danh mục khác giữ nguyên hành vi: vẫn hiện, vẫn đỏ khi hết hàng.
      *
-     * Đây chỉ là lọc lúc vẽ nút — không tắt, không xoá, không di chuyển sản phẩm. Dữ liệu và
+     * Đây chỉ là lọc lúc vẽ nút — không tắt, không xoá, không di chuyển sản phẩm.
+     * Dữ liệu và
      * trang admin không đổi, và nút tự hiện lại ngay khi có hàng dồn vào.
      */
     private List<Category> loadVisibleCategories(Map<Long, Integer> stockByCategory) {
@@ -162,7 +166,8 @@ public class ProductBotHandler {
         Map<Long, Integer> stockByCategory = productService.getStockByCategory();
         List<Category> categories = loadVisibleCategories(stockByCategory);
 
-        // Luôn gửi kèm bàn phím: kể cả khi rỗng khách vẫn còn nút "🔄 Làm mới menu" để thử lại.
+        // Luôn gửi kèm bàn phím: kể cả khi rỗng khách vẫn còn nút "🔄 Làm mới menu" để
+        // thử lại.
         org.telegram.telegrambots.meta.api.methods.send.SendMessage message = new org.telegram.telegrambots.meta.api.methods.send.SendMessage();
         message.setChatId(String.valueOf(chatId));
         message.setText(categories.isEmpty() ? EMPTY_SHOP_TEXT : resolveCategoryMenuText());
@@ -263,13 +268,15 @@ public class ProductBotHandler {
             Product product = productRepository.findById(productId).orElse(null);
             if (product != null) {
                 // Chỉ gọi API nguồn đồng bộ nóng khi khách bấm nút "🔄 Cập nhật tồn kho" (PR_),
-                // còn khi bấm xem sản phẩm từ menu (P_) thì đọc thẳng DB (đã có scheduler đồng bộ nền) cho phản hồi tức thì.
+                // còn khi bấm xem sản phẩm từ menu (P_) thì đọc thẳng DB (đã có scheduler đồng
+                // bộ nền) cho phản hồi tức thì.
                 if (forceRefresh && supplierSyncService != null) {
                     product = supplierSyncService.refreshProductLiveIfExternal(product, true);
                 }
                 int availableStock = productService.getAvailableStock(product);
                 String productEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
-                String safeProductName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : "Sản phẩm");
+                String safeProductName = sanitizeMarkdownValue(
+                        product.getName() != null ? product.getName() : "Sản phẩm");
                 StringBuilder textBuilder = new StringBuilder();
 
                 // Dòng 1: Tên sản phẩm + Tiêu đề chính sách bảo hành & định dạng
@@ -307,7 +314,8 @@ public class ProductBotHandler {
 
                 // 1. Mô tả chi tiết sản phẩm
                 if (product.getDescription() != null && !product.getDescription().isBlank()) {
-                    textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_GUIDE)).append(" **Mô tả sản phẩm:**\n")
+                    textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_DESCRIPTION))
+                            .append(" **Mô tả sản phẩm:**\n")
                             .append(product.getDescription().trim())
                             .append("\n\n");
                 }
@@ -317,13 +325,13 @@ public class ProductBotHandler {
                 if (formatStr != null && !formatStr.trim().isEmpty()) {
                     String displayType = product.getDisplayType() != null ? product.getDisplayType() : "MULTI_LINE";
                     if ("RAW".equalsIgnoreCase(displayType) || "SINGLE_LINE".equalsIgnoreCase(displayType)) {
-                        textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_GUIDE))
+                        textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_DELIVERY_FORMAT))
                                 .append(" **Định dạng tài khoản khi nhận (1 dòng):**\n`")
                                 .append(formatStr.trim())
                                 .append("`\n\n");
                     } else {
                         String[] fields = formatStr.split("\\|");
-                        textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_GUIDE))
+                        textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_DELIVERY_FORMAT))
                                 .append(" **Cấu trúc tài khoản bàn giao gồm:**\n");
                         for (String field : fields) {
                             if (!field.trim().isEmpty()) {
@@ -379,7 +387,8 @@ public class ProductBotHandler {
                 return;
             }
             messageSender.sendMessageToUser(sender, chatId,
-                    MenuBuilder.emojiTag(MenuBuilder.EMOJI_CANCEL) + " **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
+                    MenuBuilder.emojiTag(MenuBuilder.EMOJI_CANCEL)
+                            + " **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
             return;
         }
 
@@ -391,22 +400,123 @@ public class ProductBotHandler {
         session.setCheckoutNonce(null);
         sessionService.updateSession(chatId, session);
 
-        InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
-        List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
-        List<InlineKeyboardButton> row1 = new ArrayList<>();
-        row1.add(MenuBuilder.emojiButton("Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL));
-        rowsInline.add(row1);
-        markupInline.setKeyboard(rowsInline);
+        String productEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
+        String safeName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : "Sản phẩm");
+        String priceText = product.getPrice() != null ? String.format("%,d", product.getPrice().longValue()) : "0";
+
+        StringBuilder sb = new StringBuilder();
+        sb.append(productEmoji).append(" **").append(safeName).append("**\n\n");
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_STOCK)).append(" ┌ Còn lại: **").append(availableStock)
+                .append("**\n");
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE)).append(" └ Giá: **").append(priceText)
+                .append("đ** / tài khoản\n");
+        if (product.getDescription() != null && !product.getDescription().isBlank()) {
+            String desc = sanitizeMarkdownValue(product.getDescription().trim());
+            if (!desc.isEmpty()) {
+                if (desc.length() > 350) {
+                    desc = desc.substring(0, 350) + "...";
+                }
+                sb.append("\n").append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_DESCRIPTION)).append(" **Mô tả:**\n")
+                        .append(desc).append("\n");
+            }
+        }
+        sb.append("\n💡 _Nhấn các nút bên dưới hoặc nhắn số lượng bạn muốn mua._");
+
+        InlineKeyboardMarkup markupInline = buildQuickQuantityKeyboard(productId, availableStock);
 
         org.telegram.telegrambots.meta.api.methods.send.SendMessage message = new org.telegram.telegrambots.meta.api.methods.send.SendMessage();
         message.setChatId(String.valueOf(chatId));
-        message.setText("Vui lòng nhắn tin cho Bot số lượng bạn muốn mua (Ví dụ: 1):");
+        message.setText(sb.toString());
         message.setParseMode("Markdown");
         message.setReplyMarkup(markupInline);
         try {
             sender.execute(message);
         } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException e) {
-            System.err.println("Lỗi gửi tin nhắn: " + e.getMessage());
+            message.setParseMode(null);
+            try {
+                sender.execute(message);
+            } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException e2) {
+                System.err.println("Lỗi gửi tin nhắn: " + e2.getMessage());
+            }
+        }
+    }
+
+    public InlineKeyboardMarkup buildQuickQuantityKeyboard(Long productId, int availableStock) {
+        List<List<InlineKeyboardButton>> rows = new ArrayList<>();
+
+        List<InlineKeyboardButton> row1 = new ArrayList<>();
+        for (int qty : new int[] { 1, 2, 3 }) {
+            if (qty <= availableStock) {
+                InlineKeyboardButton btn = new InlineKeyboardButton();
+                btn.setText(String.valueOf(qty));
+                btn.setCallbackData(QTY_SELECT_PREFIX + productId + "_" + qty);
+                row1.add(btn);
+            }
+        }
+        if (!row1.isEmpty()) {
+            rows.add(row1);
+        }
+
+        List<InlineKeyboardButton> row2 = new ArrayList<>();
+        for (int qty : new int[] { 5, 10 }) {
+            if (qty <= availableStock) {
+                InlineKeyboardButton btn = new InlineKeyboardButton();
+                btn.setText(String.valueOf(qty));
+                btn.setCallbackData(QTY_SELECT_PREFIX + productId + "_" + qty);
+                row2.add(btn);
+            }
+        }
+        if (!row2.isEmpty()) {
+            rows.add(row2);
+        }
+
+        rows.add(List.of(MenuBuilder.emojiButton(
+                "Nhập số khác", QTY_CUSTOM_PREFIX + productId, MenuBuilder.EMOJI_DESCRIPTION)));
+
+        rows.add(List.of(
+                MenuBuilder.buildBackButton("Quay lại", "P_" + productId),
+                MenuBuilder.emojiButton("Đóng", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
+
+        InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
+        markup.setKeyboard(rows);
+        return markup;
+    }
+
+    public void handleCustomQuantityPrompt(AbsSender sender, long chatId, String callData) {
+        handleCustomQuantityPrompt(sender, chatId, null, callData);
+    }
+
+    public void handleCustomQuantityPrompt(AbsSender sender, long chatId, Long editMessageId, String callData) {
+        Long productId = Long.parseLong(callData.substring(QTY_CUSTOM_PREFIX.length()));
+        Product product = productRepository.findById(productId).orElse(null);
+        int availableStock = product != null ? productService.getAvailableStock(product) : 0;
+        if (product == null || availableStock <= 0) {
+            messageSender.sendMessageToUser(sender, chatId,
+                    MenuBuilder.emojiTag(MenuBuilder.EMOJI_CANCEL) + " **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**");
+            return;
+        }
+
+        int maxAllowed = "EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())
+                ? Math.min(availableStock, 100)
+                : availableStock;
+
+        UserSession session = sessionService.getSession(chatId);
+        session.setState(SessionState.AWAITING_QUANTITY);
+        session.setProductId(productId);
+        session.setQuantity(null);
+        session.setVoucherCode(null);
+        session.setCheckoutNonce(null);
+        sessionService.updateSession(chatId, session);
+
+        InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
+        markup.setKeyboard(List.of(List.of(
+                MenuBuilder.emojiButton("Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL))));
+        String promptText = MenuBuilder.emojiTag(MenuBuilder.EMOJI_DESCRIPTION)
+                + " Vui lòng nhắn số lượng bạn muốn mua *(tối đa " + maxAllowed + ", ví dụ: 4)*:";
+        if (editMessageId != null) {
+            messageSender.editMessage(sender, chatId, editMessageId, promptText, markup);
+        } else {
+            messageSender.sendMessageWithMarkup(sender, chatId, promptText, markup);
         }
     }
 }

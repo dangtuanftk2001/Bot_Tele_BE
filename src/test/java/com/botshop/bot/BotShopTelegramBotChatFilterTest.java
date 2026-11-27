@@ -195,7 +195,7 @@ class BotShopTelegramBotChatFilterTest {
         assertThat(((CustomInlineKeyboardButton) withoutBuff.getKeyboard().get(0).get(0)).getIconCustomEmojiId())
                 .isEqualTo("5312361253610475399");
         assertThat(((CustomInlineKeyboardButton) withoutBuff.getKeyboard().get(0).get(1)).getIconCustomEmojiId())
-                .isEqualTo("5332455502917949981");
+                .isEqualTo("6088990159334808217");
 
         assertThat(withoutBuff.getKeyboard().get(1)).extracting("text")
                 .containsExactly("Nạp tiền", "Lịch sử");
@@ -211,7 +211,7 @@ class BotShopTelegramBotChatFilterTest {
         assertThat(withoutBuff.getKeyboard().get(2)).extracting("callbackData")
                 .containsExactly(MenuBotHandler.START_HELP_CALLBACK, MenuBotHandler.START_CONTACT_CALLBACK);
         assertThat(((CustomInlineKeyboardButton) withoutBuff.getKeyboard().get(2).get(0)).getIconCustomEmojiId())
-                .isEqualTo("6181487163431984652");
+                .isEqualTo("6089047892285200811");
         assertThat(((CustomInlineKeyboardButton) withoutBuff.getKeyboard().get(2).get(1)).getIconCustomEmojiId())
                 .isEqualTo("6257917132961483195");
 
@@ -228,7 +228,7 @@ class BotShopTelegramBotChatFilterTest {
         assertThat(((CustomInlineKeyboardButton) withBuff.getKeyboard().get(2).get(0)).getIconCustomEmojiId())
                 .isEqualTo("5199785165735367039");
         assertThat(((CustomInlineKeyboardButton) withBuff.getKeyboard().get(2).get(1)).getIconCustomEmojiId())
-                .isEqualTo("6181487163431984652");
+                .isEqualTo("6089047892285200811");
         assertThat(withBuff.getKeyboard().get(3)).extracting("callbackData")
                 .containsExactly(MenuBotHandler.START_CONTACT_CALLBACK);
         assertThat(((CustomInlineKeyboardButton) withBuff.getKeyboard().get(3).get(0)).getIconCustomEmojiId())
@@ -257,7 +257,8 @@ class BotShopTelegramBotChatFilterTest {
 
         assertThat(MenuBuilder.EMOJI_BUY).isEqualTo("5240228673738527951");
         assertThat(MenuBuilder.EMOJI_BANK_TRANSFER).isEqualTo("5332455502917949981");
-        assertThat(MenuBuilder.EMOJI_WALLET).isEqualTo("5332455502917949981");
+        assertThat(MenuBuilder.EMOJI_WALLET).isEqualTo("6088990159334808217");
+        assertThat(MenuBuilder.EMOJI_GUIDE).isEqualTo("6089047892285200811");
         assertThat(MenuBuilder.EMOJI_VOUCHER).isEqualTo("5294167145079395967");
         assertThat(MenuBuilder.EMOJI_FREE_CLAIM).isEqualTo("6089193719309801680");
         assertThat(MenuBuilder.EMOJI_CANCEL).isEqualTo("6181467651395558500");
@@ -303,5 +304,25 @@ class BotShopTelegramBotChatFilterTest {
         verify(orderHistoryBotHandler).sendOrderList(bot, USER_ID, USER_ID, 0, null);
         verify(menuBotHandler).sendHelp(bot, USER_ID);
         verify(menuBotHandler).handleContactAdmin(bot, USER_ID);
+    }
+
+    @Test
+    @DisplayName("Callback chọn nhanh số lượng QTY_<id>_<qty> và QTY_CUSTOM_<id> điều hướng đúng handler")
+    void quickQuantityCallbacks_shouldRouteToOrderAndProductHandlers() {
+        UserSession session = new UserSession();
+        when(sessionService.getSession(USER_ID)).thenReturn(session);
+
+        Update qtyUpdate = callbackUpdate(USER_ID, "private", "QTY_42_5");
+        bot.onUpdateReceived(qtyUpdate);
+        bot.onUpdateReceived(callbackUpdate(USER_ID, "private", "QTY_CUSTOM_42"));
+
+        assertThat(session.getProductId()).isEqualTo(42L);
+        verify(orderBotHandler).handleQuantityInput(bot, USER_ID, "5", session, qtyUpdate, 1L);
+        verify(productBotHandler).handleCustomQuantityPrompt(bot, USER_ID, 1L, "QTY_CUSTOM_42");
+
+        // Bấm Quay lại sản phẩm (P_42) phải dọn session chờ nhập số
+        bot.onUpdateReceived(callbackUpdate(USER_ID, "private", "P_42"));
+        verify(sessionService).clearSession(USER_ID);
+        verify(productBotHandler).handleProductSelection(bot, USER_ID, 1L, "P_42");
     }
 }

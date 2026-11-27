@@ -60,12 +60,12 @@ public class MenuBotHandler {
     public static final String DEFAULT_WELCOME_TEMPLATE =
               "[e:6075364830854783181] *DTPREMIUM - THẾ GIỚI AI SIÊU TIẾT KIỆM*\n\n"
             + "[e:5864125355551364392] *Xin chào {firstName}!* Chào mừng bạn đến với hệ thống cung cấp tài khoản AI & dịch vụ tự động 24/7.\n\n"
-            + "[e:6181487163431984652] *Hướng dẫn mua hàng nhanh:*\n"
-            + "1️⃣ Bấm nút *Danh mục* để xem sản phẩm & giá bán.\n"
-            + "2️⃣ Chọn sản phẩm cần mua → bấm *Mua ngay* và nhập số lượng.\n"
-            + "3️⃣ Thanh toán bằng *Chuyển khoản QR* hoặc *Ví* _(nạp tự động 24/7)_.\n"
-            + "4️⃣ Hệ thống tự động giao tài khoản ngay sau khi thanh toán thành công!\n\n"
-            + "[e:5312361253610475399] *Danh mục* • [e:5332455502917949981] *Ví* • [e:5409048419211682843] *Nạp tiền* • [e:5197269100878907942] *Lịch sử*\n"
+            + "[e:6089047892285200811] *Hướng dẫn mua hàng nhanh:*\n"
+            + "[e:6257799936188877029] Bấm nút *Danh mục* để xem sản phẩm & giá bán.\n"
+            + "[e:6258074483383340020] Chọn sản phẩm cần mua → bấm *Mua ngay* và nhập số lượng.\n"
+            + "[e:6258104307636242778] Thanh toán bằng *Chuyển khoản QR* hoặc *Ví* _(nạp tự động 24/7)_.\n"
+            + "[e:6258156585978170743] Hệ thống tự động giao tài khoản ngay sau khi thanh toán thành công!\n\n"
+            + "[e:5312361253610475399] *Danh mục* • [e:6088990159334808217] *Ví* • [e:5409048419211682843] *Nạp tiền* • [e:5197269100878907942] *Lịch sử*\n"
             + "[e:6257917132961483195] *Hỗ trợ / Bảo hành:* @dangtuanpremium\n\n"
             + "👇 *Hãy chọn một chức năng bên dưới:*";
 

@@ -125,6 +125,11 @@ public class OrderBotHandler {
 
     public void handleQuantityInput(AbsSender sender, long chatId, String messageText, UserSession session,
             Update update) {
+        handleQuantityInput(sender, chatId, messageText, session, update, null);
+    }
+
+    public void handleQuantityInput(AbsSender sender, long chatId, String messageText, UserSession session,
+            Update update, Long editMessageId) {
         try {
             int quantity = Integer.parseInt(messageText.trim());
             if (quantity <= 0) {
@@ -174,45 +179,41 @@ public class OrderBotHandler {
             String nonce = issueCheckoutNonce(session);
             sessionService.updateSession(chatId, session);
 
+            BigDecimal walletBalance = walletService.getBalance(chatId);
+            if (walletBalance == null) {
+                walletBalance = BigDecimal.ZERO;
+            }
             String formattedTotal = String.format("%,d", totalAmount.longValue());
-            String formattedBalance = String.format("%,d", walletService.getBalance(chatId).longValue());
+            String formattedBalance = String.format("%,d", walletBalance.longValue());
+            String productEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
+            String safeProductName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : "Sản phẩm");
+            String walletNotice = walletBalance.compareTo(totalAmount) < 0
+                    ? " ⚠️ _(không đủ để thanh toán bằng ví)_"
+                    : "";
 
-            String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_HISTORY) + " **XÁC NHẬN ĐƠN HÀNG**\n\n"
-                    + "Sản phẩm: " + product.getName() + "\n" + "Số lượng: "
-                    + quantity + "\n" + "Tổng tiền: **" + formattedTotal + "đ**\n\n" + "Số dư ví hiện tại: **"
-                    + formattedBalance + "đ**\n\n" + "Vui lòng chọn hình thức thanh toán bên dưới:";
+            String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " **Chọn phương thức thanh toán:**\n\n"
+                    + productEmoji + " Sản phẩm: **" + safeProductName + "**\n"
+                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_STOCK) + " Số lượng: **" + quantity + "**\n"
+                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tổng tiền: **" + formattedTotal + "đ**\n\n"
+                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " Số dư ví: **" + formattedBalance + "đ**" + walletNotice;
 
             InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
             List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
 
-            List<InlineKeyboardButton> row1 = new ArrayList<>();
-            row1.add(MenuBuilder.emojiButton("Chuyển khoản Ngân hàng", PAY_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER));
-
-            List<InlineKeyboardButton> row2 = new ArrayList<>();
-            row2.add(MenuBuilder.emojiButton("Thanh toán qua Ví Bot", PAY_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET));
-
-            List<InlineKeyboardButton> row3 = new ArrayList<>();
-            row3.add(MenuBuilder.emojiButton("Nhập mã giảm giá", VOUCHER_INPUT_PREFIX + nonce, MenuBuilder.EMOJI_VOUCHER));
-
-            List<InlineKeyboardButton> row4 = new ArrayList<>();
-            row4.add(MenuBuilder.emojiButton("Hủy đơn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL));
-
-            rowsInline.add(row1);
-            rowsInline.add(row2);
-            rowsInline.add(row3);
-            rowsInline.add(row4);
+            rowsInline.add(List.of(MenuBuilder.emojiButton(
+                    "Thanh toán bằng số dư ví", PAY_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET)));
+            rowsInline.add(List.of(MenuBuilder.emojiButton(
+                    "Chuyển khoản ngân hàng", PAY_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER)));
+            rowsInline.add(List.of(MenuBuilder.emojiButton(
+                    "Áp dụng Voucher", VOUCHER_INPUT_PREFIX + nonce, MenuBuilder.EMOJI_VOUCHER)));
+            rowsInline.add(List.of(MenuBuilder.emojiButton(
+                    "Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
             markupInline.setKeyboard(rowsInline);
 
-            SendMessage message = new SendMessage();
-            message.setChatId(String.valueOf(chatId));
-            message.setText(text);
-            message.setParseMode("Markdown");
-            message.setReplyMarkup(markupInline);
-
-            try {
-                sender.execute(message);
-            } catch (Exception e) {
-                System.err.println("Lỗi gửi tin nhắn: " + e.getMessage());
+            if (editMessageId != null) {
+                messageSender.editMessage(sender, chatId, editMessageId, text, markupInline);
+            } else {
+                messageSender.sendMessageWithMarkup(sender, chatId, text, markupInline);
             }
 
         } catch (NumberFormatException e) {
@@ -294,58 +295,46 @@ public class OrderBotHandler {
             if (finalTotal.compareTo(BigDecimal.ZERO) < 0)
                 finalTotal = BigDecimal.ZERO;
 
+            BigDecimal walletBalance = walletService.getBalance(chatId);
+            if (walletBalance == null) {
+                walletBalance = BigDecimal.ZERO;
+            }
             String formattedSubtotal = String.format("%,d", subtotal.longValue());
             String formattedDiscount = String.format("%,d", discount.longValue());
             String formattedTotal = String.format("%,d", finalTotal.longValue());
-            String formattedBalance = String.format("%,d", walletService.getBalance(chatId).longValue());
+            String formattedBalance = String.format("%,d", walletBalance.longValue());
+            String productEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
+            String safeProductName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : "Sản phẩm");
+            String walletNotice = finalTotal.compareTo(BigDecimal.ZERO) > 0 && walletBalance.compareTo(finalTotal) < 0
+                    ? " ⚠️ _(không đủ để thanh toán bằng ví)_"
+                    : "";
 
-            String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_VOUCHER) + " **ÁP DỤNG MÃ GIẢM GIÁ THÀNH CÔNG!**\n\n"
-                    + "Mã giảm giá: `" + code + "`\n"
-                    + "Tiền hàng: " + formattedSubtotal + "đ\n"
-                    + "Giảm giá: **-" + formattedDiscount + "đ**\n"
-                    + "Tổng thanh toán: **" + formattedTotal + "đ**\n\n"
-                    + "Số dư ví hiện tại: **" + formattedBalance + "đ**\n\n"
-                    + "Vui lòng chọn hình thức thanh toán bên dưới:";
+            String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_VOUCHER) + " **ÁP DỤNG VOUCHER THÀNH CÔNG!**\n\n"
+                    + productEmoji + " Sản phẩm: **" + safeProductName + "**\n"
+                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_VOUCHER) + " Mã giảm giá: `" + code + "`\n"
+                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tiền hàng: " + formattedSubtotal + "đ • Giảm: **-" + formattedDiscount + "đ**\n"
+                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tổng thanh toán: **" + formattedTotal + "đ**\n\n"
+                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " Số dư ví: **" + formattedBalance + "đ**" + walletNotice;
 
             InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
             List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
 
             if (finalTotal.compareTo(BigDecimal.ZERO) == 0) {
-                List<InlineKeyboardButton> row1 = new ArrayList<>();
-                row1.add(MenuBuilder.emojiButton("Nhận tài khoản ngay (0đ)", PAY_FREE_PREFIX + nonce, MenuBuilder.EMOJI_FREE_CLAIM));
-
-                List<InlineKeyboardButton> row2 = new ArrayList<>();
-                row2.add(MenuBuilder.emojiButton("Hủy đơn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL));
-
-                rowsInline.add(row1);
-                rowsInline.add(row2);
+                rowsInline.add(List.of(MenuBuilder.emojiButton(
+                        "Nhận tài khoản ngay (0đ)", PAY_FREE_PREFIX + nonce, MenuBuilder.EMOJI_FREE_CLAIM)));
+                rowsInline.add(List.of(MenuBuilder.emojiButton(
+                        "Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
             } else {
-                List<InlineKeyboardButton> row1 = new ArrayList<>();
-                row1.add(MenuBuilder.emojiButton("Chuyển khoản Ngân hàng", PAY_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER));
-
-                List<InlineKeyboardButton> row2 = new ArrayList<>();
-                row2.add(MenuBuilder.emojiButton("Thanh toán qua Ví Bot", PAY_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET));
-
-                List<InlineKeyboardButton> row3 = new ArrayList<>();
-                row3.add(MenuBuilder.emojiButton("Hủy đơn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL));
-
-                rowsInline.add(row1);
-                rowsInline.add(row2);
-                rowsInline.add(row3);
+                rowsInline.add(List.of(MenuBuilder.emojiButton(
+                        "Thanh toán bằng số dư ví", PAY_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET)));
+                rowsInline.add(List.of(MenuBuilder.emojiButton(
+                        "Chuyển khoản ngân hàng", PAY_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER)));
+                rowsInline.add(List.of(MenuBuilder.emojiButton(
+                        "Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
             }
             markupInline.setKeyboard(rowsInline);
 
-            SendMessage message = new SendMessage();
-            message.setChatId(String.valueOf(chatId));
-            message.setText(text);
-            message.setParseMode("Markdown");
-            message.setReplyMarkup(markupInline);
-
-            try {
-                sender.execute(message);
-            } catch (Exception e) {
-                System.err.println("Lỗi gửi tin nhắn: " + e.getMessage());
-            }
+            messageSender.sendMessageWithMarkup(sender, chatId, text, markupInline);
 
         } catch (Exception e) {
             session.setState(SessionState.IDLE);
@@ -540,6 +529,22 @@ public class OrderBotHandler {
                 "Đơn hàng " + order.getOrderCode() + " vừa được thanh toán bằng Ví Bot.",
                 "ORDER",
                 order.getOrderCode());
+    }
+
+    private static String sanitizeMarkdownValue(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '_') {
+                sb.append(' ');
+            } else if ("*`[]".indexOf(c) < 0) {
+                sb.append(c);
+            }
+        }
+        return sb.toString().trim();
     }
 
     private String issueCheckoutNonce(UserSession session) {

@@ -239,12 +239,22 @@ class OrderBotHandlerCheckoutNonceTest {
 
         String nonce = sessionService.getSession(CHAT_ID).getCheckoutNonce();
         assertNotNull(nonce);
-        ArgumentCaptor<SendMessage> captor = ArgumentCaptor.forClass(SendMessage.class);
-        verify(sender).execute(captor.capture());
-        List<String> callbacks = ((InlineKeyboardMarkup) captor.getValue().getReplyMarkup()).getKeyboard().stream()
-                .flatMap(List::stream).map(InlineKeyboardButton::getCallbackData).toList();
-        assertTrue(callbacks.contains(OrderBotHandler.PAY_BANK_PREFIX + nonce));
-        assertTrue(callbacks.contains(OrderBotHandler.PAY_WALLET_PREFIX + nonce));
-        assertTrue(callbacks.contains(OrderBotHandler.VOUCHER_INPUT_PREFIX + nonce));
+        ArgumentCaptor<String> textCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<InlineKeyboardMarkup> markupCaptor = ArgumentCaptor.forClass(InlineKeyboardMarkup.class);
+        verify(messageSender).sendMessageWithMarkup(eq(sender), eq(CHAT_ID), textCaptor.capture(), markupCaptor.capture());
+        String msgText = textCaptor.getValue();
+        assertTrue(msgText.contains("Chọn phương thức thanh toán:"));
+        assertTrue(msgText.contains("không đủ để thanh toán bằng ví"));
+
+        List<InlineKeyboardButton> buttons = markupCaptor.getValue().getKeyboard().stream()
+                .flatMap(List::stream).toList();
+        assertEquals(List.of("Thanh toán bằng số dư ví", "Chuyển khoản ngân hàng", "Áp dụng Voucher", "Hủy chọn"),
+                buttons.stream().map(InlineKeyboardButton::getText).toList());
+        List<String> callbacks = buttons.stream().map(InlineKeyboardButton::getCallbackData).toList();
+        assertEquals(List.of(
+                OrderBotHandler.PAY_WALLET_PREFIX + nonce,
+                OrderBotHandler.PAY_BANK_PREFIX + nonce,
+                OrderBotHandler.VOUCHER_INPUT_PREFIX + nonce,
+                "PAY_CANCEL"), callbacks);
     }
 }

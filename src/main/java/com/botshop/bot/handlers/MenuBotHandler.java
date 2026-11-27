@@ -211,11 +211,11 @@ public class MenuBotHandler {
         String helpText = paymentConfigRepository.findByIsDefaultTrue()
                 .map(PaymentConfig::getGuideContent)
                 .filter(content -> content != null && !content.isBlank())
-                .orElse("ℹ️ *Hướng dẫn sử dụng BotShop*\n\n"
-                        + "🛒 *Xem sản phẩm* — Xem danh mục và mua hàng\n"
-                        + "💳 *Ví của tôi* — Xem số dư và nạp tiền\n"
-                        + "📦 *Đơn hàng của tôi* — Xem lại đơn và tài khoản đã mua\n"
-                        + "📞 *Liên hệ Admin* — Hỗ trợ khi cần\n\n"
+                .orElse(MenuBuilder.emojiTag(MenuBuilder.EMOJI_GUIDE) + " *Hướng dẫn sử dụng BotShop*\n\n"
+                        + MenuBuilder.emojiTag(MenuBuilder.EMOJI_CATEGORY) + " *Danh mục* — Xem danh mục và mua hàng\n"
+                        + MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " *Ví* — Xem số dư và nạp tiền\n"
+                        + MenuBuilder.emojiTag(MenuBuilder.EMOJI_HISTORY) + " *Lịch sử* — Xem lại đơn và tài khoản đã mua\n"
+                        + MenuBuilder.emojiTag(MenuBuilder.EMOJI_SUPPORT) + " *Hỗ trợ / Bảo hành* — Liên hệ Admin khi cần\n\n"
                         + "*Các lệnh:*\n"
                         + "`/start` — Khởi động Bot\n"
                         + "`/menu` — Xem sản phẩm\n"
@@ -240,7 +240,7 @@ public class MenuBotHandler {
             return;
         }
 
-        StringBuilder sb = new StringBuilder("📞 *DANH SÁCH ADMIN HỖ TRỢ*\n\n");
+        StringBuilder sb = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_SUPPORT) + " *DANH SÁCH ADMIN HỖ TRỢ*\n\n");
         sb.append("Quý khách có thể liên hệ trực tiếp với đội ngũ hỗ trợ bên dưới:\n\n");
 
         InlineKeyboardMarkup markup = messageSender.buildAdminContactKeyboard();

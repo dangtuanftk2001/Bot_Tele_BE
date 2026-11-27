@@ -84,10 +84,10 @@ public class BuffTokenBotHandler {
 
         String autoPriceLabel = supplierPricingService.formatBuffDisplayPriceLabel(supplier);
         String priceInfo = (autoPriceLabel != null && !autoPriceLabel.isBlank())
-                ? "💰 *Đơn giá hiện tại:* *" + autoPriceLabel + "*\n\n"
+                ? MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " *Đơn giá hiện tại:* *" + autoPriceLabel + "*\n\n"
                 : "";
 
-        String guide = "⚡ *BUFF TOKEN MUSE AI*\n\n"
+        String guide = MenuBuilder.emojiTag(MenuBuilder.EMOJI_BUFF_TOKEN) + " *BUFF TOKEN MUSE AI*\n\n"
                 + priceInfo
                 + "Vui lòng gửi danh sách mã mời và số lượng token cần buff theo cú pháp:\n"
                 + "`MÃ_MỜI SỐ_LƯỢNG_B` *(mỗi dòng 1 mã, từ 1 đến 30 tỷ token/mã)*\n\n"
@@ -174,7 +174,7 @@ public class BuffTokenBotHandler {
         sessionService.updateSession(chatId, session);
 
         BigDecimal walletBalance = walletService.getBalance(chatId);
-        String text = "⚡ *XÁC NHẬN ĐƠN BUFF TOKEN MUSE AI*\n\n"
+        String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_BUFF_TOKEN) + " *XÁC NHẬN ĐƠN BUFF TOKEN MUSE AI*\n\n"
                 + linesSummary
                 + "\n• *Tổng lượng:* *" + totalBillions + "B* token\n"
                 + "• *Tổng thanh toán:* *" + String.format("%,d", customerPriceVnd.longValue()) + "đ*\n"
@@ -249,7 +249,7 @@ public class BuffTokenBotHandler {
         BigDecimal fee = order.getFeeAmount();
         BigDecimal total = order.getTotalAmount();
 
-        StringBuilder sb = new StringBuilder("⚡ *THANH TOÁN ĐƠN BUFF TOKEN MUSE AI*\n\n");
+        StringBuilder sb = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_BUFF_TOKEN) + " *THANH TOÁN ĐƠN BUFF TOKEN MUSE AI*\n\n");
         sb.append("Mã đơn hàng: `").append(orderCode).append("`\n");
         sb.append("Tổng lượng: *").append(order.getBuffTotalBillions()).append("B* token\n");
         sb.append("Tiền dịch vụ: *").append(String.format("%,d", subtotal.longValue())).append("đ*\n");
@@ -257,7 +257,7 @@ public class BuffTokenBotHandler {
             sb.append("Phí giao dịch: *").append(String.format("%,d", fee.longValue())).append("đ*\n");
         }
         sb.append("Tổng thanh toán: *").append(String.format("%,d", total.longValue())).append("đ*\n\n");
-        sb.append("🏦 *THÔNG TIN CHUYỂN KHOẢN:*\n");
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_BANK_TRANSFER)).append(" *THÔNG TIN CHUYỂN KHOẢN:*\n");
         sb.append("- Ngân hàng: ").append(bankName).append("\n");
         sb.append("- Số TK: `").append(accNum).append("`\n");
         sb.append("- Chủ TK: ").append(accName).append("\n");

@@ -236,7 +236,9 @@ public class BotMessageSender {
                 sendPhoto.setReplyMarkup(markup);
             }
             if (sender != null) {
-                org.telegram.telegrambots.meta.api.objects.Message sent = sender.execute(sendPhoto);
+                org.telegram.telegrambots.meta.api.objects.Message sent = (sender instanceof BotShopTelegramBot bot)
+                        ? EmojiAwareBotInstanceFactory.executePhoto(bot, sendPhoto)
+                        : sender.execute(sendPhoto);
                 logQrSuccess(bankId, totalStartedAt, imageReadyAt);
                 return sent != null ? sent.getMessageId() : null;
             } else {

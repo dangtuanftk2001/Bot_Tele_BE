@@ -269,14 +269,15 @@ public class ProductBotHandler {
                 String productEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
                 StringBuilder textBuilder = new StringBuilder();
                 textBuilder.append(productEmoji).append(" **").append(product.getName()).append("**\n\n");
-                textBuilder.append("💰 **Giá:** ")
+                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE)).append(" **Giá:** ")
                         .append(product.getPrice() != null ? String.format("%,d", product.getPrice().longValue()) : "0")
                         .append("đ\n");
-                textBuilder.append("📦 **Còn lại:** ").append(availableStock).append(" sản phẩm\n\n");
+                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_STOCK)).append(" **Còn lại:** ")
+                        .append(availableStock).append(" sản phẩm\n\n");
 
                 // 1. Mô tả chi tiết sản phẩm
                 if (product.getDescription() != null && !product.getDescription().isBlank()) {
-                    textBuilder.append("📝 **Mô tả sản phẩm:**\n")
+                    textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_GUIDE)).append(" **Mô tả sản phẩm:**\n")
                             .append(product.getDescription().trim())
                             .append("\n\n");
                 }
@@ -286,12 +287,14 @@ public class ProductBotHandler {
                 if (formatStr != null && !formatStr.trim().isEmpty()) {
                     String displayType = product.getDisplayType() != null ? product.getDisplayType() : "MULTI_LINE";
                     if ("RAW".equalsIgnoreCase(displayType) || "SINGLE_LINE".equalsIgnoreCase(displayType)) {
-                        textBuilder.append("📋 **Định dạng tài khoản khi nhận (1 dòng):**\n`")
+                        textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_GUIDE))
+                                .append(" **Định dạng tài khoản khi nhận (1 dòng):**\n`")
                                 .append(formatStr.trim())
                                 .append("`\n\n");
                     } else {
                         String[] fields = formatStr.split("\\|");
-                        textBuilder.append("📋 **Cấu trúc tài khoản bàn giao gồm:**\n");
+                        textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_GUIDE))
+                                .append(" **Cấu trúc tài khoản bàn giao gồm:**\n");
                         for (String field : fields) {
                             if (!field.trim().isEmpty()) {
                                 textBuilder.append("• ").append(field.trim()).append("\n");
@@ -346,7 +349,7 @@ public class ProductBotHandler {
                 return;
             }
             messageSender.sendMessageToUser(sender, chatId,
-                    "❌ **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
+                    MenuBuilder.emojiTag(MenuBuilder.EMOJI_CANCEL) + " **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
             return;
         }
 

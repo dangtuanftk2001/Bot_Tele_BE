@@ -2,6 +2,7 @@ package com.botshop.bot.handlers;
 
 import com.botshop.account.entity.Account;
 import com.botshop.account.repository.AccountRepository;
+import com.botshop.bot.MenuBuilder;
 import com.botshop.order.entity.DeliveryOutbox;
 import com.botshop.order.entity.OrderItem;
 import com.botshop.order.entity.OrderTable;
@@ -62,11 +63,13 @@ public class OrderHistoryBotHandler {
         Page<OrderTable> orders = orderRepository.findHistoryByTelegramId(
                 telegramUserId, HIDDEN_STATUSES, PageRequest.of(safePage, PAGE_SIZE));
 
-        StringBuilder text = new StringBuilder("📦 <b>ĐƠN HÀNG CỦA TÔI</b>\n\n");
+        StringBuilder text = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_HISTORY) + " <b>ĐƠN HÀNG CỦA TÔI</b>\n\n");
         List<List<InlineKeyboardButton>> rows = new ArrayList<>();
 
         if (orders.isEmpty()) {
-            text.append("Bạn chưa có đơn hàng nào. Bấm 🛒 <b>Xem sản phẩm</b> để mua hàng nhé!");
+            text.append("Bạn chưa có đơn hàng nào. Bấm ")
+                    .append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_CATEGORY))
+                    .append(" <b>Danh mục</b> để mua hàng nhé!");
         } else {
             for (OrderTable order : orders.getContent()) {
                 text.append(statusIcon(order.getStatus())).append(" <code>").append(escapeHtml(order.getOrderCode())).append("</code>")
@@ -76,13 +79,13 @@ public class OrderHistoryBotHandler {
                     text.append(" • ").append(order.getCreatedAt().format(DATE_FORMAT));
                 }
                 text.append("\n");
-                rows.add(List.of(button("🔍 Xem " + order.getOrderCode(), CALLBACK_VIEW_PREFIX + order.getId())));
+                rows.add(List.of(MenuBuilder.emojiButton("Xem " + order.getOrderCode(), CALLBACK_VIEW_PREFIX + order.getId(), MenuBuilder.EMOJI_HISTORY)));
             }
             text.append("\nTrang ").append(safePage + 1).append("/").append(Math.max(orders.getTotalPages(), 1))
                     .append(" — bấm vào đơn để xem chi tiết.");
 
             List<InlineKeyboardButton> nav = new ArrayList<>();
-            if (orders.hasPrevious()) nav.add(button("◀️ Trước", CALLBACK_PAGE_PREFIX + (safePage - 1)));
+            if (orders.hasPrevious()) nav.add(MenuBuilder.buildBackButton("Trước", CALLBACK_PAGE_PREFIX + (safePage - 1)));
             if (orders.hasNext()) nav.add(button("Sau ▶️", CALLBACK_PAGE_PREFIX + (safePage + 1)));
             if (!nav.isEmpty()) rows.add(nav);
         }
@@ -128,10 +131,11 @@ public class OrderHistoryBotHandler {
         }
 
         List<OrderItem> items = orderItemRepository.findByOrderIdOrderByIdAsc(order.getId());
-        StringBuilder text = new StringBuilder("🧾 <b>CHI TIẾT ĐƠN HÀNG</b>\n\n");
+        StringBuilder text = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_HISTORY) + " <b>CHI TIẾT ĐƠN HÀNG</b>\n\n");
         text.append("• <b>Mã đơn:</b> <code>").append(escapeHtml(order.getOrderCode())).append("</code>\n");
         if ("BUFF_TOKEN".equalsIgnoreCase(order.getOrderType())) {
-            text.append("• <b>Dịch vụ:</b> ⚡ Buff Token Muse AI (<b>")
+            text.append("• <b>Dịch vụ:</b> ").append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_BUFF_TOKEN))
+                    .append(" Buff Token Muse AI (<b>")
                     .append(order.getBuffTotalBillions() != null ? order.getBuffTotalBillions() : 0)
                     .append("B</b> token)\n");
             if (order.getBuffOrdersText() != null && !order.getBuffOrdersText().isBlank()) {

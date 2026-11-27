@@ -50,7 +50,8 @@ public class WalletBotHandler {
         BigDecimal balance = walletService.getBalance(chatId);
         String formattedBalance = String.format("%,d", balance.longValue());
 
-        String text = "💳 **VÍ CỦA BẠN**\n\n" + "Số dư hiện tại: **" + formattedBalance + "đ**\n\n"
+        String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " **VÍ CỦA BẠN**\n\n"
+                + "Số dư hiện tại: **" + formattedBalance + "đ**\n\n"
                 + "Bạn có thể nạp thêm tiền vào ví để mua hàng nhanh chóng hơn.";
 
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
@@ -134,10 +135,12 @@ public class WalletBotHandler {
 
             String formattedAmount = String.format("%,d", amount.longValue());
 
-            String bankInfo = "💳 **YÊU CẦU NẠP TIỀN VÀO VÍ**\n\n" + "Số tiền cần nạp: **" + formattedAmount + "đ**\n"
-                    + "Mã nạp tiền: `" + depositCode + "`\n\n" + "🏦 **THÔNG TIN CHUYỂN KHOẢN:**\n" + "- Ngân hàng: "
-                    + bankName + "\n" + "- Số TK: " + accNum + "\n" + "- Chủ TK: " + accName + "\n" + "- Nội dung CK: `"
-                    + depositCode + "`\n\n" + "⚠️ **LƯU Ý:** Bạn BẮT BUỘC phải ghi đúng nội dung chuyển khoản là `"
+            String bankInfo = MenuBuilder.emojiTag(MenuBuilder.EMOJI_DEPOSIT) + " **YÊU CẦU NẠP TIỀN VÀO VÍ**\n\n"
+                    + "Số tiền cần nạp: **" + formattedAmount + "đ**\n"
+                    + "Mã nạp tiền: `" + depositCode + "`\n\n"
+                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_BANK_TRANSFER) + " **THÔNG TIN CHUYỂN KHOẢN:**\n"
+                    + "- Ngân hàng: " + bankName + "\n- Số TK: " + accNum + "\n- Chủ TK: " + accName + "\n- Nội dung CK: `"
+                    + depositCode + "`\n\n⚠️ **LƯU Ý:** Bạn BẮT BUỘC phải ghi đúng nội dung chuyển khoản là `"
                     + depositCode + "` để hệ thống tự động cộng tiền vào ví trong 1-3 phút.";
 
             messageSender.deleteMessage(sender, chatId, update.getMessage().getMessageId() - 1);

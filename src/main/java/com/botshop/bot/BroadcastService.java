@@ -122,11 +122,11 @@ public class BroadcastService {
                     .replace("{description}", safeDesc);
         } else {
             StringBuilder sb = new StringBuilder();
-            sb.append("[e:5864125355551364392] *THÔNG BÁO CÓ HÀNG MỚI!*\n\n");
+            sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_NOTIFY)).append(" *THÔNG BÁO CÓ HÀNG MỚI!*\n\n");
             sb.append(productEmoji).append(" *").append(safeName).append("*\n");
-            sb.append("[e:5197434882321567830] Giá bán: *").append(priceFormatted).append(" VNĐ*\n");
-            sb.append("[e:5443127283898405358] Thêm: *+").append(newStockCount).append("* sản phẩm\n");
-            sb.append("[e:5229064374403998351] Tổng còn: *").append(totalStock).append("* sản phẩm");
+            sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE)).append(" Giá bán: *").append(priceFormatted).append(" VNĐ*\n");
+            sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_ADD)).append(" Thêm: *+").append(newStockCount).append("* sản phẩm\n");
+            sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_STOCK)).append(" Tổng còn: *").append(totalStock).append("* sản phẩm");
             messageText = sb.toString();
         }
 

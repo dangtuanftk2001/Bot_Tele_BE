@@ -14,7 +14,11 @@ public class MenuBuilder {
     /** Callback để mở luồng Buff Token Muse AI ngay trong danh mục sản phẩm. */
     public static final String BUFF_TOKEN_CALLBACK = "BUFF_TOKEN_START";
 
-    /** Bộ Custom Emoji ID chuẩn dùng cho toàn bộ nút inline trên Bot. */
+    /** Bộ Custom Emoji ID chuẩn dùng cho toàn bộ nút inline và nội dung tin nhắn trên Bot. */
+    public static final String EMOJI_NOTIFY = "5864125355551364392";
+    public static final String EMOJI_PRICE = "5197434882321567830";
+    public static final String EMOJI_ADD = "5443127283898405358";
+    public static final String EMOJI_STOCK = "5229064374403998351";
     public static final String EMOJI_CATEGORY = "5312361253610475399";
     public static final String EMOJI_WALLET = "5332455502917949981";
     public static final String EMOJI_DEPOSIT = "5409048419211682843";
@@ -33,6 +37,11 @@ public class MenuBuilder {
 
     /** Custom emoji ID dùng chung cho tất cả nút "Làm mới". */
     public static final String REFRESH_ICON_CUSTOM_EMOJI_ID = "5386367538735104399";
+
+    /** Tạo shortcode [e:ID] để EmojiAwareBotInstanceFactory tự render Custom Emoji trong nội dung tin nhắn. */
+    public static String emojiTag(String iconCustomEmojiId) {
+        return "[e:" + iconCustomEmojiId + "]";
+    }
 
     public static CustomInlineKeyboardButton emojiButton(String text, String callbackData, String iconCustomEmojiId) {
         CustomInlineKeyboardButton btn = new CustomInlineKeyboardButton();

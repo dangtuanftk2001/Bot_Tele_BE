@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -167,5 +168,32 @@ class ProductBotHandlerMenuMessageTest {
         var firstBtn = (com.botshop.bot.CustomInlineKeyboardButton) markupCaptor.getValue().getKeyboard().get(0).get(0);
         assertEquals("Buff Token Muse AI - 6,500đ/1B", firstBtn.getText());
         assertEquals("5199785165735367039", firstBtn.getIconCustomEmojiId());
+    }
+
+    @Test
+    @DisplayName("Chi tiết sản phẩm dùng đúng Custom Emoji cho Giá, Còn lại và Mô tả sản phẩm")
+    void handleProductSelection_usesCustomEmojiTagsForPriceStockAndDescription() {
+        Product product = Product.builder()
+                .id(42L)
+                .name("ChatGPT Plus")
+                .price(new BigDecimal("120000"))
+                .description("Tài khoản chính chủ bảo hành 30 ngày")
+                .accountFormat("Email|Mật khẩu")
+                .iconCustomEmojiId("5368324170671202286")
+                .build();
+        when(productRepository.findById(42L)).thenReturn(Optional.of(product));
+        when(productService.getAvailableStock(product)).thenReturn(12);
+
+        handler.handleProductSelection(sender, 12345L, 300L, "P_42");
+
+        ArgumentCaptor<String> textCaptor = ArgumentCaptor.forClass(String.class);
+        verify(messageSender).editMessage(eq(sender), eq(12345L), eq(300L), textCaptor.capture(), any());
+
+        String text = textCaptor.getValue();
+        assertTrue(text.contains("[e:5368324170671202286] **ChatGPT Plus**"));
+        assertTrue(text.contains("[e:5197434882321567830] **Giá:** 120,000đ"));
+        assertTrue(text.contains("[e:5229064374403998351] **Còn lại:** 12 sản phẩm"));
+        assertTrue(text.contains("[e:6181487163431984652] **Mô tả sản phẩm:**"));
+        assertTrue(text.contains("[e:6181487163431984652] **Cấu trúc tài khoản bàn giao gồm:**"));
     }
 }

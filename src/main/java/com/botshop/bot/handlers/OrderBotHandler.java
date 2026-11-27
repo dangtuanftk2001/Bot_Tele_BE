@@ -140,7 +140,7 @@ public class OrderBotHandler {
             }
             if (product == null || productService.getAvailableStock(product) <= 0) {
                 messageSender.sendMessageToUser(sender, chatId,
-                        "❌ **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
+                        MenuBuilder.emojiTag(MenuBuilder.EMOJI_CANCEL) + " **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
                 sessionService.clearSession(chatId);
                 return;
             }
@@ -177,7 +177,8 @@ public class OrderBotHandler {
             String formattedTotal = String.format("%,d", totalAmount.longValue());
             String formattedBalance = String.format("%,d", walletService.getBalance(chatId).longValue());
 
-            String text = "🧾 **XÁC NHẬN ĐƠN HÀNG**\n\n" + "Sản phẩm: " + product.getName() + "\n" + "Số lượng: "
+            String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_HISTORY) + " **XÁC NHẬN ĐƠN HÀNG**\n\n"
+                    + "Sản phẩm: " + product.getName() + "\n" + "Số lượng: "
                     + quantity + "\n" + "Tổng tiền: **" + formattedTotal + "đ**\n\n" + "Số dư ví hiện tại: **"
                     + formattedBalance + "đ**\n\n" + "Vui lòng chọn hình thức thanh toán bên dưới:";
 
@@ -237,7 +238,7 @@ public class OrderBotHandler {
 
         SendMessage message = new SendMessage();
         message.setChatId(String.valueOf(chatId));
-        message.setText("🎟️ **NHẬP MÃ GIẢM GIÁ**\n\nVui lòng gửi mã giảm giá của bạn vào chat:");
+        message.setText(MenuBuilder.emojiTag(MenuBuilder.EMOJI_VOUCHER) + " **NHẬP MÃ GIẢM GIÁ**\n\nVui lòng gửi mã giảm giá của bạn vào chat:");
         message.setParseMode("Markdown");
         message.setReplyMarkup(markupInline);
 
@@ -298,7 +299,7 @@ public class OrderBotHandler {
             String formattedTotal = String.format("%,d", finalTotal.longValue());
             String formattedBalance = String.format("%,d", walletService.getBalance(chatId).longValue());
 
-            String text = "🎉 **ÁP DỤNG MÃ GIẢM GIÁ THÀNH CÔNG!**\n\n"
+            String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_VOUCHER) + " **ÁP DỤNG MÃ GIẢM GIÁ THÀNH CÔNG!**\n\n"
                     + "Mã giảm giá: `" + code + "`\n"
                     + "Tiền hàng: " + formattedSubtotal + "đ\n"
                     + "Giảm giá: **-" + formattedDiscount + "đ**\n"
@@ -435,7 +436,7 @@ public class OrderBotHandler {
             sb.append("Phí giao dịch: **").append(String.format("%,d", fee.longValue())).append("đ**\n");
         }
         sb.append("Tổng thanh toán: **").append(String.format("%,d", total.longValue())).append("đ**\n\n");
-        sb.append("🏦 **THÔNG TIN CHUYỂN KHOẢN:**\n");
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_BANK_TRANSFER)).append(" **THÔNG TIN CHUYỂN KHOẢN:**\n");
         sb.append("- Ngân hàng: ").append(bankName).append("\n");
         sb.append("- Số TK: `").append(accNum).append("`\n");
         sb.append("- Chủ TK: ").append(accName).append("\n");

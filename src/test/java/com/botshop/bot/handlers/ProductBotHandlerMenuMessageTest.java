@@ -84,7 +84,7 @@ class ProductBotHandlerMenuMessageTest {
     }
 
     @Test
-    @DisplayName("handleCategorySelection MENU dùng mặc định khi BotConfig chưa cấu hình")
+    @DisplayName("handleCategorySelection MENU chèn tự động tele Admin ngay sau tiêu đề DTPREMIUM")
     void handleMenuCallback_fallsBackToDefaultText() {
         Category cat = new Category();
         cat.setId(1L);
@@ -94,11 +94,14 @@ class ProductBotHandlerMenuMessageTest {
         when(productService.getStockByCategory()).thenReturn(Map.of(1L, 5));
         when(categoryRepository.findByIsActiveTrueOrderBySortOrderAsc()).thenReturn(List.of(cat));
         when(botConfig.getCategoryMenuMessage()).thenReturn(null);
+        when(messageSender.resolveSupportTelegramDisplay()).thenReturn("@shop_owner");
 
         handler.handleCategorySelection(sender, 12345L, 99L, "MENU");
 
-        verify(messageSender).editMessage(eq(sender), eq(12345L), eq(99L),
-                eq(ProductBotHandler.DEFAULT_CATEGORY_MENU_TEXT), any());
+        ArgumentCaptor<String> textCaptor = ArgumentCaptor.forClass(String.class);
+        verify(messageSender).editMessage(eq(sender), eq(12345L), eq(99L), textCaptor.capture(), any());
+        assertTrue(textCaptor.getValue().startsWith(
+                "[e:6075364830854783181] *DTPREMIUM - THẾ GIỚI AI SIÊU TIẾT KIỆM* @shop_owner\n\n"));
     }
 
     @Test
@@ -201,7 +204,7 @@ class ProductBotHandlerMenuMessageTest {
         assertTrue(text.contains("[e:4956337889593000947] *NW: No Warranty*"));
         assertTrue(text.contains("[e:5348236797606379943] *W(Số): Warranty Days*"));
         assertTrue(text.contains("[e:5197288647275071607] *FW: Full Warranty*"));
-        assertTrue(text.contains("[e:6257917132961483195] *Hỗ trợ / Bảo hành:* @shop_support_admin"));
+        assertTrue(text.contains("[e:6257917132961483195] *Support:* @shop_support_admin"));
         assertTrue(text.contains("[e:5463392464314315076] _Chọn sản phẩm bên dưới để xem giá & mua ngay:_"));
 
         // Sản phẩm không set icon riêng phải tự kế thừa emoji của danh mục trên nút sản phẩm

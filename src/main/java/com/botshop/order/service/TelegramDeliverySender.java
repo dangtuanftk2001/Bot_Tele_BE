@@ -1,8 +1,11 @@
 package com.botshop.order.service;
 
+import com.botshop.bot.BotMessageSender;
+import com.botshop.bot.MenuBuilder;
 import com.botshop.bot.gateway.TelegramMessageGateway;
 import com.botshop.bot.gateway.TelegramSendResult;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -37,10 +40,19 @@ public class TelegramDeliverySender {
     static final int PLAIN_CHUNK_LIMIT = 4000;
 
     private final TelegramMessageGateway telegramGateway;
+    private final BotMessageSender messageSender;
+
+    public TelegramDeliverySender(TelegramMessageGateway telegramGateway) {
+        this(telegramGateway, null);
+    }
 
     // @Lazy: Gateway -> BotRuntimeManager -> BotInstanceFactory -> OrderHistoryBotHandler -> sender (tránh vòng phụ thuộc)
-    public TelegramDeliverySender(@Lazy TelegramMessageGateway telegramGateway) {
+    @Autowired
+    public TelegramDeliverySender(
+            @Lazy TelegramMessageGateway telegramGateway,
+            @Autowired(required = false) @Lazy BotMessageSender messageSender) {
         this.telegramGateway = telegramGateway;
+        this.messageSender = messageSender;
     }
 
     /**
@@ -61,7 +73,33 @@ public class TelegramDeliverySender {
 
     /** Gửi nội dung bàn giao, kiểm tra quyền sở hữu trước từng phần (dùng bởi DeliveryOutboxWorker). */
     public Result sendDelivery(Long chatId, String credentialContent, SendGuard guard) {
-        return send(chatId, HEADER, credentialContent, FOOTER, guard);
+        return send(chatId, HEADER, credentialContent, buildFooter(), guard);
+    }
+
+    String buildFooter() {
+        if (messageSender == null) {
+            return FOOTER;
+        }
+        String tele = messageSender.resolveSupportTelegramDisplay();
+        String zalo = messageSender.resolveSupportZaloDisplay();
+        boolean hasTele = tele != null && !tele.isBlank();
+        boolean hasZalo = zalo != null && !zalo.isBlank();
+        if (!hasTele && !hasZalo) {
+            return FOOTER;
+        }
+        StringBuilder sb = new StringBuilder(FOOTER).append("\n");
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_SUPPORT)).append(" <b>Support:</b> ");
+        if (hasTele) {
+            sb.append(DeliveryContentBuilder.escapeHtml(tele));
+        }
+        if (hasZalo) {
+            if (hasTele) {
+                sb.append(" • ");
+            }
+            sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_ZALO)).append(" Zalo: ")
+                    .append(DeliveryContentBuilder.escapeHtml(zalo));
+        }
+        return sb.toString();
     }
 
     /** Gửi nội dung HTML tùy ý (không kèm header/footer giao hàng). */

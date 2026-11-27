@@ -117,6 +117,29 @@ public class BotMessageSender {
                 .collect(java.util.stream.Collectors.joining(", "));
     }
 
+    /**
+     * Chuỗi hiển thị Zalo / SĐT hỗ trợ đã cấu hình (ưu tiên Danh bạ Admin hỗ trợ -> Cài đặt Bot),
+     * trả về null nếu chưa điền ở đâu.
+     */
+    public String resolveSupportZaloDisplay() {
+        Set<String> zalos = new LinkedHashSet<>();
+        if (userRepository != null) {
+            List<User> supportAdmins = userRepository.findByIsActiveTrueAndIsSupportContactTrueOrderByIdAsc();
+            if (supportAdmins != null) {
+                for (User admin : supportAdmins) {
+                    if (admin.getZalo() != null && !admin.getZalo().isBlank()) {
+                        zalos.add(admin.getZalo().trim());
+                    }
+                }
+            }
+        }
+        if (zalos.isEmpty() && botConfig != null
+                && botConfig.getContactPhone() != null && !botConfig.getContactPhone().isBlank()) {
+            zalos.add(botConfig.getContactPhone().trim());
+        }
+        return zalos.isEmpty() ? null : String.join(", ", zalos);
+    }
+
     public InlineKeyboardMarkup buildAdminContactKeyboard() {
         List<List<InlineKeyboardButton>> rows = new ArrayList<>();
 

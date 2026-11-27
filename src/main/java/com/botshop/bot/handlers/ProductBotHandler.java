@@ -29,7 +29,7 @@ public class ProductBotHandler {
     private static final String PRODUCT_SECTION_DIVIDER = "──────────────────────";
 
     public static final String DEFAULT_CATEGORY_MENU_TEXT =
-              "[e:6075364830854783181] *DTPREMIUM - THẾ GIỚI AI SIÊU TIẾT KIỆM*\n\n"
+              "[e:6075364830854783181] *DTPREMIUM - THẾ GIỚI AI SIÊU TIẾT KIỆM* {supportTelegram}\n\n"
             + "Chào mừng bạn đến với *DTPREMIUM* — Tận hưởng công nghệ AI đỉnh cao với giá cực hời!\n\n"
             + "[e:5463392464314315076] _Chọn danh mục bên dưới để bắt đầu trải nghiệm ngay!_";
 
@@ -48,7 +48,7 @@ public class ProductBotHandler {
             + "[e:5197288647275071607] *FW: Full Warranty*\n"
             + "• *BẢO HÀNH TRỌN VÒNG ĐỜI GÓI*\n"
             + "• Yên tâm sử dụng đến giây cuối cùng!\n\n"
-            + "[e:6257917132961483195] *Hỗ trợ / Bảo hành:* {supportTelegram}\n\n"
+            + "[e:6257917132961483195] *Support:* {supportTelegram}\n\n"
             + PRODUCT_SECTION_DIVIDER + "\n"
             + "[e:5463392464314315076] _Chọn sản phẩm bên dưới để xem giá & mua ngay:_";
 
@@ -114,13 +114,25 @@ public class ProductBotHandler {
     }
 
     private String resolveCategoryMenuText() {
+        String raw = DEFAULT_CATEGORY_MENU_TEXT;
         if (botConfig != null) {
             String custom = botConfig.getCategoryMenuMessage();
             if (custom != null && !custom.isBlank()) {
-                return custom;
+                raw = custom;
             }
         }
-        return DEFAULT_CATEGORY_MENU_TEXT;
+        return renderCategoryMenuText(raw);
+    }
+
+    private String renderCategoryMenuText(String template) {
+        if (template == null || !template.contains("{supportTelegram}")) {
+            return template;
+        }
+        String configuredTele = resolveConfiguredSupportTelegram();
+        if (configuredTele != null && !configuredTele.isBlank()) {
+            return template.replace("{supportTelegram}", configuredTele);
+        }
+        return template.replace(" {supportTelegram}", "").replace("{supportTelegram}", "");
     }
 
     private String resolveRawCategoryProductsTemplate() {
@@ -162,7 +174,7 @@ public class ProductBotHandler {
         return rendered;
     }
 
-    private String resolveSupportTelegramDisplay() {
+    private String resolveConfiguredSupportTelegram() {
         if (messageSender != null) {
             String fromSender = messageSender.resolveSupportTelegramDisplay();
             if (fromSender != null && !fromSender.isBlank()) {
@@ -175,7 +187,12 @@ public class ProductBotHandler {
                 return "@" + configTele;
             }
         }
-        return "Admin";
+        return null;
+    }
+
+    private String resolveSupportTelegramDisplay() {
+        String configured = resolveConfiguredSupportTelegram();
+        return configured != null ? configured : "Admin";
     }
 
     private static String sanitizeMarkdownValue(String raw) {

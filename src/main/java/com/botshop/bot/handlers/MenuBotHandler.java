@@ -355,9 +355,12 @@ public class MenuBotHandler {
     public void handleContactAdmin(AbsSender sender, long chatId) {
         InlineKeyboardMarkup markup = messageSender.buildAdminContactKeyboard();
         String supportTele = resolveConfiguredSupportTelegram();
-        String contactPhone = (botConfig != null && botConfig.getContactPhone() != null && !botConfig.getContactPhone().isBlank())
-                ? botConfig.getContactPhone().trim()
-                : null;
+        String supportZalo = messageSender != null ? messageSender.resolveSupportZaloDisplay() : null;
+        if ((supportZalo == null || supportZalo.isBlank()) && botConfig != null
+                && botConfig.getContactPhone() != null && !botConfig.getContactPhone().isBlank()) {
+            supportZalo = botConfig.getContactPhone().trim();
+        }
+        String contactPhone = (supportZalo != null && !supportZalo.isBlank()) ? supportZalo : null;
 
         if (markup != null) {
             StringBuilder sb = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_SUPPORT) + " *HỖ TRỢ / BẢO HÀNH*\n\n");

@@ -46,6 +46,26 @@ class TelegramDeliverySenderTest {
     }
 
     @Test
+    @DisplayName("Giao hàng thành công kèm dòng cuối: emoji + Support + tele admin + zalo đã cấu hình")
+    void sendDelivery_withSupportContacts_shouldAppendSupportTeleAndZaloFooter() {
+        com.botshop.bot.BotMessageSender messageSender = mock(com.botshop.bot.BotMessageSender.class);
+        when(messageSender.resolveSupportTelegramDisplay()).thenReturn("@my_admin");
+        when(messageSender.resolveSupportZaloDisplay()).thenReturn("0912345678");
+        when(gateway.sendMessage(any(SendMessage.class))).thenReturn(ok(12));
+
+        TelegramDeliverySender sender = new TelegramDeliverySender(gateway, messageSender);
+        TelegramDeliverySender.Result result = sender.sendDelivery(123L, "<code>user|pass</code>");
+
+        assertTrue(result.success());
+        ArgumentCaptor<SendMessage> captor = ArgumentCaptor.forClass(SendMessage.class);
+        verify(gateway, times(1)).sendMessage(captor.capture());
+        String sentText = captor.getValue().getText();
+        assertTrue(sentText.endsWith(
+                "\n<i>Cảm ơn bạn đã mua hàng tại Shop!</i>\n"
+                        + "[e:6257917132961483195] <b>Support:</b> @my_admin • [e:6075384682193626639] Zalo: 0912345678"));
+    }
+
+    @Test
     @DisplayName("Telegram báo can't parse entities: tự gửi lại dạng plain text đã bỏ tag và unescape")
     void sendDelivery_parseError_shouldFallbackToPlainText() {
         when(gateway.sendMessage(any(SendMessage.class)))

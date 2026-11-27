@@ -68,6 +68,9 @@ class SupplierFulfillmentWorkerTest {
                 .thenReturn(new SupplierFulfillmentTxService.RefundOutcome(
                         true, 99999L, "ORD_TEST1234", new BigDecimal("25000"),
                         new BigDecimal("25000"), false, null, "Giá thay đổi", "Admin alert"));
+        when(messageSender.resolveSupportTelegramDisplay()).thenReturn("@my_tele_admin");
+        var contactKb = new org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup();
+        when(messageSender.buildAdminContactKeyboard()).thenReturn(contactKb);
 
         worker.processFulfillmentOutbox();
 
@@ -79,10 +82,10 @@ class SupplierFulfillmentWorkerTest {
                 contains("vừa tăng"),
                 isNull(),
                 eq(remote));
-        verify(messageSender).sendMessageToUser(eq(99999L), argThat(msg ->
+        verify(messageSender).sendMessageWithMarkup(eq(99999L), argThat(msg ->
                 msg.contains("HOÀN TIỀN VÀO VÍ")
-                        && msg.contains("• *Lý do:* Hệ thống bị lỗi, hãy liên hệ tele admin")
-                        && !msg.contains("Giá thay đổi")));
+                        && msg.contains("• *Lý do:* Hệ thống bị lỗi, hãy liên hệ tele admin (@my_tele_admin)")
+                        && !msg.contains("Giá thay đổi")), eq(contactKb));
         verify(supplierSyncService).sendAdminTelegramAlert(contains("Admin alert"));
     }
 

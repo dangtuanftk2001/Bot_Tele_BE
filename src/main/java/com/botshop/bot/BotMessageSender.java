@@ -3,7 +3,9 @@ package com.botshop.bot;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import com.botshop.bot.gateway.TelegramMessageGateway;
 import com.botshop.bot.gateway.TelegramSendResult;
@@ -42,43 +44,133 @@ public class BotMessageSender {
         this.paymentQrImageProvider = paymentQrImageProvider;
     }
 
-    public InlineKeyboardMarkup buildAdminContactKeyboard() {
-        if (userRepository == null) {
+    /**
+     * Chuẩn hóa username Telegram Admin từ nhiều dạng nhập liệu:
+     * "@abc", "abc", "https://t.me/abc", "t.me/abc" -> "abc" (không kèm @).
+     */
+    public static String normalizeTelegramUsername(String raw) {
+        if (raw == null || raw.isBlank()) {
             return null;
         }
-        List<User> supportAdmins = userRepository.findByIsActiveTrueAndIsSupportContactTrueOrderByIdAsc();
-        if (supportAdmins == null || supportAdmins.isEmpty()) {
-            return null;
+        String cleaned = raw.trim();
+        String lower = cleaned.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("https://t.me/")) {
+            cleaned = cleaned.substring("https://t.me/".length());
+        } else if (lower.startsWith("http://t.me/")) {
+            cleaned = cleaned.substring("http://t.me/".length());
+        } else if (lower.startsWith("t.me/")) {
+            cleaned = cleaned.substring("t.me/".length());
         }
+        while (cleaned.startsWith("@") || cleaned.startsWith("/")) {
+            cleaned = cleaned.substring(1).trim();
+        }
+        int slashIdx = cleaned.indexOf('/');
+        if (slashIdx > 0) {
+            cleaned = cleaned.substring(0, slashIdx);
+        }
+        int queryIdx = cleaned.indexOf('?');
+        if (queryIdx > 0) {
+            cleaned = cleaned.substring(0, queryIdx);
+        }
+        cleaned = cleaned.trim();
+        return cleaned.isEmpty() ? null : cleaned;
+    }
 
-        InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
+    /**
+     * Trả về danh sách username Telegram Admin hỗ trợ đã cấu hình (không kèm @).
+     * Ưu tiên danh bạ Admin bật hiển thị hỗ trợ (Profile / Quản lý Admin),
+     * nếu chưa có thì tự động lấy từ Cài đặt Bot (contactTelegram).
+     */
+    public List<String> resolveSupportTelegramUsernames() {
+        Set<String> handles = new LinkedHashSet<>();
+        if (userRepository != null) {
+            List<User> supportAdmins = userRepository.findByIsActiveTrueAndIsSupportContactTrueOrderByIdAsc();
+            if (supportAdmins != null) {
+                for (User admin : supportAdmins) {
+                    String clean = normalizeTelegramUsername(admin.getTelegramUsername());
+                    if (clean != null) {
+                        handles.add(clean);
+                    }
+                }
+            }
+        }
+        if (handles.isEmpty() && botConfig != null) {
+            String configTele = normalizeTelegramUsername(botConfig.getContactTelegram());
+            if (configTele != null) {
+                handles.add(configTele);
+            }
+        }
+        return new ArrayList<>(handles);
+    }
+
+    /**
+     * Chuỗi hiển thị Telegram Admin đã cấu hình (VD: "@myadmin" hoặc "@admin1, @admin2"),
+     * trả về null nếu chưa điền ở cả Danh bạ Admin lẫn Cài đặt Bot.
+     */
+    public String resolveSupportTelegramDisplay() {
+        List<String> handles = resolveSupportTelegramUsernames();
+        if (handles.isEmpty()) {
+            return null;
+        }
+        return handles.stream()
+                .map(h -> "@" + h)
+                .collect(java.util.stream.Collectors.joining(", "));
+    }
+
+    public InlineKeyboardMarkup buildAdminContactKeyboard() {
         List<List<InlineKeyboardButton>> rows = new ArrayList<>();
 
-        for (User admin : supportAdmins) {
-            String name = (admin.getFullName() != null && !admin.getFullName().isBlank()) ? admin.getFullName()
-                    : admin.getUsername();
-            List<InlineKeyboardButton> row = new ArrayList<>();
+        if (userRepository != null) {
+            List<User> supportAdmins = userRepository.findByIsActiveTrueAndIsSupportContactTrueOrderByIdAsc();
+            if (supportAdmins != null) {
+                for (User admin : supportAdmins) {
+                    String name = (admin.getFullName() != null && !admin.getFullName().isBlank()) ? admin.getFullName()
+                            : admin.getUsername();
+                    List<InlineKeyboardButton> row = new ArrayList<>();
 
-            if (admin.getTelegramUsername() != null && !admin.getTelegramUsername().isBlank()) {
-                String cleanTele = admin.getTelegramUsername().replace("@", "").trim();
-                row.add(MenuBuilder.emojiUrlButton("Tele " + name, "https://t.me/" + cleanTele, MenuBuilder.EMOJI_TELE));
+                    String cleanTele = normalizeTelegramUsername(admin.getTelegramUsername());
+                    if (cleanTele != null) {
+                        row.add(MenuBuilder.emojiUrlButton("Tele " + name, "https://t.me/" + cleanTele, MenuBuilder.EMOJI_TELE));
+                    }
+
+                    if (admin.getZalo() != null && !admin.getZalo().isBlank()) {
+                        String zaloVal = admin.getZalo().trim();
+                        String zaloUrl = zaloVal.startsWith("http") ? zaloVal
+                                : "https://zalo.me/" + zaloVal.replaceAll("[^0-9]", "");
+                        row.add(MenuBuilder.emojiUrlButton("Zalo " + name, zaloUrl, MenuBuilder.EMOJI_ZALO));
+                    }
+
+                    if (!row.isEmpty()) {
+                        rows.add(row);
+                    }
+                }
             }
+        }
 
-            if (admin.getZalo() != null && !admin.getZalo().isBlank()) {
-                String zaloVal = admin.getZalo().trim();
-                String zaloUrl = zaloVal.startsWith("http") ? zaloVal
-                        : "https://zalo.me/" + zaloVal.replaceAll("[^0-9]", "");
-                row.add(MenuBuilder.emojiUrlButton("Zalo " + name, zaloUrl, MenuBuilder.EMOJI_ZALO));
+        // Fallback về thông tin liên hệ cấu hình trong Cài đặt Bot nếu danh bạ Admin chưa điền
+        if (rows.isEmpty() && botConfig != null) {
+            List<InlineKeyboardButton> fallbackRow = new ArrayList<>();
+            String configTele = normalizeTelegramUsername(botConfig.getContactTelegram());
+            if (configTele != null) {
+                fallbackRow.add(MenuBuilder.emojiUrlButton("Tele Admin", "https://t.me/" + configTele, MenuBuilder.EMOJI_TELE));
             }
-
-            if (!row.isEmpty()) {
-                rows.add(row);
+            if (botConfig.getContactPhone() != null && !botConfig.getContactPhone().isBlank()) {
+                String phoneVal = botConfig.getContactPhone().trim();
+                String digits = phoneVal.replaceAll("[^0-9]", "");
+                if (phoneVal.startsWith("http") || !digits.isEmpty()) {
+                    String zaloUrl = phoneVal.startsWith("http") ? phoneVal : "https://zalo.me/" + digits;
+                    fallbackRow.add(MenuBuilder.emojiUrlButton("Zalo Admin", zaloUrl, MenuBuilder.EMOJI_ZALO));
+                }
+            }
+            if (!fallbackRow.isEmpty()) {
+                rows.add(fallbackRow);
             }
         }
 
         if (rows.isEmpty()) {
             return null;
         }
+        InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
         markup.setKeyboard(rows);
         return markup;
     }

@@ -677,13 +677,26 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
             }
         }
 
+        private static boolean isAsciiWordChar(char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+        }
+
+        private static boolean isIntrawordUnderscore(String source, int index) {
+            return index > 0 && index + 1 < source.length()
+                    && isAsciiWordChar(source.charAt(index - 1))
+                    && isAsciiWordChar(source.charAt(index + 1));
+        }
+
         private static String markdownDelimiterAt(String source, int index, int end) {
             if (source.startsWith("**", index) && index + 2 <= end) {
                 return "**";
             }
             char current = source.charAt(index);
-            if (current == '*' || current == '_') {
-                return String.valueOf(current);
+            if (current == '*') {
+                return "*";
+            }
+            if (current == '_' && !isIntrawordUnderscore(source, index)) {
+                return "_";
             }
             return null;
         }
@@ -698,6 +711,9 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
                         candidate = source.indexOf(delimiter, candidate + 1);
                         continue;
                     }
+                } else if ("_".equals(delimiter) && isIntrawordUnderscore(source, candidate)) {
+                    candidate = source.indexOf(delimiter, candidate + 1);
+                    continue;
                 }
                 return candidate + delimiter.length() <= end ? candidate : -1;
             }

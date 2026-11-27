@@ -66,7 +66,7 @@ public class MenuBotHandler {
             + "[e:6258104307636242778] Thanh toán bằng *Chuyển khoản QR* hoặc *Ví* _(nạp tự động 24/7)_.\n"
             + "[e:6258156585978170743] Hệ thống tự động giao tài khoản ngay sau khi thanh toán thành công!\n\n"
             + "[e:5312361253610475399] *Danh mục* • [e:6088990159334808217] *Ví* • [e:5409048419211682843] *Nạp tiền* • [e:5197269100878907942] *Lịch sử*\n"
-            + "[e:6257917132961483195] *Hỗ trợ / Bảo hành:* @dangtuanpremium\n\n"
+            + "[e:6257917132961483195] *Hỗ trợ / Bảo hành:* {supportTelegram}\n\n"
             + "👇 *Hãy chọn một chức năng bên dưới:*";
 
     /**
@@ -116,20 +116,55 @@ public class MenuBotHandler {
     }
 
     /**
-     * Thay biến trong template. Hỗ trợ đúng 4 biến, khớp chính xác danh sách hiển thị trên UI Admin:
-     * {firstName} {lastName} {fullName} {username}
+     * Lấy username Telegram Admin đã cấu hình (ưu tiên Danh bạ Admin hỗ trợ -> Cài đặt Bot).
+     * Trả về null nếu Admin chưa điền ở đâu.
+     */
+    private String resolveConfiguredSupportTelegram() {
+        if (messageSender != null) {
+            String fromSender = messageSender.resolveSupportTelegramDisplay();
+            if (fromSender != null && !fromSender.isBlank()) {
+                return fromSender;
+            }
+        }
+        java.util.Set<String> handles = new java.util.LinkedHashSet<>();
+        if (userRepository != null) {
+            List<User> supportAdmins = userRepository.findByIsActiveTrueAndIsSupportContactTrueOrderByIdAsc();
+            if (supportAdmins != null) {
+                for (User admin : supportAdmins) {
+                    String clean = BotMessageSender.normalizeTelegramUsername(admin.getTelegramUsername());
+                    if (clean != null) {
+                        handles.add("@" + clean);
+                    }
+                }
+            }
+        }
+        if (handles.isEmpty() && botConfig != null) {
+            String configTele = BotMessageSender.normalizeTelegramUsername(botConfig.getContactTelegram());
+            if (configTele != null) {
+                handles.add("@" + configTele);
+            }
+        }
+        return handles.isEmpty() ? null : String.join(", ", handles);
+    }
+
+    /**
+     * Thay biến trong template. Hỗ trợ các biến thông tin khách & hỗ trợ Admin:
+     * {firstName} {lastName} {fullName} {username} {supportTelegram}
      */
     public String renderWelcome(String template, String firstName, String lastName, String username) {
         String f = safe(firstName);
         String l = safe(lastName);
         String fullName = (f + " " + l).trim();
         String u = (username != null && !username.isBlank()) ? "@" + safe(username) : fullName;
+        String supportTele = resolveConfiguredSupportTelegram();
+        String supportText = (supportTele != null && !supportTele.isBlank()) ? supportTele : "Admin";
 
         return template
                 .replace("{firstName}", f)
                 .replace("{lastName}", l)
                 .replace("{fullName}", fullName.isBlank() ? f : fullName)
-                .replace("{username}", u);
+                .replace("{username}", u)
+                .replace("{supportTelegram}", supportText);
     }
 
     public void sendWelcomeWithKeyboard(AbsSender sender, long chatId,
@@ -295,14 +330,17 @@ public class MenuBotHandler {
     }
 
     public void sendHelp(AbsSender sender, long chatId) {
+        String supportTele = resolveConfiguredSupportTelegram();
+        String supportText = (supportTele != null && !supportTele.isBlank()) ? supportTele : "Admin";
         String helpText = paymentConfigRepository.findByIsDefaultTrue()
                 .map(PaymentConfig::getGuideContent)
                 .filter(content -> content != null && !content.isBlank())
+                .map(content -> content.replace("{supportTelegram}", supportText))
                 .orElse(MenuBuilder.emojiTag(MenuBuilder.EMOJI_GUIDE) + " *Hướng dẫn sử dụng BotShop*\n\n"
                         + MenuBuilder.emojiTag(MenuBuilder.EMOJI_CATEGORY) + " *Danh mục* — Xem danh mục và mua hàng\n"
                         + MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " *Ví* — Xem số dư và nạp tiền\n"
                         + MenuBuilder.emojiTag(MenuBuilder.EMOJI_HISTORY) + " *Lịch sử* — Xem lại đơn và tài khoản đã mua\n"
-                        + MenuBuilder.emojiTag(MenuBuilder.EMOJI_SUPPORT) + " *Hỗ trợ / Bảo hành* — Liên hệ Admin khi cần\n\n"
+                        + MenuBuilder.emojiTag(MenuBuilder.EMOJI_SUPPORT) + " *Hỗ trợ / Bảo hành:* " + supportText + "\n\n"
                         + "*Các lệnh:*\n"
                         + "`/start` — Khởi động Bot\n"
                         + "`/menu` — Xem sản phẩm\n"
@@ -315,23 +353,44 @@ public class MenuBotHandler {
     }
 
     public void handleContactAdmin(AbsSender sender, long chatId) {
-        List<User> supportAdmins = userRepository.findByIsActiveTrueAndIsSupportContactTrueOrderByIdAsc();
+        InlineKeyboardMarkup markup = messageSender.buildAdminContactKeyboard();
+        String supportTele = resolveConfiguredSupportTelegram();
+        String contactPhone = (botConfig != null && botConfig.getContactPhone() != null && !botConfig.getContactPhone().isBlank())
+                ? botConfig.getContactPhone().trim()
+                : null;
 
-        if (supportAdmins == null || supportAdmins.isEmpty()) {
-            String contactTele = botConfig.getContactTelegram() != null && !botConfig.getContactTelegram().isBlank()
-                    ? botConfig.getContactTelegram() : "@admin_username";
-            String contactPhone = botConfig.getContactPhone() != null && !botConfig.getContactPhone().isBlank()
-                    ? botConfig.getContactPhone() : "Chưa cập nhật";
-            messageSender.sendMessageToUser(sender, chatId, "📞 Để được hỗ trợ, vui lòng liên hệ:\n\n• Telegram: " + contactTele
-                    + "\n• Zalo/SĐT: " + contactPhone);
+        if (markup != null) {
+            StringBuilder sb = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_SUPPORT) + " *HỖ TRỢ / BẢO HÀNH*\n\n");
+            if (supportTele != null && !supportTele.isBlank()) {
+                sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_TELE))
+                        .append(" *Telegram Admin:* ").append(supportTele).append("\n");
+            }
+            if (contactPhone != null) {
+                sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_ZALO))
+                        .append(" *Zalo / SĐT:* ").append(contactPhone).append("\n");
+            }
+            sb.append("\nQuý khách vui lòng bấm nút bên dưới để liên hệ trực tiếp với Admin:");
+            messageSender.sendMessageWithMarkup(sender, chatId, sb.toString(), markup);
             return;
         }
 
-        StringBuilder sb = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_SUPPORT) + " *DANH SÁCH ADMIN HỖ TRỢ*\n\n");
-        sb.append("Quý khách có thể liên hệ trực tiếp với đội ngũ hỗ trợ bên dưới:\n\n");
+        if (supportTele != null || contactPhone != null) {
+            StringBuilder sb = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_SUPPORT) + " *HỖ TRỢ / BẢO HÀNH*\n\n");
+            if (supportTele != null) {
+                sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_TELE))
+                        .append(" *Telegram Admin:* ").append(supportTele).append("\n");
+            }
+            if (contactPhone != null) {
+                sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_ZALO))
+                        .append(" *Zalo / SĐT:* ").append(contactPhone).append("\n");
+            }
+            messageSender.sendMessageToUser(sender, chatId, sb.toString());
+            return;
+        }
 
-        InlineKeyboardMarkup markup = messageSender.buildAdminContactKeyboard();
-        messageSender.sendMessageWithMarkup(sender, chatId, sb.toString(), markup);
+        messageSender.sendMessageToUser(sender, chatId,
+                MenuBuilder.emojiTag(MenuBuilder.EMOJI_SUPPORT)
+                        + " *HỖ TRỢ / BẢO HÀNH*\n\nHiện chưa cập nhật thông tin liên hệ Admin. Vui lòng thử lại sau!");
     }
 
     public void handleBroadcastCommand(AbsSender sender, long chatId, String messageText) {

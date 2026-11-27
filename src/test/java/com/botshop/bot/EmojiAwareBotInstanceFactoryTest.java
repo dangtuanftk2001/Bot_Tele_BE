@@ -81,6 +81,20 @@ class EmojiAwareBotInstanceFactoryTest {
     }
 
     @Test
+    void intrawordUnderscoresInTelegramUsernameAreNotConvertedToItalic() throws Exception {
+        RecordingBot bot = new RecordingBot();
+        String source = "[e:" + EMOJI_ID + "] *Hỗ trợ:* @dt_shop_admin và _chữ nghiêng_";
+        SendMessage request = message(source, "Markdown");
+
+        bot.execute(request);
+
+        assertThat(bot.attempts()).containsExactly(new Attempt(
+                SendMessage.class,
+                EMOJI_HTML + " <b>Hỗ trợ:</b> @dt_shop_admin và <i>chữ nghiêng</i>",
+                ParseMode.HTML));
+    }
+
+    @Test
     void unbalancedMarkdownDelimiterIsRenderedAsOrdinaryText() throws Exception {
         RecordingBot bot = new RecordingBot();
         SendMessage request = message("*Sale [e:" + EMOJI_ID + "]", "Markdown");

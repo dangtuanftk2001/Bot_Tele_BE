@@ -48,6 +48,7 @@ public class ProductBotHandler {
             + "[e:5197288647275071607] *FW: Full Warranty*\n"
             + "• *BẢO HÀNH TRỌN VÒNG ĐỜI GÓI*\n"
             + "• Yên tâm sử dụng đến giây cuối cùng!\n\n"
+            + "[e:6257917132961483195] *Hỗ trợ / Bảo hành:* {supportTelegram}\n\n"
             + PRODUCT_SECTION_DIVIDER + "\n"
             + "[e:5463392464314315076] _Chọn sản phẩm bên dưới để xem giá & mua ngay:_";
 
@@ -154,7 +155,27 @@ public class ProductBotHandler {
                     : "\n" + MenuBuilder.emojiTag(MenuBuilder.EMOJI_DESCRIPTION) + " " + rawDesc + "\n";
             rendered = rendered.replace("{categoryDescription}", descBlock);
         }
+        if (rendered.contains("{supportTelegram}")) {
+            String supportTele = resolveSupportTelegramDisplay();
+            rendered = rendered.replace("{supportTelegram}", supportTele);
+        }
         return rendered;
+    }
+
+    private String resolveSupportTelegramDisplay() {
+        if (messageSender != null) {
+            String fromSender = messageSender.resolveSupportTelegramDisplay();
+            if (fromSender != null && !fromSender.isBlank()) {
+                return fromSender;
+            }
+        }
+        if (botConfig != null) {
+            String configTele = BotMessageSender.normalizeTelegramUsername(botConfig.getContactTelegram());
+            if (configTele != null) {
+                return "@" + configTele;
+            }
+        }
+        return "Admin";
     }
 
     private static String sanitizeMarkdownValue(String raw) {

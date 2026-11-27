@@ -185,6 +185,7 @@ class ProductBotHandlerMenuMessageTest {
         when(productService.getAvailableStock(product)).thenReturn(5);
         when(categoryRepository.findById(9L)).thenReturn(Optional.of(cat));
         when(botConfig.getCategoryProductsMessage()).thenReturn(null);
+        when(messageSender.resolveSupportTelegramDisplay()).thenReturn("@shop_support_admin");
 
         handler.handleCategorySelection(sender, 12345L, 150L, "C_9");
 
@@ -200,6 +201,7 @@ class ProductBotHandlerMenuMessageTest {
         assertTrue(text.contains("[e:4956337889593000947] *NW: No Warranty*"));
         assertTrue(text.contains("[e:5348236797606379943] *W(Số): Warranty Days*"));
         assertTrue(text.contains("[e:5197288647275071607] *FW: Full Warranty*"));
+        assertTrue(text.contains("[e:6257917132961483195] *Hỗ trợ / Bảo hành:* @shop_support_admin"));
         assertTrue(text.contains("[e:5463392464314315076] _Chọn sản phẩm bên dưới để xem giá & mua ngay:_"));
 
         // Sản phẩm không set icon riêng phải tự kế thừa emoji của danh mục trên nút sản phẩm

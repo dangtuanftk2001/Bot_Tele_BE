@@ -1,6 +1,7 @@
 package com.botshop.supplier.service;
 
 import com.botshop.bot.BotMessageSender;
+import com.botshop.bot.MenuBuilder;
 import com.botshop.supplier.client.SupplierApiClient;
 import com.botshop.supplier.dto.SupplierApiDtos;
 import com.botshop.supplier.entity.SupplierConfig;
@@ -298,26 +299,35 @@ public class SupplierFulfillmentWorker {
 
         if (refund.customerTelegramId() != null) {
             String voucherLine = refund.voucherReleased()
-                    ? "• 🎟️ *Mã giảm giá* `" + refund.voucherCode() + "` đã được hoàn lại lượt sử dụng\n"
+                    ? "• " + MenuBuilder.emojiTag(MenuBuilder.EMOJI_VOUCHER) + " *Mã giảm giá* `" + refund.voucherCode() + "` đã được hoàn lại lượt sử dụng\n"
                     : "";
             long refundAmountVnd = refund.refundAmount() != null ? refund.refundAmount().longValue() : 0L;
             long walletBalanceVnd = refund.newWalletBalance() != null ? refund.newWalletBalance().longValue() : 0L;
+            String supportTele = messageSender.resolveSupportTelegramDisplay();
+            String reasonLine = (supportTele != null && !supportTele.isBlank())
+                    ? SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON + " (" + supportTele + ")"
+                    : SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON;
             String msg = String.format(
-                    "💰 *ĐƠN HÀNG ĐÃ HỦY & HOÀN TIỀN VÀO VÍ!*\n\n"
+                    MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " *ĐƠN HÀNG ĐÃ HỦY & HOÀN TIỀN VÀO VÍ!*\n\n"
                             + "• *Mã đơn hàng:* `%s`\n"
                             + "• *Lý do:* %s\n"
                             + "• *Số tiền hoàn:* *%,d đ*\n"
                             + "%s\n"
                             + "👉 100%% số tiền đã được hoàn tự động vào *Ví Bot* của bạn.\n"
-                            + "💵 *Số dư ví hiện tại:* *%,d đ*\n\n"
+                            + MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " *Số dư ví hiện tại:* *%,d đ*\n\n"
                             + "_Bạn có thể dùng số dư ví để đặt lại hoặc chọn sản phẩm khác trên Shop!_",
                     refund.orderCode(),
-                    SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    reasonLine,
                     refundAmountVnd,
                     voucherLine,
                     walletBalanceVnd
             );
-            messageSender.sendMessageToUser(refund.customerTelegramId(), msg);
+            var contactKeyboard = messageSender.buildAdminContactKeyboard();
+            if (contactKeyboard != null) {
+                messageSender.sendMessageWithMarkup(refund.customerTelegramId(), msg, contactKeyboard);
+            } else {
+                messageSender.sendMessageToUser(refund.customerTelegramId(), msg);
+            }
         }
 
         if (refund.adminAlertMessage() != null) {

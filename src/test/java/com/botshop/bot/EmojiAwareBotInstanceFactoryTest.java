@@ -191,6 +191,33 @@ class EmojiAwareBotInstanceFactoryTest {
     }
 
     @Test
+    void replyKeyboardCustomEmojiRejectionRetriesOnceWithoutIconCustomEmojiIdAndRestoresMarkup() throws Exception {
+        RecordingBot bot = new RecordingBot();
+        bot.failNext(requestFailure(400, "Bad Request: BUTTON_ICON_INVALID"));
+
+        org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup markup =
+                new org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup();
+        org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.KeyboardRow row =
+                new org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.KeyboardRow();
+        CustomKeyboardButton btn = new CustomKeyboardButton("Danh mục");
+        btn.setIconCustomEmojiId("5312361253610475399");
+        row.add(btn);
+        markup.setKeyboard(List.of(row));
+
+        SendMessage request = message("Menu thao tác nhanh", "Markdown");
+        request.setReplyMarkup(markup);
+
+        bot.execute(request);
+
+        assertThat(bot.attempts()).hasSize(2);
+        assertThat(bot.buttonEmojiIds()).containsExactly("5312361253610475399", null);
+        CustomKeyboardButton restored = (CustomKeyboardButton)
+                ((org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup) request.getReplyMarkup())
+                        .getKeyboard().get(0).get(0);
+        assertThat(restored.getIconCustomEmojiId()).isEqualTo("5312361253610475399");
+    }
+
+    @Test
     void unrelatedTelegram400IsNotRetried() {
         TelegramApiRequestException failure = requestFailure(400, "Bad Request: chat not found");
         RecordingBot bot = new RecordingBot();
@@ -288,6 +315,10 @@ class EmojiAwareBotInstanceFactoryTest {
                 if (sendMessage.getReplyMarkup() instanceof org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup m
                         && m.getKeyboard() != null && !m.getKeyboard().isEmpty() && !m.getKeyboard().get(0).isEmpty()
                         && m.getKeyboard().get(0).get(0) instanceof CustomInlineKeyboardButton custom) {
+                    buttonEmojiIds.add(custom.getIconCustomEmojiId());
+                } else if (sendMessage.getReplyMarkup() instanceof org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup r
+                        && r.getKeyboard() != null && !r.getKeyboard().isEmpty() && !r.getKeyboard().get(0).isEmpty()
+                        && r.getKeyboard().get(0).get(0) instanceof CustomKeyboardButton custom) {
                     buttonEmojiIds.add(custom.getIconCustomEmojiId());
                 }
             } else if (method instanceof EditMessageText editMessageText) {

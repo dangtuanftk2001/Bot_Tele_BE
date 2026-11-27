@@ -175,10 +175,14 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             }
         }
 
-        boolean isCommandOrMenu = messageText.startsWith("/") || messageText.equals("🛒 Xem sản phẩm")
-                || messageText.equals("💳 Ví của tôi") || messageText.equals("ℹ️ Hướng dẫn")
-                || messageText.equals("📞 Liên hệ Admin") || messageText.equals(MenuBotHandler.MY_ORDERS_BUTTON)
-                || messageText.equals(MenuBotHandler.BUFF_TOKEN_BUTTON);
+        boolean isCommandOrMenu = messageText.startsWith("/")
+                || messageText.equals(MenuBotHandler.BTN_CATEGORY) || messageText.equals("🛒 Xem sản phẩm")
+                || messageText.equals(MenuBotHandler.BTN_WALLET) || messageText.equals("💳 Ví của tôi")
+                || messageText.equals(MenuBotHandler.BTN_DEPOSIT)
+                || messageText.equals(MenuBotHandler.BTN_HISTORY) || messageText.equals(MenuBotHandler.MY_ORDERS_BUTTON)
+                || messageText.equals(MenuBotHandler.BTN_BUFF_TOKEN) || messageText.equals(MenuBotHandler.BUFF_TOKEN_BUTTON)
+                || messageText.equals(MenuBotHandler.BTN_GUIDE) || messageText.equals("ℹ️ Hướng dẫn")
+                || messageText.equals(MenuBotHandler.BTN_SUPPORT) || messageText.equals("📞 Liên hệ Admin");
 
         if (isCommandOrMenu) {
             sessionService.clearSession(chatId);
@@ -204,22 +208,38 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         if (normalizedCommand.equals("/start")) {
             sessionService.clearSession(chatId);
             menuBotHandler.sendWelcomeWithKeyboard(this, chatId, update.getMessage().getFrom());
-        } else if (normalizedCommand.equals("/menu") || messageText.equals("🛒 Xem sản phẩm")) {
+        } else if (normalizedCommand.equals("/menu")
+                || messageText.equals(MenuBotHandler.BTN_CATEGORY)
+                || messageText.equals("🛒 Xem sản phẩm")) {
             sessionService.clearSession(chatId);
             productBotHandler.sendMenu(this, chatId);
-        } else if (normalizedCommand.equals("/wallet") || messageText.equals("💳 Ví của tôi")) {
+        } else if (normalizedCommand.equals("/wallet")
+                || messageText.equals(MenuBotHandler.BTN_WALLET)
+                || messageText.equals("💳 Ví của tôi")) {
             sessionService.clearSession(chatId);
             walletBotHandler.sendWalletInfo(this, chatId);
-        } else if (normalizedCommand.equals("/orders") || messageText.equals(MenuBotHandler.MY_ORDERS_BUTTON)) {
+        } else if (messageText.equals(MenuBotHandler.BTN_DEPOSIT)) {
+            sessionService.clearSession(chatId);
+            walletBotHandler.handleDepositRequest(this, chatId);
+        } else if (normalizedCommand.equals("/orders")
+                || messageText.equals(MenuBotHandler.BTN_HISTORY)
+                || messageText.equals(MenuBotHandler.MY_ORDERS_BUTTON)) {
             Long fromId = update.getMessage().getFrom() != null ? update.getMessage().getFrom().getId() : null;
             orderHistoryBotHandler.sendOrderList(this, chatId, fromId != null ? fromId : chatId, 0, null);
-        } else if ((normalizedCommand.equals("/buff") || messageText.equals(MenuBotHandler.BUFF_TOKEN_BUTTON))
+        } else if ((normalizedCommand.equals("/buff")
+                || messageText.equals(MenuBotHandler.BTN_BUFF_TOKEN)
+                || messageText.equals(MenuBotHandler.BUFF_TOKEN_BUTTON))
                 && buffTokenBotHandler != null) {
             sessionService.clearSession(chatId);
             buffTokenBotHandler.handleBuffRequest(this, chatId);
-        } else if (messageText.equals("ℹ️ Hướng dẫn") || normalizedCommand.equals("/help") || normalizedCommand.equals("/")) {
+        } else if (messageText.equals(MenuBotHandler.BTN_GUIDE)
+                || messageText.equals("ℹ️ Hướng dẫn")
+                || normalizedCommand.equals("/help")
+                || normalizedCommand.equals("/")) {
             menuBotHandler.sendHelp(this, chatId);
-        } else if (messageText.equals("📞 Liên hệ Admin") || normalizedCommand.equals("/contact")) {
+        } else if (messageText.equals(MenuBotHandler.BTN_SUPPORT)
+                || messageText.equals("📞 Liên hệ Admin")
+                || normalizedCommand.equals("/contact")) {
             menuBotHandler.handleContactAdmin(this, chatId);
         } else if (messageText.startsWith("/broadcast ")) {
             menuBotHandler.handleBroadcastCommand(this, chatId, messageText);

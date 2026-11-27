@@ -17,7 +17,10 @@ import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.KeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.KeyboardRow;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 
@@ -187,17 +190,29 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
             try {
                 return executeOnce(method);
             } catch (TelegramApiException failure) {
-                InlineKeyboardMarkup originalMarkup = extractInlineMarkup(method);
-                if (!isButtonIconRejection(failure) || !hasButtonCustomEmoji(originalMarkup)) {
+                if (!isButtonIconRejection(failure)) {
                     throw failure;
                 }
-                InlineKeyboardMarkup strippedMarkup = stripButtonCustomEmojis(originalMarkup);
-                setInlineMarkup(method, strippedMarkup);
-                try {
-                    return executeOnce(method);
-                } finally {
-                    setInlineMarkup(method, originalMarkup);
+                InlineKeyboardMarkup originalInline = extractInlineMarkup(method);
+                if (hasButtonCustomEmoji(originalInline)) {
+                    setInlineMarkup(method, stripButtonCustomEmojis(originalInline));
+                    try {
+                        return executeOnce(method);
+                    } finally {
+                        setInlineMarkup(method, originalInline);
+                    }
                 }
+                ReplyKeyboardMarkup originalReply = extractReplyMarkup(method);
+                if (hasReplyButtonCustomEmoji(originalReply)) {
+                    SendMessage sendMessage = (SendMessage) method;
+                    sendMessage.setReplyMarkup(stripReplyButtonCustomEmojis(originalReply));
+                    try {
+                        return executeOnce(method);
+                    } finally {
+                        sendMessage.setReplyMarkup(originalReply);
+                    }
+                }
+                throw failure;
             }
         }
 
@@ -283,6 +298,55 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
                     || normalized.contains("document_invalid")
                     || normalized.contains("document invalid")
                     || normalized.contains("reply markup");
+        }
+
+        private static ReplyKeyboardMarkup extractReplyMarkup(BotApiMethod<?> method) {
+            if (method instanceof SendMessage sendMessage
+                    && sendMessage.getReplyMarkup() instanceof ReplyKeyboardMarkup reply) {
+                return reply;
+            }
+            return null;
+        }
+
+        private static boolean hasReplyButtonCustomEmoji(ReplyKeyboardMarkup markup) {
+            if (markup == null || markup.getKeyboard() == null) {
+                return false;
+            }
+            for (KeyboardRow row : markup.getKeyboard()) {
+                if (row == null) continue;
+                for (KeyboardButton btn : row) {
+                    if (btn instanceof CustomKeyboardButton custom
+                            && custom.getIconCustomEmojiId() != null
+                            && !custom.getIconCustomEmojiId().isBlank()) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static ReplyKeyboardMarkup stripReplyButtonCustomEmojis(ReplyKeyboardMarkup original) {
+            List<KeyboardRow> clonedRows = new ArrayList<>();
+            for (KeyboardRow row : original.getKeyboard()) {
+                KeyboardRow clonedRow = new KeyboardRow();
+                for (KeyboardButton btn : row) {
+                    if (btn instanceof CustomKeyboardButton custom) {
+                        CustomKeyboardButton copy = new CustomKeyboardButton(custom.getText());
+                        copy.setStyle(custom.getStyle());
+                        copy.setIconCustomEmojiId(null);
+                        clonedRow.add(copy);
+                    } else {
+                        clonedRow.add(btn);
+                    }
+                }
+                clonedRows.add(clonedRow);
+            }
+            ReplyKeyboardMarkup stripped = new ReplyKeyboardMarkup();
+            stripped.setResizeKeyboard(original.getResizeKeyboard());
+            stripped.setOneTimeKeyboard(original.getOneTimeKeyboard());
+            stripped.setSelective(original.getSelective());
+            stripped.setKeyboard(clonedRows);
+            return stripped;
         }
 
         private static InlineKeyboardMarkup extractInlineMarkup(BotApiMethod<?> method) {

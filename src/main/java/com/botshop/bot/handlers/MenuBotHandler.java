@@ -13,6 +13,7 @@ import com.botshop.bot.BotConfig;
 import com.botshop.bot.BotMessageSender;
 import com.botshop.bot.BroadcastService;
 import com.botshop.bot.CustomInlineKeyboardButton;
+import com.botshop.bot.CustomKeyboardButton;
 import com.botshop.bot.MenuBuilder;
 import com.botshop.payment.entity.PaymentConfig;
 import com.botshop.payment.repository.PaymentConfigRepository;
@@ -20,12 +21,24 @@ import com.botshop.user.Role;
 import com.botshop.user.User;
 import com.botshop.user.UserRepository;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.KeyboardRow;
 
 @Component
 @Slf4j
 public class MenuBotHandler {
 
+    /** Tên nút đồng bộ giữa bàn phím inline bên trên và bàn phím nhanh bên dưới. */
+    public static final String BTN_CATEGORY = "Danh mục";
+    public static final String BTN_WALLET = "Ví";
+    public static final String BTN_DEPOSIT = "Nạp tiền";
+    public static final String BTN_HISTORY = "Lịch sử";
+    public static final String BTN_BUFF_TOKEN = "Buff Token";
+    public static final String BTN_GUIDE = "Hướng dẫn";
+    public static final String BTN_SUPPORT = "Hỗ trợ / Bảo hành";
+
+    /** Tên nút cũ giữ lại để tương thích ngược cho khách chưa bấm /start lại. */
     public static final String MY_ORDERS_BUTTON = "📦 Đơn hàng của tôi";
     public static final String BUFF_TOKEN_BUTTON = "⚡ Buff Token Muse AI";
 
@@ -45,9 +58,16 @@ public class MenuBotHandler {
 
     /** Dùng khi Admin chưa cấu hình lời chào riêng (welcome_message = NULL). */
     public static final String DEFAULT_WELCOME_TEMPLATE =
-              "🛒 *Xin chào {firstName}! Chào mừng đến với BotShop!*\n\n"
-            + "Cửa hàng số tự động — mua hàng nhanh, nhận hàng ngay.\n\n"
-            + "Hãy chọn một chức năng bên dưới ↓";
+              "🤖 *DTPREMIUM - THẾ GIỚI AI SIÊU TIẾT KIỆM*\n\n"
+            + "[e:5864125355551364392] *Xin chào {firstName}!* Chào mừng bạn đến với hệ thống cung cấp tài khoản AI & dịch vụ tự động 24/7.\n\n"
+            + "[e:6181487163431984652] *Hướng dẫn mua hàng nhanh:*\n"
+            + "1️⃣ Bấm nút *Danh mục* để xem sản phẩm & giá bán.\n"
+            + "2️⃣ Chọn sản phẩm cần mua → bấm *Mua ngay* và nhập số lượng.\n"
+            + "3️⃣ Thanh toán bằng *Chuyển khoản QR* hoặc *Ví* _(nạp tự động 24/7)_.\n"
+            + "4️⃣ Hệ thống tự động giao tài khoản ngay sau khi thanh toán thành công!\n\n"
+            + "[e:5312361253610475399] *Danh mục* • [e:5332455502917949981] *Ví* • [e:5409048419211682843] *Nạp tiền* • [e:5197269100878907942] *Lịch sử*\n"
+            + "[e:6257917132961483195] *Hỗ trợ / Bảo hành:* @dangtuanpremium\n\n"
+            + "👇 *Hãy chọn một chức năng bên dưới:*";
 
     /**
      * Telegram legacy Markdown KHÔNG hỗ trợ escape bằng backslash.
@@ -125,11 +145,26 @@ public class MenuBotHandler {
                 from != null ? from.getLastName() : null,
                 from != null ? from.getUserName() : null);
 
+        boolean buffEnabled = isBuffTokenEnabled();
+
+        // 1. Cập nhật bàn phím nhanh cố định bên dưới đồng bộ 100% tên & Custom Emoji với menu inline
+        org.telegram.telegrambots.meta.api.methods.send.SendMessage keyboardSync = new org.telegram.telegrambots.meta.api.methods.send.SendMessage();
+        keyboardSync.setChatId(String.valueOf(chatId));
+        keyboardSync.setText(MenuBuilder.emojiTag(MenuBuilder.EMOJI_CATEGORY) + " *Menu thao tác nhanh*");
+        keyboardSync.setParseMode("Markdown");
+        keyboardSync.setReplyMarkup(buildWelcomeReplyKeyboard(buffEnabled));
+        try {
+            sender.execute(keyboardSync);
+        } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException e) {
+            log.warn("Không cập nhật được bàn phím nhanh bên dưới (chatId={}): {}", chatId, e.getMessage());
+        }
+
+        // 2. Gửi lời chào kèm các nút bấm inline 2 cột trực tiếp bên dưới
         org.telegram.telegrambots.meta.api.methods.send.SendMessage message = new org.telegram.telegrambots.meta.api.methods.send.SendMessage();
         message.setChatId(String.valueOf(chatId));
         message.setText(welcomeText);
         message.setParseMode("Markdown");
-        message.setReplyMarkup(buildWelcomeInlineKeyboard());
+        message.setReplyMarkup(buildWelcomeInlineKeyboard(buffEnabled));
 
         try {
             sender.execute(message);
@@ -147,35 +182,87 @@ public class MenuBotHandler {
     }
 
     public InlineKeyboardMarkup buildWelcomeInlineKeyboard() {
+        return buildWelcomeInlineKeyboard(isBuffTokenEnabled());
+    }
+
+    public InlineKeyboardMarkup buildWelcomeInlineKeyboard(boolean buffEnabled) {
         List<List<InlineKeyboardButton>> rows = new ArrayList<>();
 
         rows.add(List.of(
-                inlineButton("Danh mục", START_MENU_CALLBACK, EMOJI_CATEGORY),
-                inlineButton("Ví", START_WALLET_CALLBACK, EMOJI_WALLET)
+                inlineButton(BTN_CATEGORY, START_MENU_CALLBACK, EMOJI_CATEGORY),
+                inlineButton(BTN_WALLET, START_WALLET_CALLBACK, EMOJI_WALLET)
         ));
         rows.add(List.of(
-                inlineButton("Nạp tiền", "WALLET_DEPOSIT", EMOJI_DEPOSIT),
-                inlineButton("Lịch sử", START_ORDERS_CALLBACK, EMOJI_HISTORY)
+                inlineButton(BTN_DEPOSIT, "WALLET_DEPOSIT", EMOJI_DEPOSIT),
+                inlineButton(BTN_HISTORY, START_ORDERS_CALLBACK, EMOJI_HISTORY)
         ));
 
-        if (isBuffTokenEnabled()) {
+        if (buffEnabled) {
             rows.add(List.of(
-                    inlineButton("Buff Token", MenuBuilder.BUFF_TOKEN_CALLBACK, EMOJI_BUFF_TOKEN),
-                    inlineButton("Hướng dẫn", START_HELP_CALLBACK, EMOJI_GUIDE)
+                    inlineButton(BTN_BUFF_TOKEN, MenuBuilder.BUFF_TOKEN_CALLBACK, EMOJI_BUFF_TOKEN),
+                    inlineButton(BTN_GUIDE, START_HELP_CALLBACK, EMOJI_GUIDE)
             ));
             rows.add(List.of(
-                    inlineButton("Hỗ trợ / Bảo hành", START_CONTACT_CALLBACK, EMOJI_SUPPORT)
+                    inlineButton(BTN_SUPPORT, START_CONTACT_CALLBACK, EMOJI_SUPPORT)
             ));
         } else {
             rows.add(List.of(
-                    inlineButton("Hướng dẫn", START_HELP_CALLBACK, EMOJI_GUIDE),
-                    inlineButton("Hỗ trợ / Bảo hành", START_CONTACT_CALLBACK, EMOJI_SUPPORT)
+                    inlineButton(BTN_GUIDE, START_HELP_CALLBACK, EMOJI_GUIDE),
+                    inlineButton(BTN_SUPPORT, START_CONTACT_CALLBACK, EMOJI_SUPPORT)
             ));
         }
 
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
         markup.setKeyboard(rows);
         return markup;
+    }
+
+    public ReplyKeyboardMarkup buildWelcomeReplyKeyboard() {
+        return buildWelcomeReplyKeyboard(isBuffTokenEnabled());
+    }
+
+    public ReplyKeyboardMarkup buildWelcomeReplyKeyboard(boolean buffEnabled) {
+        ReplyKeyboardMarkup keyboard = new ReplyKeyboardMarkup();
+        keyboard.setResizeKeyboard(true);
+        keyboard.setOneTimeKeyboard(false);
+        keyboard.setSelective(false);
+
+        List<KeyboardRow> rows = new ArrayList<>();
+
+        KeyboardRow row1 = new KeyboardRow();
+        row1.add(replyButton(BTN_CATEGORY, EMOJI_CATEGORY));
+        row1.add(replyButton(BTN_WALLET, EMOJI_WALLET));
+        rows.add(row1);
+
+        KeyboardRow row2 = new KeyboardRow();
+        row2.add(replyButton(BTN_DEPOSIT, EMOJI_DEPOSIT));
+        row2.add(replyButton(BTN_HISTORY, EMOJI_HISTORY));
+        rows.add(row2);
+
+        if (buffEnabled) {
+            KeyboardRow row3 = new KeyboardRow();
+            row3.add(replyButton(BTN_BUFF_TOKEN, EMOJI_BUFF_TOKEN));
+            row3.add(replyButton(BTN_GUIDE, EMOJI_GUIDE));
+            rows.add(row3);
+
+            KeyboardRow row4 = new KeyboardRow();
+            row4.add(replyButton(BTN_SUPPORT, EMOJI_SUPPORT));
+            rows.add(row4);
+        } else {
+            KeyboardRow row3 = new KeyboardRow();
+            row3.add(replyButton(BTN_GUIDE, EMOJI_GUIDE));
+            row3.add(replyButton(BTN_SUPPORT, EMOJI_SUPPORT));
+            rows.add(row3);
+        }
+
+        keyboard.setKeyboard(rows);
+        return keyboard;
+    }
+
+    private static CustomKeyboardButton replyButton(String text, String iconCustomEmojiId) {
+        CustomKeyboardButton btn = new CustomKeyboardButton(text);
+        btn.setIconCustomEmojiId(iconCustomEmojiId);
+        return btn;
     }
 
     private boolean isBuffTokenEnabled() {

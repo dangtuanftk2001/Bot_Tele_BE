@@ -21,6 +21,7 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.commands.BotCommand;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup;
 
 import java.util.List;
 import java.util.Optional;
@@ -262,5 +263,45 @@ class BotShopTelegramBotChatFilterTest {
         assertThat(MenuBuilder.EMOJI_CANCEL).isEqualTo("6181467651395558500");
         assertThat(MenuBuilder.EMOJI_TELE).isEqualTo("6181565374786444601");
         assertThat(MenuBuilder.EMOJI_ZALO).isEqualTo("6075384682193626639");
+    }
+
+    @Test
+    @DisplayName("Bàn phím cố định bên dưới đồng bộ 100% tên nút và Custom Emoji ID với bàn phím inline bên trên")
+    void replyKeyboard_shouldMirrorInlineKeyboardAndRouteNewButtonTexts() {
+        SupplierConfigRepository supplierRepo = mock(SupplierConfigRepository.class);
+        SupplierConfig activeBuff = new SupplierConfig();
+        activeBuff.setBuffEnabled(true);
+        activeBuff.setApiKeyEncrypted("enc-key");
+        when(supplierRepo.findFirstByIsActiveTrueOrderByIdAsc()).thenReturn(Optional.of(activeBuff));
+
+        MenuBotHandler realMenuHandler = new MenuBotHandler(botConfig, null, null, null, null, supplierRepo);
+        InlineKeyboardMarkup inline = realMenuHandler.buildWelcomeInlineKeyboard();
+        ReplyKeyboardMarkup reply = realMenuHandler.buildWelcomeReplyKeyboard();
+
+        assertThat(reply.getKeyboard()).hasSameSizeAs(inline.getKeyboard());
+        for (int r = 0; r < inline.getKeyboard().size(); r++) {
+            assertThat(reply.getKeyboard().get(r)).hasSameSizeAs(inline.getKeyboard().get(r));
+            for (int c = 0; c < inline.getKeyboard().get(r).size(); c++) {
+                CustomInlineKeyboardButton inBtn = (CustomInlineKeyboardButton) inline.getKeyboard().get(r).get(c);
+                CustomKeyboardButton repBtn = (CustomKeyboardButton) reply.getKeyboard().get(r).get(c);
+                assertThat(repBtn.getText()).isEqualTo(inBtn.getText());
+                assertThat(repBtn.getIconCustomEmojiId()).isEqualTo(inBtn.getIconCustomEmojiId());
+            }
+        }
+
+        // Bấm các nút mới trên bàn phím cố định bên dưới định tuyến đúng handler
+        bot.onUpdateReceived(textUpdate(USER_ID, "private", MenuBotHandler.BTN_CATEGORY));
+        bot.onUpdateReceived(textUpdate(USER_ID, "private", MenuBotHandler.BTN_WALLET));
+        bot.onUpdateReceived(textUpdate(USER_ID, "private", MenuBotHandler.BTN_DEPOSIT));
+        bot.onUpdateReceived(textUpdate(USER_ID, "private", MenuBotHandler.BTN_HISTORY));
+        bot.onUpdateReceived(textUpdate(USER_ID, "private", MenuBotHandler.BTN_GUIDE));
+        bot.onUpdateReceived(textUpdate(USER_ID, "private", MenuBotHandler.BTN_SUPPORT));
+
+        verify(productBotHandler).sendMenu(bot, USER_ID);
+        verify(walletBotHandler).sendWalletInfo(bot, USER_ID);
+        verify(walletBotHandler).handleDepositRequest(bot, USER_ID);
+        verify(orderHistoryBotHandler).sendOrderList(bot, USER_ID, USER_ID, 0, null);
+        verify(menuBotHandler).sendHelp(bot, USER_ID);
+        verify(menuBotHandler).handleContactAdmin(bot, USER_ID);
     }
 }

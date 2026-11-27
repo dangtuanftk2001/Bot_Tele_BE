@@ -17,7 +17,6 @@ import com.botshop.order.enums.DeliveryUncertainReason;
 import com.botshop.order.repository.DeliveryOutboxRepository;
 import com.botshop.order.repository.OrderItemRepository;
 import com.botshop.order.repository.OrderRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -34,7 +33,6 @@ import java.util.List;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class DeliveryOutboxTxService {
 
     public record ClaimedOutbox(Long id, Long orderId, Long customerTelegramId, String credentialContent, String lockToken) {}
@@ -46,6 +44,38 @@ public class DeliveryOutboxTxService {
     private final AccountReservationService accountReservationService;
     private final NotificationService notificationService;
     private final DeliveryContentBuilder deliveryContentBuilder;
+    private final AdminOrderTelegramNotifier adminOrderTelegramNotifier;
+
+    public DeliveryOutboxTxService(DeliveryOutboxRepository outboxRepository,
+                                   OrderRepository orderRepository,
+                                   OrderItemRepository orderItemRepository,
+                                   AccountRepository accountRepository,
+                                   AccountReservationService accountReservationService,
+                                   NotificationService notificationService,
+                                   DeliveryContentBuilder deliveryContentBuilder) {
+        this(outboxRepository, orderRepository, orderItemRepository, accountRepository,
+                accountReservationService, notificationService, deliveryContentBuilder, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public DeliveryOutboxTxService(DeliveryOutboxRepository outboxRepository,
+                                   OrderRepository orderRepository,
+                                   OrderItemRepository orderItemRepository,
+                                   AccountRepository accountRepository,
+                                   AccountReservationService accountReservationService,
+                                   NotificationService notificationService,
+                                   DeliveryContentBuilder deliveryContentBuilder,
+                                   @org.springframework.beans.factory.annotation.Autowired(required = false)
+                                   AdminOrderTelegramNotifier adminOrderTelegramNotifier) {
+        this.outboxRepository = outboxRepository;
+        this.orderRepository = orderRepository;
+        this.orderItemRepository = orderItemRepository;
+        this.accountRepository = accountRepository;
+        this.accountReservationService = accountReservationService;
+        this.notificationService = notificationService;
+        this.deliveryContentBuilder = deliveryContentBuilder;
+        this.adminOrderTelegramNotifier = adminOrderTelegramNotifier;
+    }
 
     // Lease phải dài hơn nhiều lần khoảng cách tối đa giữa hai lần renewLease (= socket timeout của
     // một message, BotInstanceFactory.SOCKET_TIMEOUT_MS = 60s), nếu không worker khác sẽ cướp bản ghi
@@ -125,11 +155,17 @@ public class DeliveryOutboxTxService {
             if (order != null) {
                 if ("DELIVERY_PENDING".equals(order.getStatus())) {
                     order.setStatus("COMPLETED");
+                    orderRepository.save(order);
+                    if (adminOrderTelegramNotifier != null) {
+                        adminOrderTelegramNotifier.notifyOrderCompletedAfterCommit(order);
+                    }
                 } else if (!isManualCompleted(order)) {
                     outbox.setStatus("SENT_REVIEW_REQUIRED");
                     outboxRepository.save(outbox);
+                    orderRepository.save(order);
+                } else {
+                    orderRepository.save(order);
                 }
-                orderRepository.save(order);
             }
         } else {
             if (telegramMessageId != null) {
@@ -148,13 +184,17 @@ public class DeliveryOutboxTxService {
                         order.setStatus("DELIVERY_REVIEW_REQUIRED");
                         orderRepository.save(order);
                     }
+                    String partialMsg = "Đơn hàng " + order.getOrderCode() + " mới gửi được một phần nội dung cho khách (" + error
+                            + "). Kiểm tra chat và gửi bù thủ công, KHÔNG hoàn tiền nếu khách đã nhận tài khoản.";
                     notificationService.createNotification(
                         "Giao hàng một phần",
-                        "Đơn hàng " + order.getOrderCode() + " mới gửi được một phần nội dung cho khách (" + error
-                                + "). Kiểm tra chat và gửi bù thủ công, KHÔNG hoàn tiền nếu khách đã nhận tài khoản.",
+                        partialMsg,
                         "DELIVERY_FAILED",
                         order.getOrderCode()
                     );
+                    if (adminOrderTelegramNotifier != null) {
+                        adminOrderTelegramNotifier.notifyOrderIssueAfterCommit(order, "GIAO HÀNG MỘT PHẦN", partialMsg);
+                    }
                 }
                 return;
             }
@@ -169,22 +209,30 @@ public class DeliveryOutboxTxService {
                 OrderTable order = orderRepository.findByIdForUpdate(outbox.getOrderId()).orElse(null);
                 if (order != null && isManualCompleted(order)) {
                     // Đơn MANUAL đã được Admin chốt: giữ COMPLETED, chỉ cảnh báo để Admin gửi lại
+                    String manualFailMsg = "Đơn hàng " + order.getOrderCode() + " đã chốt nhưng bot gửi Telegram cho khách thất bại 5 lần. Bấm Gửi lại, hoặc nếu đã tự nhắn hàng cho khách thì bấm Đã giao ngoài bot (để khóa hoàn tiền).";
                     notificationService.createNotification(
                         "Bot gửi hàng đơn thủ công thất bại",
-                        "Đơn hàng " + order.getOrderCode() + " đã chốt nhưng bot gửi Telegram cho khách thất bại 5 lần. Bấm Gửi lại, hoặc nếu đã tự nhắn hàng cho khách thì bấm Đã giao ngoài bot (để khóa hoàn tiền).",
+                        manualFailMsg,
                         "DELIVERY_FAILED",
                         order.getOrderCode()
                     );
+                    if (adminOrderTelegramNotifier != null) {
+                        adminOrderTelegramNotifier.notifyOrderIssueAfterCommit(order, "BOT GỬI HÀNG ĐƠN THỦ CÔNG THẤT BẠI", manualFailMsg);
+                    }
                 } else if (order != null) {
                     order.setStatus("DELIVERY_FAILED");
                     orderRepository.save(order);
 
+                    String autoFailMsg = "Đơn hàng " + order.getOrderCode() + " đã gửi thất bại 5 lần liên tiếp. Vui lòng kiểm tra và xử lý thủ công!";
                     notificationService.createNotification(
                         "Cảnh báo giao hàng thất bại",
-                        "Đơn hàng " + order.getOrderCode() + " đã gửi thất bại 5 lần liên tiếp. Vui lòng kiểm tra và xử lý thủ công!",
+                        autoFailMsg,
                         "DELIVERY_FAILED",
                         order.getOrderCode()
                     );
+                    if (adminOrderTelegramNotifier != null) {
+                        adminOrderTelegramNotifier.notifyOrderIssueAfterCommit(order, "CẢNH BÁO GIAO HÀNG THẤT BẠI", autoFailMsg);
+                    }
                 }
             } else {
                 outbox.setStatus("PENDING");
@@ -406,6 +454,9 @@ public class DeliveryOutboxTxService {
 
         if (request.shouldNotifyCustomer()) {
             enqueueManualDelivery(order, deliveryContent.toString());
+        }
+        if (adminOrderTelegramNotifier != null) {
+            adminOrderTelegramNotifier.notifyOrderCompletedAfterCommit(order);
         }
     }
 

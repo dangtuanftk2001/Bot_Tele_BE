@@ -48,6 +48,20 @@ public class SupplierConfig {
     @Column(name = "sync_interval_seconds", nullable = false)
     private Integer syncIntervalSeconds = 60;
 
+    /** Tự động phát sóng thông báo hàng mới về tới khách khi sản phẩm API tăng tồn kho */
+    @Builder.Default
+    @Column(name = "restock_broadcast_enabled", nullable = false)
+    private Boolean restockBroadcastEnabled = true;
+
+    /** Thời gian giãn cách tối thiểu (phút) giữa 2 lần phát sóng hàng về cho cùng 1 sản phẩm */
+    @Builder.Default
+    @Column(name = "restock_cooldown_minutes", nullable = false)
+    private Integer restockCooldownMinutes = 30;
+
+    /** Mẫu tin nhắn phát sóng hàng mới về tùy chỉnh. NULL = dùng mẫu mặc định của BroadcastService. */
+    @Column(name = "restock_broadcast_template", columnDefinition = "TEXT")
+    private String restockBroadcastTemplate;
+
     /** BLOCK_ON_ANY_INCREASE | BLOCK_ON_LOSS */
     @Builder.Default
     @Column(name = "price_increase_guard", nullable = false, length = 30)

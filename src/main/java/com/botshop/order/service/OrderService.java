@@ -66,6 +66,7 @@ public class OrderService {
     private final com.botshop.common.security.StepUpAuthService stepUpAuthService;
     private final com.botshop.supplier.repository.SupplierFulfillmentOutboxRepository supplierFulfillmentOutboxRepository;
     private final com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository;
+    private final AdminOrderTelegramNotifier adminOrderTelegramNotifier;
 
     public OrderService(OrderRepository orderRepository,
                         OrderItemRepository orderItemRepository,
@@ -82,7 +83,28 @@ public class OrderService {
                         com.botshop.common.security.StepUpAuthService stepUpAuthService) {
         this(orderRepository, orderItemRepository, accountRepository, productRepository, deliveryOutboxRepository,
                 walletService, notificationService, messageSender, accountReservationService, customerRepository,
-                voucherService, deliveryContentBuilder, stepUpAuthService, null, null);
+                voucherService, deliveryContentBuilder, stepUpAuthService, null, null, null);
+    }
+
+    public OrderService(OrderRepository orderRepository,
+                        OrderItemRepository orderItemRepository,
+                        AccountRepository accountRepository,
+                        ProductRepository productRepository,
+                        DeliveryOutboxRepository deliveryOutboxRepository,
+                        WalletService walletService,
+                        NotificationService notificationService,
+                        BotMessageSender messageSender,
+                        com.botshop.account.service.AccountReservationService accountReservationService,
+                        TelegramCustomerRepository customerRepository,
+                        com.botshop.voucher.service.VoucherService voucherService,
+                        DeliveryContentBuilder deliveryContentBuilder,
+                        com.botshop.common.security.StepUpAuthService stepUpAuthService,
+                        com.botshop.supplier.repository.SupplierFulfillmentOutboxRepository supplierFulfillmentOutboxRepository,
+                        com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository) {
+        this(orderRepository, orderItemRepository, accountRepository, productRepository, deliveryOutboxRepository,
+                walletService, notificationService, messageSender, accountReservationService, customerRepository,
+                voucherService, deliveryContentBuilder, stepUpAuthService, supplierFulfillmentOutboxRepository,
+                supplierConfigRepository, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -102,7 +124,9 @@ public class OrderService {
                         @org.springframework.beans.factory.annotation.Autowired(required = false)
                         com.botshop.supplier.repository.SupplierFulfillmentOutboxRepository supplierFulfillmentOutboxRepository,
                         @org.springframework.beans.factory.annotation.Autowired(required = false)
-                        com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository) {
+                        com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository,
+                        @org.springframework.beans.factory.annotation.Autowired(required = false)
+                        AdminOrderTelegramNotifier adminOrderTelegramNotifier) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.accountRepository = accountRepository;
@@ -118,6 +142,7 @@ public class OrderService {
         this.stepUpAuthService = stepUpAuthService;
         this.supplierFulfillmentOutboxRepository = supplierFulfillmentOutboxRepository;
         this.supplierConfigRepository = supplierConfigRepository;
+        this.adminOrderTelegramNotifier = adminOrderTelegramNotifier;
     }
 
     @Transactional(readOnly = true)
@@ -257,6 +282,11 @@ public class OrderService {
             if (supplierId == null) {
                 order.setStatus("SUPPLIER_REVIEW_REQUIRED");
                 orderRepository.save(order);
+                if (adminOrderTelegramNotifier != null) {
+                    adminOrderTelegramNotifier.notifyOrderIssueAfterCommit(
+                            order, "CẦN KIỂM TRA ĐƠN NGUỒN API",
+                            "Đơn đã thanh toán nhưng chưa tìm thấy cấu hình nguồn hàng API.");
+                }
                 return ConfirmPaymentResult.REVIEW_REQUIRED;
             }
 
@@ -312,6 +342,12 @@ public class OrderService {
                             orderCode, reservedAccounts.size(), item.getQuantity());
                     order.setStatus("PAID_REVIEW_REQUIRED");
                     orderRepository.save(order);
+                    if (adminOrderTelegramNotifier != null) {
+                        adminOrderTelegramNotifier.notifyOrderIssueAfterCommit(
+                                order, "CẦN KIỂM TRA ĐƠN TỰ ĐỘNG",
+                                "Đơn đã thanh toán nhưng số tài khoản giữ chỗ (" + reservedAccounts.size()
+                                        + ") không khớp số lượng đặt (" + item.getQuantity() + ").");
+                    }
                     return ConfirmPaymentResult.REVIEW_REQUIRED;
                 }
 
@@ -355,6 +391,11 @@ public class OrderService {
             } else {
                 order.setStatus("DELIVERY_REVIEW_REQUIRED");
                 orderRepository.save(order);
+                if (adminOrderTelegramNotifier != null) {
+                    adminOrderTelegramNotifier.notifyOrderIssueAfterCommit(
+                            order, "CẦN KIỂM TRA GIAO HÀNG",
+                            "Đơn đã thanh toán nhưng không có Telegram ID của khách để gửi tự động.");
+                }
                 return ConfirmPaymentResult.REVIEW_REQUIRED;
             }
         } else {
@@ -382,6 +423,10 @@ public class OrderService {
                     "ORDER_MANUAL",
                     order.getOrderCode()
             );
+
+            if (adminOrderTelegramNotifier != null) {
+                adminOrderTelegramNotifier.notifyManualOrderPaidAfterCommit(order, items);
+            }
 
             return ConfirmPaymentResult.MANUAL_PENDING;
         }

@@ -89,6 +89,9 @@ public class Product {
     @Column(name = "last_stock_synced_at")
     private LocalDateTime lastStockSyncedAt;
 
+    @Column(name = "last_restock_notified_at")
+    private LocalDateTime lastRestockNotifiedAt;
+
     @Column(name = "account_format")
     private String accountFormat = "Tài khoản|Mật khẩu";
 

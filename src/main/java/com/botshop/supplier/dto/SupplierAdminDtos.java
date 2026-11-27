@@ -25,6 +25,9 @@ public final class SupplierAdminDtos {
         private Boolean isActive;
         private Integer timeoutMs;
         private Integer syncIntervalSeconds;
+        private Boolean restockBroadcastEnabled;
+        private Integer restockCooldownMinutes;
+        private String restockBroadcastTemplate;
         private String priceIncreaseGuard;
         private String defaultPricingMode;
         private BigDecimal defaultMarkupValue;
@@ -61,6 +64,9 @@ public final class SupplierAdminDtos {
         private Boolean isActive;
         private Integer timeoutMs;
         private Integer syncIntervalSeconds;
+        private Boolean restockBroadcastEnabled;
+        private Integer restockCooldownMinutes;
+        private String restockBroadcastTemplate;
         private String priceIncreaseGuard;
         private String defaultPricingMode;
         private BigDecimal defaultMarkupValue;

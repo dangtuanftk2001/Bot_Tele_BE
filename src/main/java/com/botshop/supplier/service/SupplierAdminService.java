@@ -85,6 +85,19 @@ public class SupplierAdminService {
         if (req.getSyncIntervalSeconds() != null) {
             config.setSyncIntervalSeconds(Math.max(15, Math.min(req.getSyncIntervalSeconds(), 3600)));
         }
+        if (req.getRestockBroadcastEnabled() != null) {
+            config.setRestockBroadcastEnabled(req.getRestockBroadcastEnabled());
+        }
+        if (req.getRestockCooldownMinutes() != null) {
+            config.setRestockCooldownMinutes(Math.max(0, Math.min(req.getRestockCooldownMinutes(), 1440)));
+        }
+        if (req.getRestockBroadcastTemplate() != null) {
+            String tpl = req.getRestockBroadcastTemplate().trim();
+            if (tpl.length() > 4096) {
+                throw new BusinessException("Mẫu tin nhắn thông báo hàng mới về không được vượt quá 4096 ký tự");
+            }
+            config.setRestockBroadcastTemplate(tpl.isEmpty() ? null : tpl);
+        }
         if (req.getPriceIncreaseGuard() != null && !req.getPriceIncreaseGuard().isBlank()) {
             config.setPriceIncreaseGuard(req.getPriceIncreaseGuard().trim().toUpperCase());
         }
@@ -375,6 +388,9 @@ public class SupplierAdminService {
                 .isActive(c.getIsActive())
                 .timeoutMs(c.getTimeoutMs())
                 .syncIntervalSeconds(c.getSyncIntervalSeconds())
+                .restockBroadcastEnabled(c.getRestockBroadcastEnabled())
+                .restockCooldownMinutes(c.getRestockCooldownMinutes())
+                .restockBroadcastTemplate(c.getRestockBroadcastTemplate())
                 .priceIncreaseGuard(c.getPriceIncreaseGuard())
                 .defaultPricingMode(c.getDefaultPricingMode())
                 .defaultMarkupValue(c.getDefaultMarkupValue())

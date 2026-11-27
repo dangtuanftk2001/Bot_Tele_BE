@@ -88,23 +88,35 @@ public class BroadcastService {
             return;
         }
 
-        String priceFormatted = String.format("%,d", product.getPrice().longValue());
+        long priceVal = product.getPrice() != null ? product.getPrice().longValue() : 0L;
+        String priceFormatted = String.format(java.util.Locale.US, "%,d", priceVal);
         String messageText;
 
         if (customMessage != null && !customMessage.isBlank()) {
+            int totalStock = product.getStockCount() != null && product.getStockCount() > 0
+                    ? product.getStockCount()
+                    : newStockCount;
             messageText = customMessage
-                    .replace("{product_name}", product.getName())
+                    .replace("{product_name}", product.getName() != null ? product.getName() : "")
                     .replace("{price}", priceFormatted)
                     .replace("{stock_count}", String.valueOf(newStockCount))
+                    .replace("{total_stock}", String.valueOf(totalStock))
                     .replace("{description}", product.getDescription() != null ? product.getDescription().trim() : "");
         } else {
+            String safeName = product.getName() != null ? product.getName().replace("`", "'") : "Sản phẩm";
             StringBuilder sb = new StringBuilder();
             sb.append("🔥 *HÀNG MỚI VỀ / VỪA NẠP THÊM KHO!* 🔥\n\n");
-            sb.append("📦 *Sản phẩm:* `").append(product.getName()).append("`\n");
+            sb.append("📦 *Sản phẩm:* `").append(safeName).append("`\n");
             sb.append("💰 *Giá bán:* `").append(priceFormatted).append("đ`\n");
             sb.append("✨ *Vừa bổ sung:* `+").append(newStockCount).append("` tài khoản có sẵn trong kho!\n");
             if (product.getDescription() != null && !product.getDescription().isBlank()) {
-                sb.append("📝 *Mô tả:* _").append(product.getDescription().trim()).append("_\n");
+                String safeDesc = sanitizeMarkdownValue(product.getDescription().trim());
+                if (safeDesc.length() > 400) {
+                    safeDesc = safeDesc.substring(0, 400) + "...";
+                }
+                if (!safeDesc.isEmpty()) {
+                    sb.append("📝 *Mô tả:* _").append(safeDesc).append("_\n");
+                }
             }
             sb.append("\n👇 *Bấm nút bên dưới để đặt mua ngay:*");
             messageText = sb.toString();
@@ -140,6 +152,10 @@ public class BroadcastService {
                     sendPhoto.setParseMode("Markdown");
                     sendPhoto.setReplyMarkup(markup);
                     result = telegramGateway.sendPhoto(sendPhoto);
+                    if (!result.isSuccess() && isMarkdownParseError(result.getErrorMessage())) {
+                        sendPhoto.setParseMode(null);
+                        result = telegramGateway.sendPhoto(sendPhoto);
+                    }
                 } else {
                     SendMessage message = new SendMessage();
                     message.setChatId(String.valueOf(chatId));
@@ -147,6 +163,10 @@ public class BroadcastService {
                     message.setParseMode("Markdown");
                     message.setReplyMarkup(markup);
                     result = telegramGateway.sendMessage(message);
+                    if (!result.isSuccess() && isMarkdownParseError(result.getErrorMessage())) {
+                        message.setParseMode(null);
+                        result = telegramGateway.sendMessage(message);
+                    }
                 }
                 if (result.isSuccess()) {
                     successCount++;
@@ -163,5 +183,23 @@ public class BroadcastService {
         }
 
         log.info("Kết thúc phát sóng hàng mới về sản phẩm [{}]: Thành công={}, Thất bại={}", product.getName(), successCount, failCount);
+    }
+
+    private static boolean isMarkdownParseError(String err) {
+        if (err == null) return false;
+        String lower = err.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("parse") || lower.contains("entities");
+    }
+
+    private static String sanitizeMarkdownValue(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if ("*_`[]".indexOf(c) < 0) {
+                sb.append(c);
+            }
+        }
+        return sb.toString().trim();
     }
 }

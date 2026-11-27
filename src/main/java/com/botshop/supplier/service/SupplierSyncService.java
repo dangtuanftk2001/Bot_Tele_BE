@@ -2,6 +2,7 @@ package com.botshop.supplier.service;
 
 import com.botshop.bot.BotConfig;
 import com.botshop.bot.BotMessageSender;
+import com.botshop.bot.BroadcastService;
 import com.botshop.notification.service.NotificationService;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
@@ -9,8 +10,8 @@ import com.botshop.supplier.client.SupplierApiClient;
 import com.botshop.supplier.dto.SupplierApiDtos;
 import com.botshop.supplier.entity.SupplierConfig;
 import com.botshop.supplier.repository.SupplierConfigRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,7 +24,6 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class SupplierSyncService {
 
     private static final long LIVE_CACHE_TTL_MS = 30_000L;
@@ -35,8 +35,40 @@ public class SupplierSyncService {
     private final NotificationService notificationService;
     private final BotMessageSender messageSender;
     private final BotConfig botConfig;
+    private final BroadcastService broadcastService;
+
+    public SupplierSyncService(SupplierConfigRepository supplierConfigRepository,
+                               ProductRepository productRepository,
+                               SupplierApiClient apiClient,
+                               SupplierPricingService pricingService,
+                               NotificationService notificationService,
+                               BotMessageSender messageSender,
+                               BotConfig botConfig) {
+        this(supplierConfigRepository, productRepository, apiClient, pricingService,
+                notificationService, messageSender, botConfig, null);
+    }
+
+    @Autowired
+    public SupplierSyncService(SupplierConfigRepository supplierConfigRepository,
+                               ProductRepository productRepository,
+                               SupplierApiClient apiClient,
+                               SupplierPricingService pricingService,
+                               NotificationService notificationService,
+                               BotMessageSender messageSender,
+                               BotConfig botConfig,
+                               @Autowired(required = false) BroadcastService broadcastService) {
+        this.supplierConfigRepository = supplierConfigRepository;
+        this.productRepository = productRepository;
+        this.apiClient = apiClient;
+        this.pricingService = pricingService;
+        this.notificationService = notificationService;
+        this.messageSender = messageSender;
+        this.botConfig = botConfig;
+        this.broadcastService = broadcastService;
+    }
 
     private record CachedProducts(Instant fetchedAt, Map<Long, SupplierApiDtos.RemoteProduct> byId) {}
+    private record RestockBroadcastTask(Product product, int addedStock, String customTemplate) {}
     private final ConcurrentHashMap<Long, CachedProducts> liveProductCache = new ConcurrentHashMap<>();
 
     public record SyncSummary(int syncedProducts, int updatedPrices, BigDecimal balanceVnd, String error) {}
@@ -76,7 +108,10 @@ public class SupplierSyncService {
                 ? probeBuffUnitCostVnd(config)
                 : null;
 
-        return applySyncResults(supplierId, remoteById, balanceBody, buffUnitCostVnd, error);
+        List<RestockBroadcastTask> restockTasks = new ArrayList<>();
+        SyncSummary summary = applySyncResults(supplierId, remoteById, balanceBody, buffUnitCostVnd, error, restockTasks);
+        triggerRestockBroadcasts(restockTasks);
+        return summary;
     }
 
     /**
@@ -151,7 +186,8 @@ public class SupplierSyncService {
                                            Map<Long, SupplierApiDtos.RemoteProduct> remoteById,
                                            SupplierApiDtos.BalanceResponse balanceBody,
                                            BigDecimal buffUnitCostVnd,
-                                           String initialError) {
+                                           String initialError,
+                                           List<RestockBroadcastTask> restockTasks) {
         SupplierConfig config = supplierConfigRepository.findById(supplierId).orElse(null);
         if (config == null) {
             return new SyncSummary(0, 0, null, "Không tìm thấy cấu hình nguồn hàng");
@@ -185,7 +221,10 @@ public class SupplierSyncService {
                 if (updatedPrice) {
                     priceChanged++;
                 }
+                int newStock = product.getStockCount() != null ? product.getStockCount() : 0;
+                boolean restockQueued = queueRestockIfEligible(config, product, oldStock, newStock, now, restockTasks);
                 boolean changed = updatedPrice
+                        || restockQueued
                         || !Objects.equals(oldStock, product.getStockCount())
                         || (oldCost == null ? product.getSupplierCostPrice() != null
                                 : (product.getSupplierCostPrice() == null || oldCost.compareTo(product.getSupplierCostPrice()) != 0))
@@ -293,12 +332,78 @@ public class SupplierSyncService {
         }
         int oldStock = product.getStockCount() != null ? product.getStockCount() : 0;
         BigDecimal oldCost = product.getSupplierCostPrice();
-        boolean priceChanged = applyRemoteProductToLocal(product, config, remote, LocalDateTime.now());
+        LocalDateTime now = LocalDateTime.now();
+        boolean priceChanged = applyRemoteProductToLocal(product, config, remote, now);
+        int newStock = product.getStockCount() != null ? product.getStockCount() : 0;
+        List<RestockBroadcastTask> restockTasks = new ArrayList<>();
+        boolean restockQueued = queueRestockIfEligible(config, product, oldStock, newStock, now, restockTasks);
         boolean changed = priceChanged
+                || restockQueued
                 || !Objects.equals(oldStock, product.getStockCount())
                 || (oldCost == null ? product.getSupplierCostPrice() != null
                         : (product.getSupplierCostPrice() == null || oldCost.compareTo(product.getSupplierCostPrice()) != 0));
-        return changed ? productRepository.save(product) : product;
+        Product result = changed ? productRepository.save(product) : product;
+        triggerRestockBroadcasts(restockTasks);
+        return result;
+    }
+
+    private boolean queueRestockIfEligible(SupplierConfig config,
+                                           Product product,
+                                           int oldStock,
+                                           int newStock,
+                                           LocalDateTime now,
+                                           List<RestockBroadcastTask> restockTasks) {
+        if (broadcastService == null || restockTasks == null || config == null || product == null) {
+            return false;
+        }
+        if (!Boolean.TRUE.equals(config.getIsActive()) || !Boolean.TRUE.equals(config.getRestockBroadcastEnabled())) {
+            return false;
+        }
+        if (!Boolean.TRUE.equals(product.getIsActive()) || newStock <= oldStock) {
+            return false;
+        }
+        if (product.getCategory() != null) {
+            try {
+                if (!Boolean.TRUE.equals(product.getCategory().getIsActive())) {
+                    return false;
+                }
+            } catch (Exception ignored) {
+                // Tránh LazyInitializationException nếu product được truyền từ luồng ngoài session Hibernate
+            }
+        }
+        if (product.getPrice() == null || product.getPrice().signum() <= 0) {
+            return false;
+        }
+        int cooldownMin = (config.getRestockCooldownMinutes() != null && config.getRestockCooldownMinutes() >= 0)
+                ? config.getRestockCooldownMinutes()
+                : 30;
+        if (cooldownMin > 0
+                && product.getLastRestockNotifiedAt() != null
+                && product.getLastRestockNotifiedAt().isAfter(now.minusMinutes(cooldownMin))) {
+            return false;
+        }
+        product.setLastRestockNotifiedAt(now);
+        String customTpl = config.getRestockBroadcastTemplate();
+        restockTasks.add(new RestockBroadcastTask(
+                product,
+                newStock - oldStock,
+                customTpl != null && !customTpl.isBlank() ? customTpl : null));
+        return true;
+    }
+
+    private void triggerRestockBroadcasts(List<RestockBroadcastTask> restockTasks) {
+        if (broadcastService == null || restockTasks == null || restockTasks.isEmpty()) {
+            return;
+        }
+        for (RestockBroadcastTask task : restockTasks) {
+            try {
+                log.info("Kích hoạt phát sóng hàng mới về từ nguồn API cho sản phẩm #{} ({}): +{}",
+                        task.product().getId(), task.product().getName(), task.addedStock());
+                broadcastService.sendProductStockNotification(task.product(), task.addedStock(), task.customTemplate());
+            } catch (Exception e) {
+                log.warn("Lỗi phát sóng hàng mới về cho sản phẩm #{}: {}", task.product().getId(), e.getMessage());
+            }
+        }
     }
 
     public SupplierApiDtos.RemoteProduct fetchRemoteProduct(SupplierConfig config, Long externalProductId, boolean bypassCache) {

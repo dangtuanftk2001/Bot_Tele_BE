@@ -124,6 +124,55 @@ public class SupplierPricingService {
     }
 
     /**
+     * Tính đơn giá bán tự động cho 1B token dựa trên giá gốc nguồn (buffUnitCostVnd)
+     * và công thức cộng lãi Admin đã cài đặt.
+     * - PER_BILLION: unitCost + buffMarkupValue (VD: 1,500 + 5,000 = 6,500đ/1B)
+     * - PERCENT: unitCost * (1 + buffMarkupValue / 100)
+     * - FIXED_PER_ORDER: đơn giá cơ bản 1B = unitCost (cộng phí cố định mỗi đơn)
+     */
+    public BigDecimal calculateBuffDisplayUnitPriceVnd(SupplierConfig supplier) {
+        if (supplier == null || supplier.getBuffUnitCostVnd() == null || supplier.getBuffUnitCostVnd().signum() <= 0) {
+            return null;
+        }
+        BigDecimal unitCost = supplier.getBuffUnitCostVnd();
+        String mode = supplier.getBuffPricingMode() != null ? supplier.getBuffPricingMode() : "PER_BILLION";
+        BigDecimal markup = nonNegative(supplier.getBuffMarkupValue());
+
+        if ("FIXED_PER_ORDER".equalsIgnoreCase(mode)) {
+            return unitCost.setScale(0, RoundingMode.CEILING);
+        }
+        if ("PERCENT".equalsIgnoreCase(mode)) {
+            BigDecimal multiplier = BigDecimal.ONE.add(
+                    markup.divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP));
+            return unitCost.multiply(multiplier).setScale(0, RoundingMode.CEILING);
+        }
+        // PER_BILLION
+        return unitCost.add(markup).setScale(0, RoundingMode.CEILING);
+    }
+
+    /**
+     * Tạo nhãn giá tự động hiển thị trên nút Telegram Bot & tin nhắn hướng dẫn Buff Token (VD: "6,500đ/1B").
+     * Hoàn toàn tự động theo giá nguồn + lãi Admin đã set; trả null nếu chưa đồng bộ được giá nguồn.
+     */
+    public String formatBuffDisplayPriceLabel(SupplierConfig supplier) {
+        BigDecimal unitSell = calculateBuffDisplayUnitPriceVnd(supplier);
+        if (unitSell == null || unitSell.signum() <= 0) {
+            return null;
+        }
+        String mode = supplier.getBuffPricingMode() != null ? supplier.getBuffPricingMode() : "PER_BILLION";
+        if ("FIXED_PER_ORDER".equalsIgnoreCase(mode)) {
+            BigDecimal effectiveFee = nonNegative(supplier.getBuffMarkupValue())
+                    .max(nonNegative(supplier.getBuffMinProfit()))
+                    .setScale(0, RoundingMode.CEILING);
+            if (effectiveFee.signum() > 0) {
+                return String.format(java.util.Locale.US, "%,dđ/1B + %,dđ/đơn",
+                        unitSell.longValue(), effectiveFee.longValue());
+            }
+        }
+        return String.format(java.util.Locale.US, "%,dđ/1B", unitSell.longValue());
+    }
+
+    /**
      * Kiểm tra giá nguồn có bị tăng vượt mức cho phép hay không.
      * - BLOCK_ON_ANY_INCREASE: chặn nếu giá nguồn mới > giá nguồn lúc đặt HOẶC > giá bán cho khách.
      * - BLOCK_ON_LOSS: chỉ chặn nếu giá nguồn mới > giá bán cho khách.

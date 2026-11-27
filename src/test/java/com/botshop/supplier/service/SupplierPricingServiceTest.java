@@ -96,4 +96,44 @@ class SupplierPricingServiceTest {
         // Giá nguồn không đổi -> cho qua
         assertFalse(service.isPriceIncreaseBlocked(strict, new BigDecimal("20000"), new BigDecimal("20000"), new BigDecimal("27000")));
     }
+
+    @Test
+    void buffDisplayPriceLabelAutoCalculatesFromUnitCostAndMarkup() {
+        // 1. PER_BILLION: nguồn 1,500đ/1B + lãi 5,000đ/1B -> tự hiển thị 6,500đ/1B
+        SupplierConfig perB = SupplierConfig.builder()
+                .buffUnitCostVnd(new BigDecimal("1500"))
+                .buffPricingMode("PER_BILLION")
+                .buffMarkupValue(new BigDecimal("5000"))
+                .buffMinProfit(new BigDecimal("2000"))
+                .build();
+        assertEquals(new BigDecimal("6500"), service.calculateBuffDisplayUnitPriceVnd(perB));
+        assertEquals("6,500đ/1B", service.formatBuffDisplayPriceLabel(perB));
+
+        // 2. PERCENT: nguồn 1,500đ/1B + 20% -> 1,800đ/1B
+        SupplierConfig pct = SupplierConfig.builder()
+                .buffUnitCostVnd(new BigDecimal("1500"))
+                .buffPricingMode("PERCENT")
+                .buffMarkupValue(new BigDecimal("20"))
+                .build();
+        assertEquals(new BigDecimal("1800"), service.calculateBuffDisplayUnitPriceVnd(pct));
+        assertEquals("1,800đ/1B", service.formatBuffDisplayPriceLabel(pct));
+
+        // 3. FIXED_PER_ORDER: nguồn 1,500đ/1B + 5,000đ/đơn
+        SupplierConfig perOrder = SupplierConfig.builder()
+                .buffUnitCostVnd(new BigDecimal("1500"))
+                .buffPricingMode("FIXED_PER_ORDER")
+                .buffMarkupValue(new BigDecimal("5000"))
+                .buffMinProfit(new BigDecimal("2000"))
+                .build();
+        assertEquals("1,500đ/1B + 5,000đ/đơn", service.formatBuffDisplayPriceLabel(perOrder));
+
+        // 4. Chưa đồng bộ giá nguồn -> null (không hiển thị nhãn giả)
+        SupplierConfig unsynced = SupplierConfig.builder()
+                .buffPricingMode("PER_BILLION")
+                .buffMarkupValue(new BigDecimal("5000"))
+                .buffPriceLabel("legacy-text")
+                .build();
+        assertNull(service.calculateBuffDisplayUnitPriceVnd(unsynced));
+        assertNull(service.formatBuffDisplayPriceLabel(unsynced));
+    }
 }

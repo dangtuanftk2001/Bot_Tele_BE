@@ -123,4 +123,48 @@ class ProductBotHandlerMenuMessageTest {
         verify(messageSender).editMessage(eq(sender), eq(12345L), eq(100L),
                 eq("📦 Sản phẩm thuộc *MuseAI Pro*:"), any());
     }
+
+    @Test
+    @DisplayName("Nút Buff Token trong danh mục tự hiển thị đơn giá = giá nguồn + lãi đã set (VD: 1500 + 5000 = 6,500đ/1B)")
+    void handleCategoryCallback_showsAutoCalculatedBuffButtonPrice() {
+        com.botshop.supplier.repository.SupplierConfigRepository supplierRepo =
+                mock(com.botshop.supplier.repository.SupplierConfigRepository.class);
+        com.botshop.supplier.service.SupplierPricingService pricingService =
+                new com.botshop.supplier.service.SupplierPricingService();
+
+        ProductBotHandler buffHandler = new ProductBotHandler(
+                categoryRepository,
+                productRepository,
+                productService,
+                messageSender,
+                sessionService,
+                null,
+                supplierRepo,
+                botConfig,
+                pricingService
+        );
+
+        com.botshop.supplier.entity.SupplierConfig supplier = com.botshop.supplier.entity.SupplierConfig.builder()
+                .id(1L)
+                .isActive(true)
+                .apiKeyEncrypted("enc")
+                .buffEnabled(true)
+                .buffCategoryId(5L)
+                .buffUnitCostVnd(new BigDecimal("1500"))
+                .buffPricingMode("PER_BILLION")
+                .buffMarkupValue(new BigDecimal("5000"))
+                .build();
+
+        when(productRepository.findByCategoryIdAndIsActiveTrue(5L)).thenReturn(List.of());
+        when(supplierRepo.findFirstByIsActiveTrueOrderByIdAsc()).thenReturn(Optional.of(supplier));
+
+        buffHandler.handleCategorySelection(sender, 12345L, 200L, "C_5");
+
+        ArgumentCaptor<org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup> markupCaptor =
+                ArgumentCaptor.forClass(org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup.class);
+        verify(messageSender).editMessage(eq(sender), eq(12345L), eq(200L), any(), markupCaptor.capture());
+
+        String firstBtnText = markupCaptor.getValue().getKeyboard().get(0).get(0).getText();
+        assertEquals("⚡ Buff Token Muse AI - 6,500đ/1B", firstBtnText);
+    }
 }

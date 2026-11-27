@@ -182,6 +182,13 @@ public class SupplierAdminService {
                 config.setLastUsdtVndRate(b.getUsdtVnd());
                 config.setLastRemoteUsername(b.getUsername());
                 config.setLastBalanceCheckedAt(LocalDateTime.now());
+                if (Boolean.TRUE.equals(config.getBuffEnabled())) {
+                    BigDecimal buffUnitCost = syncService.probeBuffUnitCostVnd(config);
+                    if (buffUnitCost != null && buffUnitCost.signum() > 0) {
+                        config.setBuffUnitCostVnd(buffUnitCost);
+                        config.setBuffCostSyncedAt(LocalDateTime.now());
+                    }
+                }
                 supplierConfigRepository.save(config);
             }
             return SupplierAdminDtos.TestConnectionResponse.builder()
@@ -336,6 +343,16 @@ public class SupplierAdminService {
                 .build();
     }
 
+    public SupplierAdminDtos.SupplierConfigResponse refreshBuffUnitCostIfNeeded(Long supplierId, boolean force) {
+        SupplierConfig config = supplierConfigRepository.findById(supplierId).orElse(null);
+        if (config != null && Boolean.TRUE.equals(config.getBuffEnabled())
+                && config.getApiKeyEncrypted() != null && !config.getApiKeyEncrypted().isBlank()
+                && (force || config.getBuffUnitCostVnd() == null || config.getBuffUnitCostVnd().signum() <= 0)) {
+            syncService.syncBuffUnitCostOnly(config.getId());
+        }
+        return getDefaultConfigResponse();
+    }
+
     private SupplierAdminDtos.SupplierConfigResponse toResponse(SupplierConfig c) {
         boolean configured = c.getApiKeyEncrypted() != null && !c.getApiKeyEncrypted().isBlank();
         String masked = null;
@@ -372,6 +389,10 @@ public class SupplierAdminService {
                 .buffEnabled(c.getBuffEnabled())
                 .buffCategoryId(c.getBuffCategoryId())
                 .buffPriceLabel(c.getBuffPriceLabel())
+                .buffUnitCostVnd(c.getBuffUnitCostVnd())
+                .buffCostSyncedAt(c.getBuffCostSyncedAt())
+                .buffAutoUnitSellPriceVnd(pricingService.calculateBuffDisplayUnitPriceVnd(c))
+                .buffAutoPriceLabel(pricingService.formatBuffDisplayPriceLabel(c))
                 .buffPricingMode(c.getBuffPricingMode())
                 .buffMarkupValue(c.getBuffMarkupValue())
                 .buffMinProfit(c.getBuffMinProfit())

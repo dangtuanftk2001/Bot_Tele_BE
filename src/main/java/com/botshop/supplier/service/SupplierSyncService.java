@@ -72,13 +72,85 @@ public class SupplierSyncService {
             error = "Lỗi kiểm tra số dư: " + (balRes.errorMessage() != null ? balRes.errorMessage() : "Không rõ");
         }
 
-        return applySyncResults(supplierId, remoteById, balanceBody, error);
+        BigDecimal buffUnitCostVnd = Boolean.TRUE.equals(config.getBuffEnabled())
+                ? probeBuffUnitCostVnd(config)
+                : null;
+
+        return applySyncResults(supplierId, remoteById, balanceBody, buffUnitCostVnd, error);
+    }
+
+    /**
+     * Truy vấn đơn giá gốc Buff Token Muse AI cho 1B (VNĐ) qua /api/buff/check (chỉ báo giá, không trừ tiền).
+     * Nếu 1B không hợp lệ sẽ tự thử 10B rồi chia đều.
+     */
+    public BigDecimal probeBuffUnitCostVnd(SupplierConfig config) {
+        if (config == null || config.getApiKeyEncrypted() == null || config.getApiKeyEncrypted().isBlank()) {
+            return null;
+        }
+        BigDecimal unitCost = probeBuffWithOrderText(config, "ABBADJ 1", 1);
+        if (unitCost != null) {
+            return unitCost;
+        }
+        return probeBuffWithOrderText(config, "ABBADJ 10", 10);
+    }
+
+    private BigDecimal probeBuffWithOrderText(SupplierConfig config, String ordersText, int fallbackQty) {
+        try {
+            SupplierApiClient.HttpCallResult<SupplierApiDtos.BuffCheckResponse> res =
+                    apiClient.checkBuffOrder(config, ordersText);
+            if (!res.is2xx() || res.body() == null || !res.body().isSuccess()) {
+                return null;
+            }
+            BigDecimal totalCost = res.body().getSellPriceVnd();
+            if (totalCost == null || totalCost.signum() <= 0) {
+                return null;
+            }
+            int totalB = 0;
+            if (res.body().getOrdersBreakdown() != null) {
+                for (SupplierApiDtos.BuffBreakdownItem item : res.body().getOrdersBreakdown()) {
+                    if (Boolean.TRUE.equals(item.getValid()) && item.getQuantityB() != null && item.getQuantityB() > 0) {
+                        totalB += item.getQuantityB();
+                    }
+                }
+            }
+            int divisor = totalB > 0 ? totalB : fallbackQty;
+            return totalCost.divide(BigDecimal.valueOf(divisor), 2, java.math.RoundingMode.HALF_UP);
+        } catch (Exception e) {
+            log.debug("Probe buff unit cost ({}) failed: {}", ordersText, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Đồng bộ nhanh giá gốc Buff Token 1B ngoài DB transaction và lưu cache vào supplier_config.
+     */
+    public BigDecimal syncBuffUnitCostOnly(Long supplierId) {
+        SupplierConfig config = supplierConfigRepository.findById(supplierId).orElse(null);
+        if (config == null || !Boolean.TRUE.equals(config.getBuffEnabled())
+                || config.getApiKeyEncrypted() == null || config.getApiKeyEncrypted().isBlank()) {
+            return null;
+        }
+        BigDecimal unitCost = probeBuffUnitCostVnd(config);
+        if (unitCost != null && unitCost.signum() > 0) {
+            saveBuffUnitCost(supplierId, unitCost);
+        }
+        return unitCost;
+    }
+
+    @Transactional
+    protected void saveBuffUnitCost(Long supplierId, BigDecimal unitCost) {
+        supplierConfigRepository.findById(supplierId).ifPresent(cfg -> {
+            cfg.setBuffUnitCostVnd(unitCost);
+            cfg.setBuffCostSyncedAt(LocalDateTime.now());
+            supplierConfigRepository.save(cfg);
+        });
     }
 
     @Transactional
     protected SyncSummary applySyncResults(Long supplierId,
                                            Map<Long, SupplierApiDtos.RemoteProduct> remoteById,
                                            SupplierApiDtos.BalanceResponse balanceBody,
+                                           BigDecimal buffUnitCostVnd,
                                            String initialError) {
         SupplierConfig config = supplierConfigRepository.findById(supplierId).orElse(null);
         if (config == null) {
@@ -128,6 +200,12 @@ public class SupplierSyncService {
 
         BigDecimal balanceVnd = config.getLastBalanceVnd();
         boolean shouldSendLowBalanceAlert = false;
+        boolean configDirty = false;
+        if (buffUnitCostVnd != null && buffUnitCostVnd.signum() > 0) {
+            config.setBuffUnitCostVnd(buffUnitCostVnd);
+            config.setBuffCostSyncedAt(now);
+            configDirty = true;
+        }
         if (balanceBody != null) {
             balanceVnd = balanceBody.getBalanceVnd();
             config.setLastBalanceVnd(balanceBody.getBalanceVnd());
@@ -149,6 +227,9 @@ public class SupplierSyncService {
             } else if (balanceVnd != null && threshold != null && balanceVnd.compareTo(threshold) >= 0) {
                 config.setLowBalanceAlertedAt(null);
             }
+            configDirty = true;
+        }
+        if (configDirty) {
             supplierConfigRepository.save(config);
         }
 

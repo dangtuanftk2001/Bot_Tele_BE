@@ -28,7 +28,13 @@ public class SupplierAdminController {
             @RequestBody SupplierAdminDtos.SupplierConfigUpdateRequest request,
             Authentication authentication) {
         String adminUsername = authentication != null ? authentication.getName() : "ADMIN";
-        return ResponseEntity.ok(supplierAdminService.updateDefaultConfig(request, adminUsername));
+        SupplierAdminDtos.SupplierConfigResponse saved = supplierAdminService.updateDefaultConfig(request, adminUsername);
+        boolean apiKeyUpdated = request != null && request.getApiKey() != null && !request.getApiKey().isBlank();
+        if (Boolean.TRUE.equals(saved.getBuffEnabled()) && saved.isApiKeyConfigured()
+                && (saved.getBuffUnitCostVnd() == null || apiKeyUpdated)) {
+            saved = supplierAdminService.refreshBuffUnitCostIfNeeded(saved.getId(), apiKeyUpdated);
+        }
+        return ResponseEntity.ok(saved);
     }
 
     @PostMapping("/test-connection")

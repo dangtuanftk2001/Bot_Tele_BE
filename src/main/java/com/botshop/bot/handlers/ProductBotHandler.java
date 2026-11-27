@@ -37,16 +37,17 @@ public class ProductBotHandler {
     private final com.botshop.supplier.service.SupplierSyncService supplierSyncService;
     private final com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository;
     private final BotConfig botConfig;
+    private final com.botshop.supplier.service.SupplierPricingService supplierPricingService;
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
             ProductService productService, BotMessageSender messageSender, BotSessionService sessionService) {
-        this(categoryRepository, productRepository, productService, messageSender, sessionService, null, null, null);
+        this(categoryRepository, productRepository, productService, messageSender, sessionService, null, null, null, null);
     }
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
             ProductService productService, BotMessageSender messageSender, BotSessionService sessionService,
             com.botshop.supplier.service.SupplierSyncService supplierSyncService) {
-        this(categoryRepository, productRepository, productService, messageSender, sessionService, supplierSyncService, null, null);
+        this(categoryRepository, productRepository, productService, messageSender, sessionService, supplierSyncService, null, null, null);
     }
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
@@ -54,7 +55,16 @@ public class ProductBotHandler {
             com.botshop.supplier.service.SupplierSyncService supplierSyncService,
             com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository) {
         this(categoryRepository, productRepository, productService, messageSender, sessionService,
-                supplierSyncService, supplierConfigRepository, null);
+                supplierSyncService, supplierConfigRepository, null, null);
+    }
+
+    public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
+            ProductService productService, BotMessageSender messageSender, BotSessionService sessionService,
+            com.botshop.supplier.service.SupplierSyncService supplierSyncService,
+            com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository,
+            BotConfig botConfig) {
+        this(categoryRepository, productRepository, productService, messageSender, sessionService,
+                supplierSyncService, supplierConfigRepository, botConfig, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -65,7 +75,9 @@ public class ProductBotHandler {
             @org.springframework.beans.factory.annotation.Autowired(required = false)
             com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository,
             @org.springframework.beans.factory.annotation.Autowired(required = false)
-            BotConfig botConfig) {
+            BotConfig botConfig,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            com.botshop.supplier.service.SupplierPricingService supplierPricingService) {
         this.categoryRepository = categoryRepository;
         this.productRepository = productRepository;
         this.productService = productService;
@@ -74,6 +86,7 @@ public class ProductBotHandler {
         this.supplierSyncService = supplierSyncService;
         this.supplierConfigRepository = supplierConfigRepository;
         this.botConfig = botConfig;
+        this.supplierPricingService = supplierPricingService;
     }
 
     private String resolveCategoryMenuText() {
@@ -195,7 +208,7 @@ public class ProductBotHandler {
                     : null;
             var activeSupplier = resolveActiveBuffSupplierForCategory(categoryId, preloadedCategory);
             boolean includeBuff = activeSupplier != null;
-            String buffPriceLabel = activeSupplier != null ? activeSupplier.getBuffPriceLabel() : null;
+            String buffPriceLabel = resolveBuffButtonPriceLabel(activeSupplier);
             InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, categoryId,
                     productService::getAvailableStock, includeBuff, buffPriceLabel);
             if (products.isEmpty() && !includeBuff) {
@@ -207,6 +220,13 @@ public class ProductBotHandler {
                         markup);
             }
         }
+    }
+
+    private String resolveBuffButtonPriceLabel(com.botshop.supplier.entity.SupplierConfig activeSupplier) {
+        if (activeSupplier == null || supplierPricingService == null) {
+            return null;
+        }
+        return supplierPricingService.formatBuffDisplayPriceLabel(activeSupplier);
     }
 
     private com.botshop.supplier.entity.SupplierConfig resolveActiveBuffSupplierForCategory(

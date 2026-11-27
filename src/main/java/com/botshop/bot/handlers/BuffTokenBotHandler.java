@@ -84,8 +84,9 @@ public class BuffTokenBotHandler {
         row.add(cancelBtn);
         markup.setKeyboard(List.of(row));
 
-        String priceInfo = (supplier.getBuffPriceLabel() != null && !supplier.getBuffPriceLabel().isBlank())
-                ? "💰 *Giá tham khảo:* *" + supplier.getBuffPriceLabel().trim() + "*\n\n"
+        String autoPriceLabel = supplierPricingService.formatBuffDisplayPriceLabel(supplier);
+        String priceInfo = (autoPriceLabel != null && !autoPriceLabel.isBlank())
+                ? "💰 *Đơn giá hiện tại:* *" + autoPriceLabel + "*\n\n"
                 : "";
 
         String guide = "⚡ *BUFF TOKEN MUSE AI*\n\n"
@@ -158,6 +159,7 @@ public class BuffTokenBotHandler {
         }
 
         BigDecimal supplierCostVnd = body.getSellPriceVnd();
+        updateCachedBuffUnitCost(supplier, supplierCostVnd, totalBillions);
         BigDecimal customerPriceVnd = supplierPricingService.calculateBuffSellPrice(supplier, supplierCostVnd, totalBillions);
         if (customerPriceVnd == null || customerPriceVnd.signum() <= 0) {
             messageSender.sendMessageToUser(sender, chatId, "❌ Không tính được giá đơn hàng. Vui lòng thử lại sau.");
@@ -346,6 +348,24 @@ public class BuffTokenBotHandler {
                 "ORDER",
                 order.getOrderCode()
         );
+    }
+
+    private void updateCachedBuffUnitCost(SupplierConfig supplier, BigDecimal totalCostVnd, int totalBillions) {
+        if (supplier == null || totalCostVnd == null || totalCostVnd.signum() <= 0 || totalBillions <= 0) {
+            return;
+        }
+        try {
+            BigDecimal liveUnitCost = totalCostVnd.divide(
+                    BigDecimal.valueOf(totalBillions), 2, java.math.RoundingMode.HALF_UP);
+            BigDecimal current = supplier.getBuffUnitCostVnd();
+            if (current == null || current.compareTo(liveUnitCost) != 0) {
+                supplier.setBuffUnitCostVnd(liveUnitCost);
+                supplier.setBuffCostSyncedAt(java.time.LocalDateTime.now());
+                supplierConfigRepository.save(supplier);
+            }
+        } catch (Exception e) {
+            log.debug("Không thể cập nhật cache buffUnitCostVnd: {}", e.getMessage());
+        }
     }
 
     private void ensureCustomerExists(long chatId, Update update) {

@@ -100,9 +100,17 @@ public class SupplierConfig {
     @Column(name = "buff_category_id")
     private Long buffCategoryId;
 
-    /** Nhãn giá hiển thị trên nút và tin nhắn hướng dẫn (VD: "3,000đ/1B") */
+    /** Nhãn giá hiển thị trên nút và tin nhắn hướng dẫn (legacy, hiện tính tự động từ buffUnitCostVnd + công thức lãi) */
     @Column(name = "buff_price_label", length = 100)
     private String buffPriceLabel;
+
+    /** Giá gốc bên nguồn cho 1B token (VNĐ), tự động đồng bộ từ /api/buff/check */
+    @Column(name = "buff_unit_cost_vnd", precision = 19, scale = 2)
+    private BigDecimal buffUnitCostVnd;
+
+    /** Thời điểm gần nhất đồng bộ giá gốc Buff Token từ nguồn */
+    @Column(name = "buff_cost_synced_at")
+    private LocalDateTime buffCostSyncedAt;
 
     /** PER_BILLION | FIXED_PER_ORDER | PERCENT */
     @Builder.Default

@@ -39,6 +39,10 @@ public final class SupplierAdminDtos {
         private Boolean buffEnabled;
         private Long buffCategoryId;
         private String buffPriceLabel;
+        private BigDecimal buffUnitCostVnd;
+        private LocalDateTime buffCostSyncedAt;
+        private BigDecimal buffAutoUnitSellPriceVnd;
+        private String buffAutoPriceLabel;
         private String buffPricingMode;
         private BigDecimal buffMarkupValue;
         private BigDecimal buffMinProfit;

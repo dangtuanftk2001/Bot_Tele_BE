@@ -15,6 +15,7 @@ public class MenuBuilder {
     public static final String BUFF_TOKEN_CALLBACK = "BUFF_TOKEN_START";
 
     /** Bộ Custom Emoji ID chuẩn dùng cho toàn bộ nút inline và nội dung tin nhắn trên Bot. */
+    public static final String EMOJI_LOGO = "6075364830854783181";
     public static final String EMOJI_NOTIFY = "5864125355551364392";
     public static final String EMOJI_PRICE = "5197434882321567830";
     public static final String EMOJI_ADD = "5443127283898405358";

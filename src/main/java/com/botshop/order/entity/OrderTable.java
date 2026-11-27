@@ -113,6 +113,9 @@ public class OrderTable {
     @Column(name = "supplier_cost_total", precision = 19, scale = 2)
     private BigDecimal supplierCostTotal;
 
+    @Column(name = "cost_total", precision = 19, scale = 2)
+    private BigDecimal costTotal;
+
     @Column(name = "external_order_ref", length = 100)
     private String externalOrderRef;
 

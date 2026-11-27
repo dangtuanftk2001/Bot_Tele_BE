@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -55,11 +56,16 @@ public class AccountImportService {
 
     @Transactional
     public AccountImportLog importFromExcel(Long productId, MultipartFile file, String username, Boolean notifyCustomers) throws Exception {
-        return importFromExcel(productId, file, username, notifyCustomers, null);
+        return importFromExcel(productId, file, username, notifyCustomers, null, null);
     }
 
     @Transactional
     public AccountImportLog importFromExcel(Long productId, MultipartFile file, String username, Boolean notifyCustomers, String customMessage) throws Exception {
+        return importFromExcel(productId, file, username, notifyCustomers, customMessage, null);
+    }
+
+    @Transactional
+    public AccountImportLog importFromExcel(Long productId, MultipartFile file, String username, Boolean notifyCustomers, String customMessage, BigDecimal costPrice) throws Exception {
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new RuntimeException("Product not found"));
 
@@ -98,6 +104,7 @@ public class AccountImportService {
         int errorCount = 0;
         Set<String> batchFingerprints = new HashSet<>();
         List<Account> accountsToSave = new ArrayList<>();
+        BigDecimal effectiveCostPrice = AccountService.resolveEffectiveCostPrice(costPrice, product);
 
         for (int i = 0; i < accountDataList.size(); i++) {
             List<String> data = accountDataList.get(i);
@@ -121,6 +128,7 @@ public class AccountImportService {
                     .status("AVAILABLE")
                     .importSource("EXCEL")
                     .importLog(log)
+                    .costPrice(effectiveCostPrice)
                     .build());
             successCount++;
         }

@@ -234,6 +234,9 @@ public class ProductService {
         product.setSlug(productDto.getSlug());
         product.setDescription(productDto.getDescription());
         product.setPrice(productDto.getPrice());
+        if (currentUserIsAdmin()) {
+            product.setCostPrice(productDto.getCostPrice());
+        }
         product.setImageUrl(productDto.getImageUrl());
         product.setIconCustomEmojiId(com.botshop.bot.BotEmojiUtil.normalizeStoredIcon(productDto.getIconCustomEmojiId()));
 
@@ -346,6 +349,7 @@ public class ProductService {
         dto.setSlug(product.getSlug());
         dto.setDescription(product.getDescription());
         dto.setPrice(product.getPrice());
+        dto.setCostPrice(product.getCostPrice());
         dto.setImageUrl(product.getImageUrl());
         dto.setIconCustomEmojiId(product.getIconCustomEmojiId());
         dto.setIsActive(product.getIsActive());
@@ -381,6 +385,7 @@ public class ProductService {
                 .slug(dto.getSlug())
                 .description(dto.getDescription())
                 .price(dto.getPrice())
+                .costPrice(dto.getCostPrice())
                 .imageUrl(dto.getImageUrl())
                 .iconCustomEmojiId(com.botshop.bot.BotEmojiUtil.normalizeStoredIcon(dto.getIconCustomEmojiId()))
                 .isActive(dto.getIsActive() != null ? dto.getIsActive() : true)

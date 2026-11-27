@@ -16,6 +16,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.math.BigDecimal;
+
 @RestController
 @RequestMapping("/api/v1/accounts")
 @PreAuthorize("hasAnyAuthority('ADMIN', 'STAFF')")
@@ -57,10 +59,14 @@ public class AccountController {
                                              @RequestParam("file") MultipartFile file,
                                              @RequestParam(value = "notifyCustomers", defaultValue = "false") Boolean notifyCustomers,
                                              @RequestParam(value = "customMessage", required = false) String customMessage,
+                                             @RequestParam(value = "costPrice", required = false) BigDecimal costPrice,
                                              Authentication authentication) {
+        if (costPrice != null && costPrice.signum() < 0) {
+            return ResponseEntity.badRequest().body(java.util.Collections.singletonMap("error", "Giá vốn không được âm"));
+        }
         try {
             String username = authentication.getName();
-            AccountImportLog log = accountImportService.importFromExcel(productId, file, username, notifyCustomers, customMessage);
+            AccountImportLog log = accountImportService.importFromExcel(productId, file, username, notifyCustomers, customMessage, costPrice);
             return ResponseEntity.ok(log);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(java.util.Collections.singletonMap("error", "Import failed: " + e.getMessage()));

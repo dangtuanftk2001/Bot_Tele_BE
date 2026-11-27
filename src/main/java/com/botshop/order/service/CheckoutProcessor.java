@@ -172,15 +172,35 @@ public class CheckoutProcessor {
             if (availableAccounts.size() < quantity) {
                 throw new RuntimeException("Sản phẩm không đủ tài khoản khả dụng");
             }
+            BigDecimal itemCostTotal = BigDecimal.ZERO;
+            boolean hasKnownCost = false;
             for (Account acc : availableAccounts) {
                 acc.setStatus("RESERVED");
                 acc.setOrderItem(item);
+                BigDecimal unitCost = acc.getCostPrice() != null ? acc.getCostPrice() : product.getCostPrice();
+                if (unitCost != null) {
+                    itemCostTotal = itemCostTotal.add(unitCost);
+                    hasKnownCost = true;
+                }
             }
             accountRepository.flush();
+            if (hasKnownCost) {
+                item.setCostTotal(itemCostTotal);
+                orderItemRepository.save(item);
+                order.setCostTotal(itemCostTotal);
+                orderRepository.save(order);
+            }
         } else if ("MANUAL".equalsIgnoreCase(product.getDeliveryMode())) {
             int updated = productRepository.reserveManualStock(productId, quantity);
             if (updated <= 0) {
                 throw new RuntimeException("Sản phẩm không đủ tồn kho khả dụng");
+            }
+            if (product.getCostPrice() != null) {
+                BigDecimal manualCost = product.getCostPrice().multiply(BigDecimal.valueOf(quantity));
+                item.setCostTotal(manualCost);
+                orderItemRepository.save(item);
+                order.setCostTotal(manualCost);
+                orderRepository.save(order);
             }
         } else if ("EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())) {
             if (quantity > 100) {

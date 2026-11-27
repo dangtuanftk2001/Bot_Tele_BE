@@ -45,6 +45,10 @@ public class Product {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal price;
 
+    /** Giá vốn mặc định cho hàng kho nhà (AUTO / MANUAL), tính theo VNĐ / đơn vị. */
+    @Column(name = "cost_price", precision = 19, scale = 2)
+    private BigDecimal costPrice;
+
     private String imageUrl;
 
     /** ID custom emoji dùng làm icon của nút sản phẩm trên bot (Bot API 9.4). */

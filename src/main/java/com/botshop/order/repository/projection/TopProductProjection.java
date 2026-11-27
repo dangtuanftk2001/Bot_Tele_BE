@@ -7,4 +7,5 @@ public interface TopProductProjection {
     String getProductName();
     Long getQuantity();
     BigDecimal getRevenue();
+    BigDecimal getCost();
 }

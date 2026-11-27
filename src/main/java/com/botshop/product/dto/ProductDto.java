@@ -33,6 +33,11 @@ public class ProductDto {
     @Digits(integer = 17, fraction = 0, message = "Giá bán phải là số đồng nguyên và không vượt giới hạn cho phép")
     private BigDecimal price;
 
+    /** Giá vốn mặc định cho sản phẩm kho nhà (VNĐ / tài khoản). Có thể để trống. */
+    @PositiveOrZero(message = "Giá vốn không được là số âm")
+    @Digits(integer = 17, fraction = 2, message = "Giá vốn không hợp lệ")
+    private BigDecimal costPrice;
+
     private String imageUrl;
 
     /** ID custom emoji làm icon nút sản phẩm trên bot. Để trống nếu chưa có. */

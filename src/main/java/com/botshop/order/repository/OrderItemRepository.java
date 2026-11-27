@@ -36,7 +36,8 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
 
     boolean existsByProductId(Long productId);
 
-    @Query("SELECT oi.product.id as productId, oi.product.name as productName, SUM(oi.quantity) as quantity, SUM(oi.subtotal) as revenue " +
+    @Query("SELECT oi.product.id as productId, oi.product.name as productName, SUM(oi.quantity) as quantity, SUM(oi.subtotal) as revenue, " +
+           "COALESCE(SUM(COALESCE(oi.costTotal, 0)), 0) as cost " +
            "FROM OrderItem oi JOIN oi.order o " +
            "WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses " +
            "GROUP BY oi.product.id, oi.product.name " +
@@ -63,6 +64,14 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
             @Param("end") java.time.LocalDateTime end,
             @Param("statuses") java.util.Collection<String> statuses);
 
+    @Query("SELECT COALESCE(SUM(COALESCE(oi.costTotal, 0)), 0) FROM OrderItem oi JOIN oi.order o " +
+           "WHERE oi.product.id = :productId AND o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
+    java.math.BigDecimal sumCostByProductBetween(
+            @Param("productId") Long productId,
+            @Param("start") java.time.LocalDateTime start,
+            @Param("end") java.time.LocalDateTime end,
+            @Param("statuses") java.util.Collection<String> statuses);
+
     @Query("SELECT COUNT(DISTINCT o.id) FROM OrderItem oi JOIN oi.order o " +
            "WHERE oi.product.id = :productId AND o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
     Long countOrdersByProductBetween(
@@ -72,7 +81,9 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
             @Param("statuses") java.util.Collection<String> statuses);
 
     @Query(value = "SELECT DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%H:00') AS bucketKey, " +
-                   "COALESCE(SUM(oi.subtotal), 0) AS revenue, COALESCE(SUM(oi.quantity), 0) AS orderCount " +
+                   "COALESCE(SUM(oi.subtotal), 0) AS revenue, " +
+                   "COALESCE(SUM(COALESCE(oi.cost_total, 0)), 0) AS cost, " +
+                   "COALESCE(SUM(oi.quantity), 0) AS orderCount " +
                    "FROM order_item oi JOIN order_table o ON oi.order_id = o.id " +
                    "WHERE oi.product_id = :productId AND o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
                    "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%H:00') " +
@@ -84,7 +95,9 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
             @Param("statuses") java.util.Collection<String> statuses);
 
     @Query(value = "SELECT DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m-%d') AS bucketKey, " +
-                   "COALESCE(SUM(oi.subtotal), 0) AS revenue, COALESCE(SUM(oi.quantity), 0) AS orderCount " +
+                   "COALESCE(SUM(oi.subtotal), 0) AS revenue, " +
+                   "COALESCE(SUM(COALESCE(oi.cost_total, 0)), 0) AS cost, " +
+                   "COALESCE(SUM(oi.quantity), 0) AS orderCount " +
                    "FROM order_item oi JOIN order_table o ON oi.order_id = o.id " +
                    "WHERE oi.product_id = :productId AND o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
                    "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m-%d') " +
@@ -96,7 +109,9 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
             @Param("statuses") java.util.Collection<String> statuses);
 
     @Query(value = "SELECT DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m') AS bucketKey, " +
-                   "COALESCE(SUM(oi.subtotal), 0) AS revenue, COALESCE(SUM(oi.quantity), 0) AS orderCount " +
+                   "COALESCE(SUM(oi.subtotal), 0) AS revenue, " +
+                   "COALESCE(SUM(COALESCE(oi.cost_total, 0)), 0) AS cost, " +
+                   "COALESCE(SUM(oi.quantity), 0) AS orderCount " +
                    "FROM order_item oi JOIN order_table o ON oi.order_id = o.id " +
                    "WHERE oi.product_id = :productId AND o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
                    "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m') " +

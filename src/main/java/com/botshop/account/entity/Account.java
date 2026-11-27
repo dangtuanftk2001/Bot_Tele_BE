@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -36,6 +37,10 @@ public class Account {
 
     @Column(name = "credential_fingerprint", length = 64)
     private String credentialFingerprint;
+
+    /** Giá vốn nhập kho riêng của tài khoản này (VNĐ). Nếu null sẽ rơi về product.costPrice khi bán. */
+    @Column(name = "cost_price", precision = 19, scale = 2)
+    private BigDecimal costPrice;
 
     @Column(nullable = false)
     private String status = "AVAILABLE"; // AVAILABLE, SOLD, RESERVED, QUARANTINED

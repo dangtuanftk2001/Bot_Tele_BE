@@ -48,6 +48,7 @@ public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpe
                                              Pageable pageable);
     
     long countByStatus(String status);
+    long countByStatusIn(Collection<String> statuses);
     long countByVoucherIdAndStatus(Long voucherId, String status);
     long countByCustomerTelegramIdAndStatus(Long customerTelegramId, String status);
     long countByVoucherIdAndCustomerTelegramIdAndStatus(Long voucherId, Long customerTelegramId, String status);
@@ -67,6 +68,12 @@ public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpe
     @Query("SELECT COALESCE(SUM(o.totalAmount), 0) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
     BigDecimal sumRevenueBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
 
+    @Query("SELECT COALESCE(SUM(COALESCE(o.costTotal, o.supplierCostTotal, 0)), 0) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
+    BigDecimal sumCostBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
+
+    @Query("SELECT COUNT(o) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses AND o.costTotal IS NULL AND o.supplierCostTotal IS NULL")
+    Long countPaidOrdersMissingCostBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
+
     @Query("SELECT COUNT(o) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
     Long countPaidOrdersBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
 
@@ -80,7 +87,9 @@ public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpe
     List<PaymentMethodProjection> findPaymentMethodStatsBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
 
     @Query(value = "SELECT DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%H:00') AS bucketKey, " +
-                   "COALESCE(SUM(o.total_amount), 0) AS revenue, COUNT(o.id) AS orderCount " +
+                   "COALESCE(SUM(o.total_amount), 0) AS revenue, " +
+                   "COALESCE(SUM(COALESCE(o.cost_total, o.supplier_cost_total, 0)), 0) AS cost, " +
+                   "COUNT(o.id) AS orderCount " +
                    "FROM order_table o " +
                    "WHERE o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
                    "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%H:00') " +
@@ -88,7 +97,9 @@ public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpe
     List<TimelineBucketProjection> aggregateHourlyTimeline(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
 
     @Query(value = "SELECT DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m-%d') AS bucketKey, " +
-                   "COALESCE(SUM(o.total_amount), 0) AS revenue, COUNT(o.id) AS orderCount " +
+                   "COALESCE(SUM(o.total_amount), 0) AS revenue, " +
+                   "COALESCE(SUM(COALESCE(o.cost_total, o.supplier_cost_total, 0)), 0) AS cost, " +
+                   "COUNT(o.id) AS orderCount " +
                    "FROM order_table o " +
                    "WHERE o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
                    "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m-%d') " +
@@ -96,7 +107,9 @@ public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpe
     List<TimelineBucketProjection> aggregateDailyTimeline(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
 
     @Query(value = "SELECT DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m') AS bucketKey, " +
-                   "COALESCE(SUM(o.total_amount), 0) AS revenue, COUNT(o.id) AS orderCount " +
+                   "COALESCE(SUM(o.total_amount), 0) AS revenue, " +
+                   "COALESCE(SUM(COALESCE(o.cost_total, o.supplier_cost_total, 0)), 0) AS cost, " +
+                   "COUNT(o.id) AS orderCount " +
                    "FROM order_table o " +
                    "WHERE o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
                    "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m') " +

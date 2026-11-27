@@ -24,6 +24,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.nio.ByteBuffer;
@@ -126,6 +127,7 @@ public class AccountService {
                 .credentialFingerprint(fingerprint)
                 .status("AVAILABLE")
                 .importSource("MANUAL")
+                .costPrice(resolveEffectiveCostPrice(accountDto.getCostPrice(), product))
                 .build();
 
         account = accountRepository.save(account);
@@ -190,6 +192,7 @@ public class AccountService {
 
         Set<String> batchFingerprints = new HashSet<>();
         List<Account> accounts = new ArrayList<>();
+        BigDecimal effectiveCostPrice = resolveEffectiveCostPrice(request.getCostPrice(), product);
 
         for (int i = 0; i < rawDataList.size(); i++) {
             List<String> data = rawDataList.get(i);
@@ -206,6 +209,7 @@ public class AccountService {
                     .credentialFingerprint(fingerprint)
                     .status("AVAILABLE")
                     .importSource("TEXT")
+                    .costPrice(effectiveCostPrice)
                     .build());
         }
 
@@ -323,6 +327,13 @@ public class AccountService {
         productRepository.save(product);
     }
 
+    static BigDecimal resolveEffectiveCostPrice(BigDecimal requestedCost, Product product) {
+        if (requestedCost != null) {
+            return requestedCost;
+        }
+        return product != null ? product.getCostPrice() : null;
+    }
+
     private AccountDto mapToDto(Account account, boolean revealSecrets) {
         if (account == null) return null;
         AccountDto dto = new AccountDto();
@@ -334,6 +345,7 @@ public class AccountService {
         dto.setAccountData(revealSecrets ? account.getAccountData() : CredentialMasker.maskAllButFirst(account.getAccountData()));
         dto.setStatus(account.getStatus());
         dto.setImportSource(account.getImportSource());
+        dto.setCostPrice(account.getCostPrice());
         dto.setCreatedAt(account.getCreatedAt());
         dto.setSoldAt(account.getSoldAt());
         return dto;

@@ -37,5 +37,8 @@ public class OrderItem {
 
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal subtotal;
+
+    @Column(name = "cost_total", precision = 19, scale = 2)
+    private BigDecimal costTotal;
 }
 

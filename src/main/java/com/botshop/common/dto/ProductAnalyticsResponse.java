@@ -18,9 +18,12 @@ public class ProductAnalyticsResponse {
     private String productSlug;
     private String imageUrl;
     private BigDecimal price;
+    private BigDecimal costPrice;
     private Integer currentStock;
     private Long totalQuantitySold;
     private BigDecimal totalRevenue;
+    private BigDecimal totalCost;
+    private BigDecimal totalProfit;
     private Long totalOrders;
     private List<DashboardAnalyticsResponse.TimelinePointDto> timeline;
 }

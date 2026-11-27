@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -423,17 +424,36 @@ public class DeliveryOutboxTxService {
         StringBuilder deliveryContent = new StringBuilder(deliveryContentBuilder.orderHeader(order));
 
         if (request.source() == DeliverySource.INVENTORY) {
+            BigDecimal orderCostTotal = BigDecimal.ZERO;
+            boolean orderHasKnownCost = false;
             for (OrderItem item : items) {
                 List<Account> reserved = accountRepository.findByOrderItemIdAndStatusForUpdate(item.getId(), "RESERVED");
                 if (reserved.size() != item.getQuantity()) {
                     throw new ResponseStatusException(HttpStatus.CONFLICT, "Sản phẩm " + item.getProduct().getName() + " chưa được chọn đủ tài khoản (" + reserved.size() + "/" + item.getQuantity() + ")");
                 }
+                BigDecimal itemCost = BigDecimal.ZERO;
+                boolean itemHasKnownCost = false;
+                BigDecimal productDefaultCost = item.getProduct() != null ? item.getProduct().getCostPrice() : null;
                 for (Account acc : reserved) {
                     acc.setStatus("SOLD");
                     acc.setSoldAt(LocalDateTime.now());
                     accountRepository.save(acc);
+                    BigDecimal unitCost = acc.getCostPrice() != null ? acc.getCostPrice() : productDefaultCost;
+                    if (unitCost != null) {
+                        itemCost = itemCost.add(unitCost);
+                        itemHasKnownCost = true;
+                    }
+                }
+                if (itemHasKnownCost) {
+                    item.setCostTotal(itemCost);
+                    orderItemRepository.save(item);
+                    orderCostTotal = orderCostTotal.add(itemCost);
+                    orderHasKnownCost = true;
                 }
                 deliveryContent.append(deliveryContentBuilder.buildItemBlock(item, reserved));
+            }
+            if (orderHasKnownCost) {
+                order.setCostTotal(orderCostTotal);
             }
             order.setManualDeliveryContent(null);
         } else {

@@ -11,6 +11,10 @@ import com.botshop.order.repository.projection.TimelineBucketProjection;
 import com.botshop.order.repository.projection.TopProductProjection;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
+import com.botshop.supplier.entity.SupplierConfig;
+import com.botshop.supplier.repository.SupplierConfigRepository;
+import com.botshop.wallet.repository.WalletRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -28,6 +32,10 @@ import java.util.*;
 public class DashboardService {
 
     public static final Set<String> REVENUE_STATUSES = Set.of("COMPLETED", "DELIVERY_PENDING", "PAID_MANUAL_PENDING", "DELIVERY_FAILED");
+    public static final Set<String> ATTENTION_STATUSES = Set.of(
+            "DELIVERY_FAILED", "PAID_REVIEW_REQUIRED", "DELIVERY_REVIEW_REQUIRED", "SUPPLIER_REVIEW_REQUIRED"
+    );
+    public static final long LOW_STOCK_THRESHOLD = 3L;
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Bangkok");
 
     private final OrderRepository orderRepository;
@@ -35,17 +43,32 @@ public class DashboardService {
     private final TelegramCustomerRepository customerRepository;
     private final AccountRepository accountRepository;
     private final ProductRepository productRepository;
+    private final WalletRepository walletRepository;
+    private final SupplierConfigRepository supplierConfigRepository;
 
     public DashboardService(OrderRepository orderRepository,
                             OrderItemRepository orderItemRepository,
                             TelegramCustomerRepository customerRepository,
                             AccountRepository accountRepository,
                             ProductRepository productRepository) {
+        this(orderRepository, orderItemRepository, customerRepository, accountRepository, productRepository, null, null);
+    }
+
+    @Autowired
+    public DashboardService(OrderRepository orderRepository,
+                            OrderItemRepository orderItemRepository,
+                            TelegramCustomerRepository customerRepository,
+                            AccountRepository accountRepository,
+                            ProductRepository productRepository,
+                            @Autowired(required = false) WalletRepository walletRepository,
+                            @Autowired(required = false) SupplierConfigRepository supplierConfigRepository) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.customerRepository = customerRepository;
         this.accountRepository = accountRepository;
         this.productRepository = productRepository;
+        this.walletRepository = walletRepository;
+        this.supplierConfigRepository = supplierConfigRepository;
     }
 
     public Map<String, Object> getDashboardStats() {
@@ -103,57 +126,106 @@ public class DashboardService {
         LocalDateTime prevDbEnd = LocalDateTime.ofInstant(prevEndInstant, ZoneOffset.UTC);
 
         // 1. Chỉ số kỳ hiện tại
-        BigDecimal periodRevenue = orderRepository.sumRevenueBetween(dbStart, dbEnd, REVENUE_STATUSES);
-        Long periodOrders = orderRepository.countCreatedOrdersBetween(dbStart, dbEnd);
-        Long periodPaidOrders = orderRepository.countPaidOrdersBetween(dbStart, dbEnd, REVENUE_STATUSES);
+        BigDecimal periodRevenue = zeroIfNull(orderRepository.sumRevenueBetween(dbStart, dbEnd, REVENUE_STATUSES));
+        BigDecimal periodCost = zeroIfNull(orderRepository.sumCostBetween(dbStart, dbEnd, REVENUE_STATUSES));
+        BigDecimal periodProfit = periodRevenue.subtract(periodCost);
+        Long periodOrders = zeroIfNull(orderRepository.countCreatedOrdersBetween(dbStart, dbEnd));
+        Long periodPaidOrders = zeroIfNull(orderRepository.countPaidOrdersBetween(dbStart, dbEnd, REVENUE_STATUSES));
+        Long ordersMissingCostCount = zeroIfNull(orderRepository.countPaidOrdersMissingCostBetween(dbStart, dbEnd, REVENUE_STATUSES));
 
         // 2. Chỉ số kỳ trước & Tăng trưởng
-        BigDecimal prevPeriodRevenue = orderRepository.sumRevenueBetween(prevDbStart, prevDbEnd, REVENUE_STATUSES);
-        Long prevPeriodOrders = orderRepository.countCreatedOrdersBetween(prevDbStart, prevDbEnd);
+        BigDecimal prevPeriodRevenue = zeroIfNull(orderRepository.sumRevenueBetween(prevDbStart, prevDbEnd, REVENUE_STATUSES));
+        BigDecimal prevPeriodCost = zeroIfNull(orderRepository.sumCostBetween(prevDbStart, prevDbEnd, REVENUE_STATUSES));
+        BigDecimal prevPeriodProfit = prevPeriodRevenue.subtract(prevPeriodCost);
+        Long prevPeriodOrders = zeroIfNull(orderRepository.countCreatedOrdersBetween(prevDbStart, prevDbEnd));
 
         BigDecimal growthRevenueRate = calculateGrowth(periodRevenue, prevPeriodRevenue);
+        BigDecimal growthProfitRate = calculateGrowth(periodProfit, prevPeriodProfit);
         BigDecimal growthOrdersRate = calculateGrowth(BigDecimal.valueOf(periodOrders), BigDecimal.valueOf(prevPeriodOrders));
 
-        // 3. Chỉ số toàn sàn
-        BigDecimal totalRevenueAllTime = orderRepository.sumRevenueByStatuses(REVENUE_STATUSES);
+        BigDecimal profitMarginRate = periodRevenue.signum() > 0
+                ? periodProfit.multiply(BigDecimal.valueOf(100)).divide(periodRevenue, 2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+        BigDecimal averageOrderValue = periodPaidOrders > 0
+                ? periodRevenue.divide(BigDecimal.valueOf(periodPaidOrders), 0, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+        BigDecimal conversionRate = periodOrders > 0
+                ? BigDecimal.valueOf(periodPaidOrders).multiply(BigDecimal.valueOf(100))
+                        .divide(BigDecimal.valueOf(periodOrders), 2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+
+        // 3. Chỉ số toàn sàn & cảnh báo vận hành
+        BigDecimal totalRevenueAllTime = zeroIfNull(orderRepository.sumRevenueByStatuses(REVENUE_STATUSES));
         long totalOrdersAllTime = orderRepository.count();
         long totalCustomersAllTime = customerRepository.count();
         long availableAccounts = accountRepository.countByStatus("AVAILABLE");
+        BigDecimal totalWalletBalance = walletRepository != null ? zeroIfNull(walletRepository.sumAllBalances()) : BigDecimal.ZERO;
+
+        long manualPendingOrders = orderRepository.countByStatus("PAID_MANUAL_PENDING");
+        long attentionOrders = orderRepository.countByStatusIn(ATTENTION_STATUSES);
+        long lowStockProducts = productRepository.countActiveLowStockProducts(LOW_STOCK_THRESHOLD);
+
+        BigDecimal supplierBalanceVnd = null;
+        BigDecimal supplierLowBalanceThresholdVnd = null;
+        if (supplierConfigRepository != null) {
+            SupplierConfig activeSupplier = supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc().orElse(null);
+            if (activeSupplier != null) {
+                supplierBalanceVnd = activeSupplier.getLastBalanceVnd();
+                supplierLowBalanceThresholdVnd = activeSupplier.getLowBalanceThresholdVnd();
+            }
+        }
 
         // 4. Timeline Aggregate tại Database
         List<DashboardAnalyticsResponse.TimelinePointDto> timeline = buildTimeline(startVN, endVN, dbStart, dbEnd);
 
         // 5. Top 5 sản phẩm
         List<TopProductProjection> topProductProjections = orderItemRepository.findTopSellingProducts(dbStart, dbEnd, REVENUE_STATUSES, PageRequest.of(0, 5));
-        List<DashboardAnalyticsResponse.TopProductDto> topProducts = topProductProjections.stream().map(p -> 
-            DashboardAnalyticsResponse.TopProductDto.builder()
-                .productId(p.getProductId())
-                .productName(p.getProductName())
-                .quantity(p.getQuantity())
-                .revenue(p.getRevenue())
-                .build()
-        ).toList();
+        List<DashboardAnalyticsResponse.TopProductDto> topProducts = topProductProjections.stream().map(p -> {
+            BigDecimal rev = zeroIfNull(p.getRevenue());
+            BigDecimal cost = zeroIfNull(p.getCost());
+            return DashboardAnalyticsResponse.TopProductDto.builder()
+                    .productId(p.getProductId())
+                    .productName(p.getProductName())
+                    .quantity(zeroIfNull(p.getQuantity()))
+                    .revenue(rev)
+                    .cost(cost)
+                    .profit(rev.subtract(cost))
+                    .build();
+        }).toList();
 
         // 6. Cơ cấu thanh toán
         List<PaymentMethodProjection> paymentProjections = orderRepository.findPaymentMethodStatsBetween(dbStart, dbEnd, REVENUE_STATUSES);
         List<DashboardAnalyticsResponse.PaymentMethodStatDto> paymentStats = paymentProjections.stream().map(p ->
             DashboardAnalyticsResponse.PaymentMethodStatDto.builder()
                 .method(p.getPaymentMethod() != null ? p.getPaymentMethod() : "UNKNOWN")
-                .orderCount(p.getOrderCount())
-                .revenue(p.getRevenue())
+                .orderCount(zeroIfNull(p.getOrderCount()))
+                .revenue(zeroIfNull(p.getRevenue()))
                 .build()
         ).toList();
 
         return DashboardAnalyticsResponse.builder()
                 .periodRevenue(periodRevenue)
+                .periodCost(periodCost)
+                .periodProfit(periodProfit)
                 .periodOrders(periodOrders)
                 .periodPaidOrders(periodPaidOrders)
                 .growthRevenueRate(growthRevenueRate)
+                .growthProfitRate(growthProfitRate)
                 .growthOrdersRate(growthOrdersRate)
+                .profitMarginRate(profitMarginRate)
+                .ordersMissingCostCount(ordersMissingCostCount)
+                .averageOrderValue(averageOrderValue)
+                .conversionRate(conversionRate)
                 .totalRevenueAllTime(totalRevenueAllTime)
                 .totalOrdersAllTime(totalOrdersAllTime)
                 .totalCustomersAllTime(totalCustomersAllTime)
                 .availableAccounts(availableAccounts)
+                .totalWalletBalance(totalWalletBalance)
+                .manualPendingOrders(manualPendingOrders)
+                .attentionOrders(attentionOrders)
+                .lowStockProducts(lowStockProducts)
+                .supplierBalanceVnd(supplierBalanceVnd)
+                .supplierLowBalanceThresholdVnd(supplierLowBalanceThresholdVnd)
                 .timeline(timeline)
                 .topProducts(topProducts)
                 .paymentStats(paymentStats)
@@ -170,6 +242,7 @@ public class DashboardService {
         boolean isMonthly = totalDays > 90;
 
         Map<String, BigDecimal> revenueMap = new LinkedHashMap<>();
+        Map<String, BigDecimal> costMap = new LinkedHashMap<>();
         Map<String, Long> countMap = new LinkedHashMap<>();
         Map<String, String> displayLabelMap = new LinkedHashMap<>();
 
@@ -179,6 +252,7 @@ public class DashboardService {
             for (int h = 0; h < 24; h++) {
                 String key = String.format("%02d:00", h);
                 revenueMap.put(key, BigDecimal.ZERO);
+                costMap.put(key, BigDecimal.ZERO);
                 countMap.put(key, 0L);
                 displayLabelMap.put(key, key);
             }
@@ -192,6 +266,7 @@ public class DashboardService {
             while (!cursorMonth.isAfter(endMonth)) {
                 String key = cursorMonth.format(keyFmt);
                 revenueMap.put(key, BigDecimal.ZERO);
+                costMap.put(key, BigDecimal.ZERO);
                 countMap.put(key, 0L);
                 displayLabelMap.put(key, cursorMonth.format(labelFmt));
                 cursorMonth = cursorMonth.plusMonths(1);
@@ -205,6 +280,7 @@ public class DashboardService {
             while (!cursorDate.isAfter(lastIncludedDate)) {
                 String key = cursorDate.format(keyFmt);
                 revenueMap.put(key, BigDecimal.ZERO);
+                costMap.put(key, BigDecimal.ZERO);
                 countMap.put(key, 0L);
                 displayLabelMap.put(key, cursorDate.format(labelFmt));
                 cursorDate = cursorDate.plusDays(1);
@@ -215,16 +291,21 @@ public class DashboardService {
         for (TimelineBucketProjection bucket : dbBuckets) {
             String key = bucket.getBucketKey();
             if (key != null && revenueMap.containsKey(key)) {
-                revenueMap.put(key, bucket.getRevenue() != null ? bucket.getRevenue() : BigDecimal.ZERO);
-                countMap.put(key, bucket.getOrderCount() != null ? bucket.getOrderCount() : 0L);
+                revenueMap.put(key, zeroIfNull(bucket.getRevenue()));
+                costMap.put(key, zeroIfNull(bucket.getCost()));
+                countMap.put(key, zeroIfNull(bucket.getOrderCount()));
             }
         }
 
         List<DashboardAnalyticsResponse.TimelinePointDto> list = new ArrayList<>();
         for (String key : revenueMap.keySet()) {
+            BigDecimal rev = revenueMap.get(key);
+            BigDecimal cost = costMap.get(key);
             list.add(DashboardAnalyticsResponse.TimelinePointDto.builder()
                     .time(displayLabelMap.get(key))
-                    .revenue(revenueMap.get(key))
+                    .revenue(rev)
+                    .cost(cost)
+                    .profit(rev.subtract(cost))
                     .orderCount(countMap.get(key))
                     .build());
         }
@@ -262,9 +343,18 @@ public class DashboardService {
         LocalDateTime dbStart = LocalDateTime.ofInstant(startInstant, ZoneOffset.UTC);
         LocalDateTime dbEnd = LocalDateTime.ofInstant(endInstant, ZoneOffset.UTC);
 
-        Long totalQty = orderItemRepository.sumQuantitySoldByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES);
-        BigDecimal totalRev = orderItemRepository.sumRevenueByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES);
-        Long totalOrders = orderItemRepository.countOrdersByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES);
+        Long totalQty = zeroIfNull(orderItemRepository.sumQuantitySoldByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES));
+        BigDecimal totalRev = zeroIfNull(orderItemRepository.sumRevenueByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES));
+        BigDecimal totalCost = zeroIfNull(orderItemRepository.sumCostByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES));
+        BigDecimal totalProfit = totalRev.subtract(totalCost);
+        Long totalOrders = zeroIfNull(orderItemRepository.countOrdersByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES));
+
+        BigDecimal effectiveCostPrice = "EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())
+                ? (product.getSupplierCostPrice() != null ? product.getSupplierCostPrice() : product.getCostPrice())
+                : product.getCostPrice();
+        int liveStock = "AUTO".equalsIgnoreCase(product.getDeliveryMode())
+                ? Math.toIntExact(accountRepository.countByProductIdAndStatus(product.getId(), "AVAILABLE"))
+                : (product.getStockCount() != null ? product.getStockCount() : 0);
 
         List<DashboardAnalyticsResponse.TimelinePointDto> timeline = buildProductTimeline(productId, startVN, endVN, dbStart, dbEnd);
 
@@ -274,10 +364,13 @@ public class DashboardService {
                 .productSlug(product.getSlug())
                 .imageUrl(product.getImageUrl())
                 .price(product.getPrice())
-                .currentStock(product.getStockCount())
-                .totalQuantitySold(totalQty != null ? totalQty : 0L)
-                .totalRevenue(totalRev != null ? totalRev : BigDecimal.ZERO)
-                .totalOrders(totalOrders != null ? totalOrders : 0L)
+                .costPrice(effectiveCostPrice)
+                .currentStock(liveStock)
+                .totalQuantitySold(totalQty)
+                .totalRevenue(totalRev)
+                .totalCost(totalCost)
+                .totalProfit(totalProfit)
+                .totalOrders(totalOrders)
                 .timeline(timeline)
                 .build();
     }
@@ -292,6 +385,7 @@ public class DashboardService {
         boolean isMonthly = totalDays > 90;
 
         Map<String, BigDecimal> revenueMap = new LinkedHashMap<>();
+        Map<String, BigDecimal> costMap = new LinkedHashMap<>();
         Map<String, Long> countMap = new LinkedHashMap<>();
         Map<String, String> displayLabelMap = new LinkedHashMap<>();
 
@@ -301,6 +395,7 @@ public class DashboardService {
             for (int h = 0; h < 24; h++) {
                 String key = String.format("%02d:00", h);
                 revenueMap.put(key, BigDecimal.ZERO);
+                costMap.put(key, BigDecimal.ZERO);
                 countMap.put(key, 0L);
                 displayLabelMap.put(key, key);
             }
@@ -314,6 +409,7 @@ public class DashboardService {
             while (!cursorMonth.isAfter(endMonth)) {
                 String key = cursorMonth.format(keyFmt);
                 revenueMap.put(key, BigDecimal.ZERO);
+                costMap.put(key, BigDecimal.ZERO);
                 countMap.put(key, 0L);
                 displayLabelMap.put(key, cursorMonth.format(labelFmt));
                 cursorMonth = cursorMonth.plusMonths(1);
@@ -327,6 +423,7 @@ public class DashboardService {
             while (!cursorDate.isAfter(lastIncludedDate)) {
                 String key = cursorDate.format(keyFmt);
                 revenueMap.put(key, BigDecimal.ZERO);
+                costMap.put(key, BigDecimal.ZERO);
                 countMap.put(key, 0L);
                 displayLabelMap.put(key, cursorDate.format(labelFmt));
                 cursorDate = cursorDate.plusDays(1);
@@ -337,16 +434,21 @@ public class DashboardService {
         for (TimelineBucketProjection bucket : dbBuckets) {
             String key = bucket.getBucketKey();
             if (key != null && revenueMap.containsKey(key)) {
-                revenueMap.put(key, bucket.getRevenue() != null ? bucket.getRevenue() : BigDecimal.ZERO);
-                countMap.put(key, bucket.getOrderCount() != null ? bucket.getOrderCount() : 0L);
+                revenueMap.put(key, zeroIfNull(bucket.getRevenue()));
+                costMap.put(key, zeroIfNull(bucket.getCost()));
+                countMap.put(key, zeroIfNull(bucket.getOrderCount()));
             }
         }
 
         List<DashboardAnalyticsResponse.TimelinePointDto> list = new ArrayList<>();
         for (String key : revenueMap.keySet()) {
+            BigDecimal rev = revenueMap.get(key);
+            BigDecimal cost = costMap.get(key);
             list.add(DashboardAnalyticsResponse.TimelinePointDto.builder()
                     .time(displayLabelMap.get(key))
-                    .revenue(revenueMap.get(key))
+                    .revenue(rev)
+                    .cost(cost)
+                    .profit(rev.subtract(cost))
                     .orderCount(countMap.get(key))
                     .build());
         }
@@ -354,11 +456,23 @@ public class DashboardService {
     }
 
     private BigDecimal calculateGrowth(BigDecimal current, BigDecimal previous) {
+        BigDecimal curr = zeroIfNull(current);
         if (previous == null || previous.signum() == 0) {
-            return (current == null || current.signum() == 0) ? BigDecimal.ZERO : null;
+            return curr.signum() == 0 ? BigDecimal.ZERO : null;
         }
-        return current.subtract(previous)
+        if (previous.signum() < 0) {
+            return null;
+        }
+        return curr.subtract(previous)
                 .multiply(BigDecimal.valueOf(100))
                 .divide(previous, 2, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal zeroIfNull(BigDecimal value) {
+        return value != null ? value : BigDecimal.ZERO;
+    }
+
+    private static long zeroIfNull(Long value) {
+        return value != null ? value : 0L;
     }
 }

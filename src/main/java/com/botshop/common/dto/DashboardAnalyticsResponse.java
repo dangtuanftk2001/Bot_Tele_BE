@@ -12,15 +12,29 @@ import java.util.List;
 @Builder
 public class DashboardAnalyticsResponse {
     private BigDecimal periodRevenue;
+    private BigDecimal periodCost;
+    private BigDecimal periodProfit;
     private Long periodOrders;
     private Long periodPaidOrders;
     private BigDecimal growthRevenueRate;
+    private BigDecimal growthProfitRate;
     private BigDecimal growthOrdersRate;
+    private BigDecimal profitMarginRate;
+    private Long ordersMissingCostCount;
+    private BigDecimal averageOrderValue;
+    private BigDecimal conversionRate;
 
     private BigDecimal totalRevenueAllTime;
     private Long totalOrdersAllTime;
     private Long totalCustomersAllTime;
     private Long availableAccounts;
+    private BigDecimal totalWalletBalance;
+
+    private Long manualPendingOrders;
+    private Long attentionOrders;
+    private Long lowStockProducts;
+    private BigDecimal supplierBalanceVnd;
+    private BigDecimal supplierLowBalanceThresholdVnd;
 
     private List<TimelinePointDto> timeline;
     private List<TopProductDto> topProducts;
@@ -32,6 +46,8 @@ public class DashboardAnalyticsResponse {
     public static class TimelinePointDto {
         private String time;
         private BigDecimal revenue;
+        private BigDecimal cost;
+        private BigDecimal profit;
         private Long orderCount;
     }
 
@@ -43,6 +59,8 @@ public class DashboardAnalyticsResponse {
         private String productName;
         private Long quantity;
         private BigDecimal revenue;
+        private BigDecimal cost;
+        private BigDecimal profit;
     }
 
     @Getter

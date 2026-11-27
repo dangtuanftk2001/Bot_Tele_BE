@@ -229,6 +229,13 @@ public class SupplierFulfillmentTxService {
 
         order.setExternalOrderRef(orderGroup);
         order.setSupplierCostTotal(actualCost);
+        if (actualCost != null) {
+            order.setCostTotal(actualCost);
+            if (item != null) {
+                item.setCostTotal(actualCost);
+                orderItemRepository.save(item);
+            }
+        }
         order.setStatus("DELIVERY_PENDING");
         orderRepository.save(order);
 
@@ -272,6 +279,9 @@ public class SupplierFulfillmentTxService {
         if (order != null) {
             order.setExternalOrderRef(batchId);
             order.setSupplierCostTotal(actualCostVnd);
+            if (actualCostVnd != null) {
+                order.setCostTotal(actualCostVnd);
+            }
             orderRepository.save(order);
         }
 

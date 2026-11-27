@@ -71,6 +71,19 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     @Query("UPDATE Product p SET p.category = :newCategory WHERE p.category.id = :oldCategoryId")
     int bulkUpdateCategory(@Param("oldCategoryId") Long oldCategoryId, @Param("newCategory") Category newCategory);
 
+    @Query("""
+        SELECT COUNT(p)
+        FROM Product p
+        WHERE p.isActive = true
+          AND (
+              (UPPER(p.deliveryMode) = 'AUTO'
+                  AND (SELECT COUNT(a) FROM Account a WHERE a.product.id = p.id AND a.status = 'AVAILABLE') <= :threshold)
+              OR ((p.deliveryMode IS NULL OR UPPER(p.deliveryMode) <> 'AUTO')
+                  AND COALESCE(p.stockCount, 0) <= :threshold)
+          )
+    """)
+    long countActiveLowStockProducts(@Param("threshold") long threshold);
+
     @Modifying
     @Query("UPDATE Product p SET p.stockCount = p.stockCount - :quantity WHERE p.id = :productId AND p.stockCount >= :quantity")
     int reserveManualStock(@Param("productId") Long productId, @Param("quantity") int quantity);

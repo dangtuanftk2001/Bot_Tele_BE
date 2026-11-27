@@ -243,7 +243,7 @@ class OrderBotHandlerCheckoutNonceTest {
         ArgumentCaptor<InlineKeyboardMarkup> markupCaptor = ArgumentCaptor.forClass(InlineKeyboardMarkup.class);
         verify(messageSender).sendMessageWithMarkup(eq(sender), eq(CHAT_ID), textCaptor.capture(), markupCaptor.capture());
         String msgText = textCaptor.getValue();
-        assertTrue(msgText.contains("Chọn phương thức thanh toán:"));
+        assertTrue(msgText.contains("[e:5823319287883896508] **Chọn phương thức thanh toán:**"));
         assertTrue(msgText.contains("không đủ để thanh toán bằng ví"));
 
         List<InlineKeyboardButton> buttons = markupCaptor.getValue().getKeyboard().stream()

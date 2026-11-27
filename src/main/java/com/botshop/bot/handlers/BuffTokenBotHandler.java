@@ -249,21 +249,25 @@ public class BuffTokenBotHandler {
         BigDecimal fee = order.getFeeAmount();
         BigDecimal total = order.getTotalAmount();
 
-        StringBuilder sb = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_BUFF_TOKEN) + " *THANH TOÁN ĐƠN BUFF TOKEN MUSE AI*\n\n");
-        sb.append("Mã đơn hàng: `").append(orderCode).append("`\n");
-        sb.append("Tổng lượng: *").append(order.getBuffTotalBillions()).append("B* token\n");
-        sb.append("Tiền dịch vụ: *").append(String.format("%,d", subtotal.longValue())).append("đ*\n");
+        String safeBankName = bankName != null ? bankName.replace("_", " ").replaceAll("[*`\\[\\]]", "").trim() : "Chưa cấu hình";
+        String safeAccName = accName != null ? accName.replace("_", " ").replaceAll("[*`\\[\\]]", "").trim() : "Chưa cấu hình";
+
+        StringBuilder sb = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_PAYMENT) + " *THANH TOÁN ĐƠN BUFF TOKEN MUSE AI*\n\n");
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_HISTORY)).append(" Mã đơn hàng: `").append(orderCode).append("`\n");
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_BUFF_TOKEN)).append(" Tổng lượng: *").append(order.getBuffTotalBillions()).append("B* token\n");
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE)).append(" Tiền dịch vụ: *").append(String.format("%,d", subtotal.longValue())).append("đ*\n");
         if (fee != null && fee.compareTo(BigDecimal.ZERO) > 0) {
-            sb.append("Phí giao dịch: *").append(String.format("%,d", fee.longValue())).append("đ*\n");
+            sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_DEPOSIT)).append(" Phí giao dịch: *").append(String.format("%,d", fee.longValue())).append("đ*\n");
         }
-        sb.append("Tổng thanh toán: *").append(String.format("%,d", total.longValue())).append("đ*\n\n");
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_DEPOSIT)).append(" Tổng thanh toán: *").append(String.format("%,d", total.longValue())).append("đ*\n\n");
         sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_BANK_TRANSFER)).append(" *THÔNG TIN CHUYỂN KHOẢN:*\n");
-        sb.append("- Ngân hàng: ").append(bankName).append("\n");
-        sb.append("- Số TK: `").append(accNum).append("`\n");
-        sb.append("- Chủ TK: ").append(accName).append("\n");
-        sb.append("- Số tiền: `").append(total.longValue()).append("`\n");
-        sb.append("- Nội dung CK: `").append(orderCode).append("`\n\n");
-        sb.append("_(⚠️ Vui lòng chuyển khoản đúng số tiền và nội dung trong vòng ").append(timeout).append(" phút)_");
+        sb.append("• Ngân hàng: *").append(safeBankName).append("*\n");
+        sb.append("• Số TK: `").append(accNum).append("`\n");
+        sb.append("• Chủ TK: *").append(safeAccName).append("*\n");
+        sb.append("• Số tiền: `").append(total.longValue()).append("`\n");
+        sb.append("• Nội dung CK: `").append(orderCode).append("`\n\n");
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_NOTIFY))
+                .append(" _(Vui lòng chuyển khoản đúng số tiền và nội dung trong vòng ").append(timeout).append(" phút)_");
 
         InlineKeyboardMarkup qrMarkup = new InlineKeyboardMarkup();
         qrMarkup.setKeyboard(List.of(List.of(

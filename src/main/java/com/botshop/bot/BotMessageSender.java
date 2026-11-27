@@ -252,8 +252,9 @@ public class BotMessageSender {
         } catch (Exception e) {
             log.warn("Unable to create/send VietQR image for bank {}; totalDurationMs={}; falling back to text: {}",
                     bankId, elapsedMillis(totalStartedAt), e.getMessage());
-            return sendMessageToUser(sender, chatId, caption
-                    + "\n\n_(⚠️ Không thể tải ảnh mã QR lúc này, bạn vui lòng copy thủ công số tài khoản ở trên nhé)_");
+            return sendMessageWithMarkup(sender, chatId, caption
+                    + "\n\n_(⚠️ Không thể tải ảnh mã QR lúc này, bạn vui lòng copy thủ công số tài khoản ở trên nhé)_",
+                    markup);
         }
     }
 

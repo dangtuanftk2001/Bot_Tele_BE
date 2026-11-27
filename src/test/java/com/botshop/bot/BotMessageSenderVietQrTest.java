@@ -60,11 +60,17 @@ class BotMessageSenderVietQrTest {
                 .thenReturn(TelegramSendResult.fail(400, "bad image"));
         when(gateway.sendMessage(any(SendMessage.class))).thenReturn(TelegramSendResult.ok(message(88)));
 
+        var markup = new org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup();
+        markup.setKeyboard(java.util.List.of(java.util.List.of(
+                MenuBuilder.emojiButton("Hủy đơn hàng này", "CANCEL_ORD_ORD123", MenuBuilder.EMOJI_CANCEL))));
+
         Integer result = sender.sendVietQR(null, 123L, "MBBank", "MB", "0123456789",
-                "NGUYEN VAN A", new BigDecimal("50000"), "ORD123", "caption", null);
+                "NGUYEN VAN A", new BigDecimal("50000"), "ORD123", "caption", markup);
 
         assertEquals(88, result);
-        verify(gateway).sendMessage(any(SendMessage.class));
+        ArgumentCaptor<SendMessage> msgCaptor = ArgumentCaptor.forClass(SendMessage.class);
+        verify(gateway).sendMessage(msgCaptor.capture());
+        assertEquals(markup, msgCaptor.getValue().getReplyMarkup());
     }
 
     @Test

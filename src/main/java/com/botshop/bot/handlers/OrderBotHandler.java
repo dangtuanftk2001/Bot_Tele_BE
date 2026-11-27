@@ -191,7 +191,7 @@ public class OrderBotHandler {
                     ? " ⚠️ _(không đủ để thanh toán bằng ví)_"
                     : "";
 
-            String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " **Chọn phương thức thanh toán:**\n\n"
+            String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_PAYMENT) + " **Chọn phương thức thanh toán:**\n\n"
                     + productEmoji + " Sản phẩm: **" + safeProductName + "**\n"
                     + MenuBuilder.emojiTag(MenuBuilder.EMOJI_STOCK) + " Số lượng: **" + quantity + "**\n"
                     + MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tổng tiền: **" + formattedTotal + "đ**\n\n"
@@ -414,24 +414,29 @@ public class OrderBotHandler {
         String bankInfo;
         BigDecimal discount = order.getDiscountAmount() != null ? order.getDiscountAmount() : BigDecimal.ZERO;
 
-        StringBuilder sb = new StringBuilder("💳 **HƯỚNG DẪN THANH TOÁN ĐƠN HÀNG**\n\n");
-        sb.append("Mã đơn hàng: `").append(orderCode).append("`\n");
-        sb.append("Tiền hàng: **").append(String.format("%,d", subtotal.longValue())).append("đ**\n");
+        String safeBankName = sanitizeMarkdownValue(bankName);
+        String safeAccName = sanitizeMarkdownValue(accName);
+        String safeVoucherCode = order.getVoucherCode() != null ? order.getVoucherCode().replace("`", "") : "";
+
+        StringBuilder sb = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_PAYMENT) + " **HƯỚNG DẪN THANH TOÁN ĐƠN HÀNG**\n\n");
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_HISTORY)).append(" Mã đơn hàng: `").append(orderCode).append("`\n");
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE)).append(" Tiền hàng: **").append(String.format("%,d", subtotal.longValue())).append("đ**\n");
         if (discount.compareTo(BigDecimal.ZERO) > 0) {
-            sb.append("Mã giảm giá (").append(order.getVoucherCode()).append("): **-")
+            sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_VOUCHER)).append(" Mã giảm giá (`").append(safeVoucherCode).append("`): **-")
                     .append(String.format("%,d", discount.longValue())).append("đ**\n");
         }
         if (fee != null && fee.compareTo(BigDecimal.ZERO) > 0) {
-            sb.append("Phí giao dịch: **").append(String.format("%,d", fee.longValue())).append("đ**\n");
+            sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_DEPOSIT)).append(" Phí giao dịch: **").append(String.format("%,d", fee.longValue())).append("đ**\n");
         }
-        sb.append("Tổng thanh toán: **").append(String.format("%,d", total.longValue())).append("đ**\n\n");
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_DEPOSIT)).append(" Tổng thanh toán: **").append(String.format("%,d", total.longValue())).append("đ**\n\n");
         sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_BANK_TRANSFER)).append(" **THÔNG TIN CHUYỂN KHOẢN:**\n");
-        sb.append("- Ngân hàng: ").append(bankName).append("\n");
-        sb.append("- Số TK: `").append(accNum).append("`\n");
-        sb.append("- Chủ TK: ").append(accName).append("\n");
-        sb.append("- Số tiền: `").append(total.longValue()).append("`\n");
-        sb.append("- Nội dung CK: `").append(orderCode).append("`\n\n");
-        sb.append("_(⚠️ Vui lòng chuyển khoản đúng số tiền và nội dung trong vòng ").append(timeout)
+        sb.append("• Ngân hàng: **").append(safeBankName).append("**\n");
+        sb.append("• Số TK: `").append(accNum).append("`\n");
+        sb.append("• Chủ TK: **").append(safeAccName).append("**\n");
+        sb.append("• Số tiền: `").append(total.longValue()).append("`\n");
+        sb.append("• Nội dung CK: `").append(orderCode).append("`\n\n");
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_NOTIFY))
+                .append(" _(Vui lòng chuyển khoản đúng số tiền và nội dung trong vòng ").append(timeout)
                 .append(" phút. Sau ").append(timeout).append(" phút đơn sẽ tự động hủy và hoàn trả tồn kho)_");
         bankInfo = sb.toString();
 

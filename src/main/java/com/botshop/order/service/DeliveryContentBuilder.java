@@ -1,6 +1,8 @@
 package com.botshop.order.service;
 
 import com.botshop.account.entity.Account;
+import com.botshop.bot.BotEmojiUtil;
+import com.botshop.bot.MenuBuilder;
 import com.botshop.order.entity.OrderItem;
 import com.botshop.order.entity.OrderTable;
 import com.botshop.product.entity.Product;
@@ -22,7 +24,7 @@ public class DeliveryContentBuilder {
     }
 
     public String orderHeader(OrderTable order) {
-        return "🧾 Mã đơn: <code>" + escapeHtml(order.getOrderCode()) + "</code>\n\n";
+        return MenuBuilder.emojiTag(MenuBuilder.EMOJI_HISTORY) + " Mã đơn: <code>" + escapeHtml(order.getOrderCode()) + "</code>\n\n";
     }
 
     public String buildItemBlock(OrderItem item, List<Account> accounts) {
@@ -34,7 +36,8 @@ public class DeliveryContentBuilder {
                 ? formatString.split("\\|")
                 : new String[]{"Tài khoản", "Mật khẩu"};
 
-        sb.append("📦 <b>").append(escapeHtml(product != null ? product.getName() : ""))
+        String productEmoji = BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
+        sb.append(productEmoji).append(" <b>").append(escapeHtml(product != null ? product.getName() : ""))
                 .append("</b> (x").append(item.getQuantity());
         if (accounts != null && accounts.size() > item.getQuantity()) {
             sb.append(" + ").append(accounts.size() - item.getQuantity()).append(" tặng kèm");
@@ -71,7 +74,9 @@ public class DeliveryContentBuilder {
         StringBuilder sb = new StringBuilder();
         if (items != null) {
             for (OrderItem item : items) {
-                sb.append("📦 <b>").append(escapeHtml(item.getProduct() != null ? item.getProduct().getName() : ""))
+                Product product = item.getProduct();
+                String productEmoji = BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
+                sb.append(productEmoji).append(" <b>").append(escapeHtml(product != null ? product.getName() : ""))
                         .append("</b> (x").append(item.getQuantity()).append(")\n");
             }
         }
@@ -84,38 +89,57 @@ public class DeliveryContentBuilder {
         return sb.toString();
     }
 
-    // Đính kèm Hướng dẫn & Lưu ý sau mua của sản phẩm (nếu có cấu hình)
+    // Đính kèm Hướng dẫn & Lưu ý sau mua từ mô tả sản phẩm (và thuộc tính bổ sung nếu có)
     private void appendProductGuide(StringBuilder sb, Product product) {
-        Map<String, String> attributes = product != null ? product.getAttributes() : null;
-        if (attributes == null || attributes.isEmpty()) {
+        if (product == null) {
             return;
         }
-        sb.append("📌 <b>Hướng dẫn & Lưu ý:</b>\n");
-        for (Map.Entry<String, String> entry : attributes.entrySet()) {
-            if (entry.getKey() == null || entry.getKey().isBlank()
-                    || entry.getValue() == null || entry.getValue().isBlank()) {
-                continue;
-            }
-            String key = escapeHtml(entry.getKey().trim());
-            String rawVal = entry.getValue().trim();
-            String[] lines = rawVal.split("\\r?\\n");
+        String description = product.getDescription() != null ? product.getDescription().trim() : "";
+        Map<String, String> attributes = product.getAttributes();
+        boolean hasAttributes = attributes != null && attributes.entrySet().stream()
+                .anyMatch(e -> e.getKey() != null && !e.getKey().isBlank()
+                        && e.getValue() != null && !e.getValue().isBlank());
 
-            if (lines.length > 1) {
-                // Trường hợp nhiều dòng: Hiển thị tên mục rồi xuống dòng các gạch đầu dòng
-                sb.append("• <b>").append(key).append(":</b>\n");
-                for (String line : lines) {
-                    String trimmedLine = line.trim();
-                    if (trimmedLine.isEmpty()) continue;
-                    if (trimmedLine.startsWith("-") || trimmedLine.startsWith("•")
-                            || trimmedLine.startsWith("*") || trimmedLine.matches("^\\d+\\..*")) {
-                        sb.append(escapeHtml(trimmedLine)).append("\n");
-                    } else {
-                        sb.append("- ").append(escapeHtml(trimmedLine)).append("\n");
-                    }
+        if (description.isEmpty() && !hasAttributes) {
+            return;
+        }
+
+        sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_GUIDE)).append(" <b>Hướng dẫn &amp; Lưu ý:</b>\n");
+
+        if (!description.isEmpty()) {
+            sb.append(escapeHtml(description)).append("\n");
+            if (hasAttributes) {
+                sb.append("\n");
+            }
+        }
+
+        if (hasAttributes) {
+            for (Map.Entry<String, String> entry : attributes.entrySet()) {
+                if (entry.getKey() == null || entry.getKey().isBlank()
+                        || entry.getValue() == null || entry.getValue().isBlank()) {
+                    continue;
                 }
-            } else {
-                // Trường hợp 1 dòng đơn lẻ
-                sb.append("• <b>").append(key).append(":</b> ").append(escapeHtml(rawVal)).append("\n");
+                String key = escapeHtml(entry.getKey().trim());
+                String rawVal = entry.getValue().trim();
+                String[] lines = rawVal.split("\\r?\\n");
+
+                if (lines.length > 1) {
+                    // Trường hợp nhiều dòng: Hiển thị tên mục rồi xuống dòng các gạch đầu dòng
+                    sb.append("• <b>").append(key).append(":</b>\n");
+                    for (String line : lines) {
+                        String trimmedLine = line.trim();
+                        if (trimmedLine.isEmpty()) continue;
+                        if (trimmedLine.startsWith("-") || trimmedLine.startsWith("•")
+                                || trimmedLine.startsWith("*") || trimmedLine.matches("^\\d+\\..*")) {
+                            sb.append(escapeHtml(trimmedLine)).append("\n");
+                        } else {
+                            sb.append("- ").append(escapeHtml(trimmedLine)).append("\n");
+                        }
+                    }
+                } else {
+                    // Trường hợp 1 dòng đơn lẻ
+                    sb.append("• <b>").append(key).append(":</b> ").append(escapeHtml(rawVal)).append("\n");
+                }
             }
         }
         sb.append("\n");

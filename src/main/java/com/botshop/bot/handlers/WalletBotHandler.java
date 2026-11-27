@@ -135,12 +135,19 @@ public class WalletBotHandler {
 
             String formattedAmount = String.format("%,d", amount.longValue());
 
-            String bankInfo = MenuBuilder.emojiTag(MenuBuilder.EMOJI_DEPOSIT) + " **YÊU CẦU NẠP TIỀN VÀO VÍ**\n\n"
-                    + "Số tiền cần nạp: **" + formattedAmount + "đ**\n"
-                    + "Mã nạp tiền: `" + depositCode + "`\n\n"
+            String safeBankName = bankName != null ? bankName.replace("_", " ").replaceAll("[*`\\[\\]]", "").trim() : "Chưa cấu hình";
+            String safeAccName = accName != null ? accName.replace("_", " ").replaceAll("[*`\\[\\]]", "").trim() : "Chưa cấu hình";
+
+            String bankInfo = MenuBuilder.emojiTag(MenuBuilder.EMOJI_PAYMENT) + " **YÊU CẦU NẠP TIỀN VÀO VÍ**\n\n"
+                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_DEPOSIT) + " Số tiền cần nạp: **" + formattedAmount + "đ**\n"
+                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_HISTORY) + " Mã nạp tiền: `" + depositCode + "`\n\n"
                     + MenuBuilder.emojiTag(MenuBuilder.EMOJI_BANK_TRANSFER) + " **THÔNG TIN CHUYỂN KHOẢN:**\n"
-                    + "- Ngân hàng: " + bankName + "\n- Số TK: " + accNum + "\n- Chủ TK: " + accName + "\n- Nội dung CK: `"
-                    + depositCode + "`\n\n⚠️ **LƯU Ý:** Bạn BẮT BUỘC phải ghi đúng nội dung chuyển khoản là `"
+                    + "• Ngân hàng: **" + safeBankName + "**\n"
+                    + "• Số TK: `" + accNum + "`\n"
+                    + "• Chủ TK: **" + safeAccName + "**\n"
+                    + "• Số tiền: `" + amount.longValue() + "`\n"
+                    + "• Nội dung CK: `" + depositCode + "`\n\n"
+                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_NOTIFY) + " **LƯU Ý:** Bạn BẮT BUỘC phải ghi đúng nội dung chuyển khoản là `"
                     + depositCode + "` để hệ thống tự động cộng tiền vào ví trong 1-3 phút.";
 
             messageSender.deleteMessage(sender, chatId, update.getMessage().getMessageId() - 1);

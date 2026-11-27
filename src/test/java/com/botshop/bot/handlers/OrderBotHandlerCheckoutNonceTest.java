@@ -152,6 +152,21 @@ class OrderBotHandlerCheckoutNonceTest {
     }
 
     @Test
+    @DisplayName("Thanh toán bằng ví gỡ theo dõi tin duyệt để biên lai xác nhận không bao giờ bị xóa khi mở lại Danh mục")
+    void walletPayment_untracksBrowseMessageSoReceiptIsProtected() {
+        sessionWithNonce("abc123def456");
+        sessionService.trackBrowseMessage(CHAT_ID, 10);
+        stubProductAndCustomer();
+        OrderTable order = OrderTable.builder().orderCode("ORD_99998888").totalAmount(new BigDecimal("100000")).build();
+        when(checkoutFacade.checkoutOnce(eq(CHAT_ID), eq(1L), eq(5), eq("WALLET"), anyString(), any()))
+                .thenReturn(new CheckoutFacade.CheckoutResult(order, false));
+
+        handler.processWalletPayment(sender, callback(OrderBotHandler.PAY_WALLET_PREFIX + "abc123def456"));
+
+        assertFalse(sessionService.isTrackedBrowseMessage(CHAT_ID, 10L));
+    }
+
+    @Test
     @DisplayName("Double-tap: lượt trùng (duplicate) không báo lại, không tạo notification lần 2")
     void walletPayment_duplicate_shouldStaySilent() {
         sessionWithNonce("abc123def456");

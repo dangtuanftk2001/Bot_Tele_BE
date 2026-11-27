@@ -238,7 +238,19 @@ public class ProductBotHandler {
                 c -> stockByCategory.getOrDefault(c.getId(), 0));
     }
 
+    private void deletePreviousBrowseMessage(AbsSender sender, long chatId) {
+        if (sessionService == null || messageSender == null) {
+            return;
+        }
+        Integer previousMsgId = sessionService.consumeBrowseMessage(chatId);
+        if (previousMsgId != null) {
+            messageSender.deleteMessage(sender, chatId, previousMsgId);
+        }
+    }
+
     public void sendMenu(AbsSender sender, long chatId) {
+        deletePreviousBrowseMessage(sender, chatId);
+
         Map<Long, Integer> stockByCategory = productService.getStockByCategory();
         List<Category> categories = loadVisibleCategories(stockByCategory);
 
@@ -250,20 +262,27 @@ public class ProductBotHandler {
         message.setParseMode("Markdown");
         message.setReplyMarkup(buildCategoryMarkup(categories, stockByCategory));
 
+        org.telegram.telegrambots.meta.api.objects.Message sent = null;
         try {
-            sender.execute(message);
+            sent = sender.execute(message);
         } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException e) {
             message.setParseMode(null);
             try {
-                sender.execute(message);
+                sent = sender.execute(message);
             } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException e2) {
                 System.err.println("Lỗi gửi menu: " + e2.getMessage());
             }
+        }
+        if (sent != null && sent.getMessageId() != null && sessionService != null) {
+            sessionService.trackBrowseMessage(chatId, sent.getMessageId());
         }
     }
 
     public void handleCategorySelection(AbsSender sender, long chatId, long messageId, String callData) {
         if (callData.equals("MENU")) {
+            if (sessionService != null) {
+                sessionService.trackBrowseMessage(chatId, (int) messageId);
+            }
             Map<Long, Integer> stockByCategory = productService.getStockByCategory();
             List<Category> categories = loadVisibleCategories(stockByCategory);
             // Phải luôn truyền markup: editMessage không kèm reply_markup sẽ khiến Telegram
@@ -272,6 +291,9 @@ public class ProductBotHandler {
                     categories.isEmpty() ? EMPTY_SHOP_TEXT : resolveCategoryMenuText(),
                     buildCategoryMarkup(categories, stockByCategory));
         } else if (callData.equals("ALL_PRODUCTS")) {
+            if (sessionService != null) {
+                sessionService.trackBrowseMessage(chatId, (int) messageId);
+            }
             List<Product> products = productRepository.findByIsActiveTrue();
             if (products.isEmpty()) {
                 messageSender.editMessage(sender, chatId, messageId, "Cửa hàng hiện chưa có sản phẩm nào.",
@@ -283,6 +305,9 @@ public class ProductBotHandler {
                         markup);
             }
         } else if (callData.startsWith("C_")) {
+            if (sessionService != null) {
+                sessionService.trackBrowseMessage(chatId, (int) messageId);
+            }
             Long categoryId = Long.parseLong(callData.substring(2));
             List<Product> products = productRepository.findByCategoryIdAndIsActiveTrue(categoryId);
             String rawTemplate = resolveRawCategoryProductsTemplate();
@@ -389,11 +414,18 @@ public class ProductBotHandler {
                 markupInline.setKeyboard(rowsInline);
 
                 messageSender.editMessage(sender, chatId, messageId, text, markupInline);
+                if (sessionService != null) {
+                    sessionService.trackBrowseMessage(chatId, (int) messageId);
+                }
             }
         }
     }
 
     public void handleBuyProduct(AbsSender sender, long chatId, String callData) {
+        handleBuyProduct(sender, chatId, null, callData);
+    }
+
+    public void handleBuyProduct(AbsSender sender, long chatId, Long editMessageId, String callData) {
         Long productId = Long.parseLong(callData.substring(4));
         Product product = productRepository.findById(productId).orElse(null);
         int availableStock = product != null ? productService.getAvailableStock(product) : 0;
@@ -449,20 +481,32 @@ public class ProductBotHandler {
 
         InlineKeyboardMarkup markupInline = buildQuickQuantityKeyboard(productId, availableStock);
 
+        if (editMessageId != null) {
+            messageSender.editMessage(sender, chatId, editMessageId, sb.toString(), markupInline);
+            sessionService.trackBrowseMessage(chatId, editMessageId.intValue());
+            return;
+        }
+
+        deletePreviousBrowseMessage(sender, chatId);
+
         org.telegram.telegrambots.meta.api.methods.send.SendMessage message = new org.telegram.telegrambots.meta.api.methods.send.SendMessage();
         message.setChatId(String.valueOf(chatId));
         message.setText(sb.toString());
         message.setParseMode("Markdown");
         message.setReplyMarkup(markupInline);
+        org.telegram.telegrambots.meta.api.objects.Message sent = null;
         try {
-            sender.execute(message);
+            sent = sender.execute(message);
         } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException e) {
             message.setParseMode(null);
             try {
-                sender.execute(message);
+                sent = sender.execute(message);
             } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException e2) {
                 System.err.println("Lỗi gửi tin nhắn: " + e2.getMessage());
             }
+        }
+        if (sent != null && sent.getMessageId() != null) {
+            sessionService.trackBrowseMessage(chatId, sent.getMessageId());
         }
     }
 
@@ -540,8 +584,10 @@ public class ProductBotHandler {
                 + " Vui lòng nhắn số lượng bạn muốn mua *(tối đa " + maxAllowed + ", ví dụ: 4)*:";
         if (editMessageId != null) {
             messageSender.editMessage(sender, chatId, editMessageId, promptText, markup);
+            sessionService.trackBrowseMessage(chatId, editMessageId.intValue());
         } else {
-            messageSender.sendMessageWithMarkup(sender, chatId, promptText, markup);
+            Integer sentId = messageSender.sendMessageWithMarkup(sender, chatId, promptText, markup);
+            sessionService.trackBrowseMessage(chatId, sentId);
         }
     }
 }

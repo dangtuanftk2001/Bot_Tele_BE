@@ -298,4 +298,60 @@ class ProductBotHandlerMenuMessageTest {
         assertEquals(List.of("Quay lại", "Đóng"),
                 markup.getKeyboard().get(3).stream().map(b -> b.getText()).toList());
     }
+
+    @Test
+    @DisplayName("Mở lại Danh mục sau khi xem sản phẩm tự xóa tin sản phẩm vừa xem và theo dõi tin menu mới")
+    void sendMenu_deletesPreviousProductBrowseMessageAndTracksNewMenu() throws Exception {
+        BotSessionService realSessionService = new BotSessionService();
+        ProductBotHandler realSessionHandler = new ProductBotHandler(
+                categoryRepository, productRepository, productService, messageSender, realSessionService,
+                null, null, botConfig);
+
+        Product product = Product.builder().id(42L).name("ChatGPT Plus").price(new BigDecimal("100000")).build();
+        when(productRepository.findById(42L)).thenReturn(Optional.of(product));
+        when(productService.getAvailableStock(product)).thenReturn(5);
+
+        realSessionHandler.handleProductSelection(sender, 12345L, 500L, "P_42");
+        // Giả lập khách bấm nút "Danh mục" ở bàn phím dưới (gọi clearSession rồi sendMenu)
+        realSessionService.clearSession(12345L);
+
+        Category cat = new Category();
+        cat.setId(1L);
+        cat.setName("AI");
+        cat.setSlug("ai");
+        when(productService.getStockByCategory()).thenReturn(Map.of(1L, 5));
+        when(categoryRepository.findByIsActiveTrueOrderBySortOrderAsc()).thenReturn(List.of(cat));
+
+        org.telegram.telegrambots.meta.api.objects.Message sentMenu = new org.telegram.telegrambots.meta.api.objects.Message();
+        sentMenu.setMessageId(501);
+        when(sender.execute(any(SendMessage.class))).thenReturn(sentMenu);
+
+        realSessionHandler.sendMenu(sender, 12345L);
+
+        verify(messageSender).deleteMessage(sender, 12345L, 500);
+        assertTrue(realSessionService.isTrackedBrowseMessage(12345L, 501L));
+    }
+
+    @Test
+    @DisplayName("Bấm Mua ngay từ khung chi tiết sản phẩm sửa tại chỗ thay vì gửi tin mới gây trùng lặp")
+    void handleBuyProduct_withEditMessageId_editsInPlaceWithoutSendingNewMessage() {
+        BotSessionService realSessionService = new BotSessionService();
+        ProductBotHandler realSessionHandler = new ProductBotHandler(
+                categoryRepository, productRepository, productService, messageSender, realSessionService,
+                null, null, botConfig);
+
+        Product product = Product.builder()
+                .id(42L)
+                .name("ChatGPT Plus")
+                .price(new BigDecimal("100000"))
+                .build();
+        when(productRepository.findById(42L)).thenReturn(Optional.of(product));
+        when(productService.getAvailableStock(product)).thenReturn(8);
+
+        realSessionHandler.handleBuyProduct(sender, 12345L, 500L, "BUY_42");
+
+        verify(messageSender).editMessage(eq(sender), eq(12345L), eq(500L), anyString(), any());
+        verifyNoInteractions(sender);
+        assertTrue(realSessionService.isTrackedBrowseMessage(12345L, 500L));
+    }
 }

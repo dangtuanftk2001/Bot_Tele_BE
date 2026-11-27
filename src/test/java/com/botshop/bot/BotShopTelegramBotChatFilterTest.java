@@ -325,4 +325,21 @@ class BotShopTelegramBotChatFilterTest {
         verify(sessionService).clearSession(USER_ID);
         verify(productBotHandler).handleProductSelection(bot, USER_ID, 1L, "P_42");
     }
+
+    @Test
+    @DisplayName("BUY_ từ tin chi tiết SP sửa tại chỗ, còn BUY_ từ tin broadcast có ảnh gửi tin chọn số lượng mới")
+    void buyCallback_distinguishesProductCardFromBroadcastPhoto() {
+        when(sessionService.isTrackedBrowseMessage(USER_ID, 77L)).thenReturn(true);
+        Update fromProductCard = callbackUpdate(USER_ID, "private", "BUY_42");
+        ((Message) fromProductCard.getCallbackQuery().getMessage()).setMessageId(77);
+        bot.onUpdateReceived(fromProductCard);
+        verify(productBotHandler).handleBuyProduct(bot, USER_ID, 77L, "BUY_42");
+
+        Update fromBroadcastPhoto = callbackUpdate(USER_ID, "private", "BUY_42");
+        Message photoMsg = (Message) fromBroadcastPhoto.getCallbackQuery().getMessage();
+        photoMsg.setMessageId(88);
+        photoMsg.setPhoto(List.of(new org.telegram.telegrambots.meta.api.objects.PhotoSize()));
+        bot.onUpdateReceived(fromBroadcastPhoto);
+        verify(productBotHandler).handleBuyProduct(bot, USER_ID, null, "BUY_42");
+    }
 }

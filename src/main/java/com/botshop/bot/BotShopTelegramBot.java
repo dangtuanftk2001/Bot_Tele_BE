@@ -306,7 +306,11 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             sessionService.clearSession(chatId);
             productBotHandler.handleProductSelection(this, chatId, messageId, callData);
         } else if (callData.startsWith("BUY_")) {
-            productBotHandler.handleBuyProduct(this, chatId, callData);
+            boolean canEditInPlace = update.getCallbackQuery().getMessage() instanceof org.telegram.telegrambots.meta.api.objects.Message callbackMessage
+                    && !callbackMessage.hasPhoto()
+                    && (sessionService.isTrackedBrowseMessage(chatId, messageId)
+                            || hasInlineCallbackPrefix(callbackMessage, "PR_"));
+            productBotHandler.handleBuyProduct(this, chatId, canEditInPlace ? messageId : null, callData);
         } else if (callData.startsWith(ProductBotHandler.QTY_CUSTOM_PREFIX)) {
             productBotHandler.handleCustomQuantityPrompt(this, chatId, messageId, callData);
         } else if (callData.startsWith(ProductBotHandler.QTY_SELECT_PREFIX)) {
@@ -324,6 +328,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             buffTokenBotHandler.processBuffWalletPayment(this, update);
         } else if (callData.equals("PAY_CANCEL")) {
             sessionService.clearSession(chatId);
+            sessionService.untrackBrowseMessageIfMatches(chatId, messageId);
             try {
                 this.execute(new org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage(String.valueOf(chatId), (int) messageId));
             } catch (Exception ignored) {}
@@ -365,6 +370,21 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         } catch (NumberFormatException ignored) {
             // Callback data không hợp lệ -> bỏ qua
         }
+    }
+
+    private static boolean hasInlineCallbackPrefix(org.telegram.telegrambots.meta.api.objects.Message message, String prefix) {
+        if (message == null || message.getReplyMarkup() == null || message.getReplyMarkup().getKeyboard() == null) {
+            return false;
+        }
+        for (var row : message.getReplyMarkup().getKeyboard()) {
+            if (row == null) continue;
+            for (var btn : row) {
+                if (btn != null && btn.getCallbackData() != null && btn.getCallbackData().startsWith(prefix)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private void handleOrderHistoryCallback(Update update, String callData, long chatId, long messageId) {

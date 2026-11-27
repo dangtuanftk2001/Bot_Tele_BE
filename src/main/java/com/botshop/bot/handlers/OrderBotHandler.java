@@ -212,8 +212,14 @@ public class OrderBotHandler {
 
             if (editMessageId != null) {
                 messageSender.editMessage(sender, chatId, editMessageId, text, markupInline);
+                sessionService.trackBrowseMessage(chatId, editMessageId.intValue());
             } else {
-                messageSender.sendMessageWithMarkup(sender, chatId, text, markupInline);
+                Integer previousMsgId = sessionService.consumeBrowseMessage(chatId);
+                if (previousMsgId != null) {
+                    messageSender.deleteMessage(sender, chatId, previousMsgId);
+                }
+                Integer sentMsgId = messageSender.sendMessageWithMarkup(sender, chatId, text, markupInline);
+                sessionService.trackBrowseMessage(chatId, sentMsgId);
             }
 
         } catch (NumberFormatException e) {
@@ -334,7 +340,12 @@ public class OrderBotHandler {
             }
             markupInline.setKeyboard(rowsInline);
 
-            messageSender.sendMessageWithMarkup(sender, chatId, text, markupInline);
+            Integer previousMsgId = sessionService.consumeBrowseMessage(chatId);
+            if (previousMsgId != null) {
+                messageSender.deleteMessage(sender, chatId, previousMsgId);
+            }
+            Integer sentMsgId = messageSender.sendMessageWithMarkup(sender, chatId, text, markupInline);
+            sessionService.trackBrowseMessage(chatId, sentMsgId);
 
         } catch (Exception e) {
             session.setState(SessionState.IDLE);
@@ -355,6 +366,9 @@ public class OrderBotHandler {
         if (session == null) {
             return;
         }
+
+        // Gỡ đánh dấu tin duyệt tạm: tin này sắp chuyển sang trạng thái xử lý/xóa để gửi mã QR thanh toán
+        sessionService.untrackBrowseMessageIfMatches(chatId, messageId);
 
         messageSender.editMessage(sender, chatId, messageId,
                 "⏳ Đang tạo mã QR thanh toán, vui lòng chờ trong giây lát...", null);
@@ -471,6 +485,9 @@ public class OrderBotHandler {
         if (session == null) {
             return;
         }
+
+        // Gỡ đánh dấu tin duyệt tạm để biên lai xác nhận thanh toán ví KHÔNG bao giờ bị xóa khi khách mở lại Danh mục
+        sessionService.untrackBrowseMessageIfMatches(chatId, messageId);
 
         messageSender.editMessage(sender, chatId, messageId,
                 "⏳ Đang xử lý thanh toán ví, vui lòng chờ trong giây lát...", null);

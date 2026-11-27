@@ -191,6 +191,13 @@ class ProductBotHandlerMenuMessageTest {
 
         String text = textCaptor.getValue();
         assertTrue(text.contains("[e:5368324170671202286] **ChatGPT Plus**"));
+        assertTrue(text.contains("[e:5864125355551364392] **CHÍNH SÁCH BẢO HÀNH & ĐỊNH DẠNG**"));
+        assertTrue(text.contains("[e:5296265790654264117] **Hệ thống phân loại gói cước:**"));
+        assertTrue(text.contains("[e:4956337889593000947] **NW: No Warranty**"));
+        assertTrue(text.contains("• _Giá siêu rẻ - Không bảo hành._"));
+        assertTrue(text.contains("[e:5348236797606379943] **W(Số): Warranty Days**"));
+        assertTrue(text.contains("[e:5197288647275071607] **FW: Full Warranty**"));
+        assertTrue(text.contains("• **BẢO HÀNH TRỌN VÒNG ĐỜI GÓI**"));
         assertTrue(text.contains("[e:5197434882321567830] **Giá:** 120,000đ"));
         assertTrue(text.contains("[e:5229064374403998351] **Còn lại:** 12 sản phẩm"));
         assertTrue(text.contains("[e:6181487163431984652] **Mô tả sản phẩm:**"));

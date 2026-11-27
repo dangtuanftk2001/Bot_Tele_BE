@@ -117,6 +117,8 @@ public class ProductBotHandler {
         return template;
     }
 
+    private static final String PRODUCT_SECTION_DIVIDER = "──────────────────────";
+
     private static String sanitizeMarkdownValue(String raw) {
         if (raw == null || raw.isBlank()) {
             return "";
@@ -267,8 +269,36 @@ public class ProductBotHandler {
                 }
                 int availableStock = productService.getAvailableStock(product);
                 String productEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
+                String safeProductName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : "Sản phẩm");
                 StringBuilder textBuilder = new StringBuilder();
-                textBuilder.append(productEmoji).append(" **").append(product.getName()).append("**\n\n");
+
+                // Dòng 1: Tên sản phẩm + Tiêu đề chính sách bảo hành & định dạng
+                textBuilder.append(productEmoji).append(" **").append(safeProductName).append("**\n");
+                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_NOTIFY))
+                        .append(" **CHÍNH SÁCH BẢO HÀNH & ĐỊNH DẠNG**\n");
+                textBuilder.append(PRODUCT_SECTION_DIVIDER).append("\n\n");
+
+                // Dòng 2: Hệ thống phân loại gói cước (NW / W(Số) / FW)
+                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_WARRANTY_TIERS))
+                        .append(" **Hệ thống phân loại gói cước:**\n\n");
+
+                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_WARRANTY_NW))
+                        .append(" **NW: No Warranty**\n");
+                textBuilder.append("• _Giá siêu rẻ - Không bảo hành._\n");
+                textBuilder.append("• Phù hợp để test hoặc sử dụng ngắn hạn.\n\n");
+
+                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_WARRANTY_DAYS))
+                        .append(" **W(Số): Warranty Days**\n");
+                textBuilder.append("• _Bảo hành theo số ngày cụ thể._\n");
+                textBuilder.append("• Ví dụ: W30 (30 ngày), W365 (1 năm).\n\n");
+
+                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_WARRANTY_FULL))
+                        .append(" **FW: Full Warranty**\n");
+                textBuilder.append("• **BẢO HÀNH TRỌN VÒNG ĐỜI GÓI**\n");
+                textBuilder.append("• Yên tâm sử dụng đến giây cuối cùng!\n\n");
+                textBuilder.append(PRODUCT_SECTION_DIVIDER).append("\n\n");
+
+                // Dòng 3: Giá bán, tồn kho, mô tả & định dạng bàn giao như cũ
                 textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE)).append(" **Giá:** ")
                         .append(product.getPrice() != null ? String.format("%,d", product.getPrice().longValue()) : "0")
                         .append("đ\n");

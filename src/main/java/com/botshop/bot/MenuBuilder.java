@@ -35,6 +35,10 @@ public class MenuBuilder {
     public static final String EMOJI_CANCEL = "6181467651395558500";
     public static final String EMOJI_TELE = "6181565374786444601";
     public static final String EMOJI_ZALO = "6075384682193626639";
+    public static final String EMOJI_WARRANTY_TIERS = "5296265790654264117";
+    public static final String EMOJI_WARRANTY_NW = "4956337889593000947";
+    public static final String EMOJI_WARRANTY_DAYS = "5348236797606379943";
+    public static final String EMOJI_WARRANTY_FULL = "5197288647275071607";
 
     /** Custom emoji ID dùng chung cho tất cả nút "Làm mới". */
     public static final String REFRESH_ICON_CUSTOM_EMOJI_ID = "5386367538735104399";

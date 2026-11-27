@@ -57,6 +57,14 @@ public class BotConfigEntity {
     @Column(name = "welcome_message", columnDefinition = "TEXT")
     private String welcomeMessage;
 
+    /** Tin nhắn hiển thị khi bấm "Xem sản phẩm" (/menu). NULL = dùng mặc định trong ProductBotHandler. */
+    @Column(name = "category_menu_message", columnDefinition = "TEXT")
+    private String categoryMenuMessage;
+
+    /** Tin nhắn hiển thị khi chọn 1 danh mục sản phẩm. NULL = dùng mặc định trong ProductBotHandler. */
+    @Column(name = "category_products_message", columnDefinition = "TEXT")
+    private String categoryProductsMessage;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 20)

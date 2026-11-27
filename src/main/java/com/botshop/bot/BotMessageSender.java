@@ -174,6 +174,19 @@ public class BotMessageSender {
                 telegramGateway.editMessageText(message);
             }
         } catch (TelegramApiException e) {
+            String errMsg = e.getMessage() != null ? e.getMessage().toLowerCase() : "";
+            if (sender != null && !errMsg.contains("message is not modified")) {
+                log.warn("Sửa tin nhắn Markdown bị Telegram từ chối (chatId={}, messageId={}): {}. Fallback plain text.",
+                        chatId, messageId, e.getMessage());
+                message.setParseMode(null);
+                try {
+                    sender.execute(message);
+                    return;
+                } catch (TelegramApiException e2) {
+                    System.err.println("Lỗi sửa tin nhắn (fallback): " + e2.getMessage());
+                    return;
+                }
+            }
             System.err.println("Lỗi sửa tin nhắn: " + e.getMessage());
         }
     }

@@ -170,15 +170,7 @@ public class BotRuntimeManager {
                 candidateToken = cryptoService.decrypt(candidate.getBotTokenEncrypted());
                 plainSecret = candidate.getWebhookSecretEncrypted() != null ? cryptoService.decrypt(candidate.getWebhookSecretEncrypted()) : null;
 
-                newSnapshot = new ActiveBotConfigSnapshot(
-                        candidate.getBotUsername(),
-                        candidate.getMode(),
-                        plainSecret,
-                        candidate.getAdminChatId(),
-                        candidate.getContactTelegram(),
-                        candidate.getContactPhone(),
-                        candidate.getWelcomeMessage()
-                );
+                newSnapshot = buildSnapshot(candidate, plainSecret);
 
                 newBot = botFactory.createBot(candidateToken, candidate.getBotUsername());
             } catch (Exception e) {
@@ -282,15 +274,7 @@ public class BotRuntimeManager {
         String token = cryptoService.decrypt(oldActive.getBotTokenEncrypted());
         String plainSecret = oldActive.getWebhookSecretEncrypted() != null ? cryptoService.decrypt(oldActive.getWebhookSecretEncrypted()) : null;
 
-        ActiveBotConfigSnapshot oldSnapshot = new ActiveBotConfigSnapshot(
-                oldActive.getBotUsername(),
-                oldActive.getMode(),
-                plainSecret,
-                oldActive.getAdminChatId(),
-                oldActive.getContactTelegram(),
-                oldActive.getContactPhone(),
-                oldActive.getWelcomeMessage()
-        );
+        ActiveBotConfigSnapshot oldSnapshot = buildSnapshot(oldActive, plainSecret);
 
         BotShopTelegramBot oldBot = botFactory.createBot(token, oldActive.getBotUsername());
         boolean remoteRestoreOk = false;
@@ -353,15 +337,7 @@ public class BotRuntimeManager {
             active = repository.save(active);
 
             String plainSecret = active.getWebhookSecretEncrypted() != null ? cryptoService.decrypt(active.getWebhookSecretEncrypted()) : null;
-            ActiveBotConfigSnapshot snapshot = new ActiveBotConfigSnapshot(
-                    active.getBotUsername(),
-                    active.getMode(),
-                    plainSecret,
-                    active.getAdminChatId(),
-                    active.getContactTelegram(),
-                    active.getContactPhone(),
-                    active.getWelcomeMessage()
-            );
+            ActiveBotConfigSnapshot snapshot = buildSnapshot(active, plainSecret);
             botConfig.updateSnapshot(snapshot);
             log.info("Updated active bot metadata for @{}", active.getBotUsername());
             return active;
@@ -386,21 +362,53 @@ public class BotRuntimeManager {
             active = repository.save(active);
 
             String plainSecret = active.getWebhookSecretEncrypted() != null ? cryptoService.decrypt(active.getWebhookSecretEncrypted()) : null;
-            botConfig.updateSnapshot(new ActiveBotConfigSnapshot(
-                    active.getBotUsername(),
-                    active.getMode(),
-                    plainSecret,
-                    active.getAdminChatId(),
-                    active.getContactTelegram(),
-                    active.getContactPhone(),
-                    active.getWelcomeMessage()
-            ));
+            botConfig.updateSnapshot(buildSnapshot(active, plainSecret));
             log.info("Updated welcome message for @{} ({} chars)",
                     active.getBotUsername(), welcomeMessage == null ? 0 : welcomeMessage.length());
             return active;
         } finally {
             transitionLock.unlock();
         }
+    }
+
+    /**
+     * Cap nhat tin nhan menu danh muc va danh sach san pham trong danh muc.
+     * Khong ghi de cac truong khac va khong yeu cau xac thuc lai mat khau.
+     */
+    public BotConfigEntity updateMenuMessages(String categoryMenuMessage, String categoryProductsMessage) {
+        transitionLock.lock();
+        try {
+            BotConfigEntity active = repository.findFirstByIsActiveTrue()
+                    .orElseThrow(() -> new BusinessException("No active bot configuration found to update menu messages"));
+
+            active.setCategoryMenuMessage(categoryMenuMessage);
+            active.setCategoryProductsMessage(categoryProductsMessage);
+            active = repository.save(active);
+
+            String plainSecret = active.getWebhookSecretEncrypted() != null ? cryptoService.decrypt(active.getWebhookSecretEncrypted()) : null;
+            botConfig.updateSnapshot(buildSnapshot(active, plainSecret));
+            log.info("Updated menu messages for @{} (categoryMenu={} chars, categoryProducts={} chars)",
+                    active.getBotUsername(),
+                    categoryMenuMessage == null ? 0 : categoryMenuMessage.length(),
+                    categoryProductsMessage == null ? 0 : categoryProductsMessage.length());
+            return active;
+        } finally {
+            transitionLock.unlock();
+        }
+    }
+
+    private ActiveBotConfigSnapshot buildSnapshot(BotConfigEntity entity, String plainSecret) {
+        return new ActiveBotConfigSnapshot(
+                entity.getBotUsername(),
+                entity.getMode(),
+                plainSecret,
+                entity.getAdminChatId(),
+                entity.getContactTelegram(),
+                entity.getContactPhone(),
+                entity.getWelcomeMessage(),
+                entity.getCategoryMenuMessage(),
+                entity.getCategoryProductsMessage()
+        );
     }
 
     public boolean disconnectActiveBot(Long configId) {

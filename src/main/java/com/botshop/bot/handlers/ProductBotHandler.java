@@ -9,6 +9,7 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMa
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.bots.AbsSender;
 
+import com.botshop.bot.BotConfig;
 import com.botshop.bot.BotMessageSender;
 import com.botshop.bot.BotSessionService;
 import com.botshop.bot.MenuBuilder;
@@ -23,8 +24,10 @@ import com.botshop.product.service.ProductService;
 @Component
 public class ProductBotHandler {
 
-    private static final String CATEGORY_MENU_TEXT = "Vui lòng chọn danh mục bạn quan tâm 👇";
+    public static final String DEFAULT_CATEGORY_MENU_TEXT = "Vui lòng chọn danh mục bạn quan tâm 👇";
+    public static final String DEFAULT_CATEGORY_PRODUCTS_TEXT = "Dưới đây là các sản phẩm thuộc danh mục này:";
     private static final String EMPTY_SHOP_TEXT = "Hiện tại cửa hàng chưa có sản phẩm nào. Vui lòng quay lại sau 🙏";
+    private static final String MD_UNSAFE_CHARS = "*_`[]";
 
     private final CategoryRepository categoryRepository;
     private final ProductRepository productRepository;
@@ -33,16 +36,25 @@ public class ProductBotHandler {
     private final BotSessionService sessionService;
     private final com.botshop.supplier.service.SupplierSyncService supplierSyncService;
     private final com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository;
+    private final BotConfig botConfig;
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
             ProductService productService, BotMessageSender messageSender, BotSessionService sessionService) {
-        this(categoryRepository, productRepository, productService, messageSender, sessionService, null, null);
+        this(categoryRepository, productRepository, productService, messageSender, sessionService, null, null, null);
     }
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
             ProductService productService, BotMessageSender messageSender, BotSessionService sessionService,
             com.botshop.supplier.service.SupplierSyncService supplierSyncService) {
-        this(categoryRepository, productRepository, productService, messageSender, sessionService, supplierSyncService, null);
+        this(categoryRepository, productRepository, productService, messageSender, sessionService, supplierSyncService, null, null);
+    }
+
+    public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
+            ProductService productService, BotMessageSender messageSender, BotSessionService sessionService,
+            com.botshop.supplier.service.SupplierSyncService supplierSyncService,
+            com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository) {
+        this(categoryRepository, productRepository, productService, messageSender, sessionService,
+                supplierSyncService, supplierConfigRepository, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -51,7 +63,9 @@ public class ProductBotHandler {
             @org.springframework.beans.factory.annotation.Autowired(required = false)
             com.botshop.supplier.service.SupplierSyncService supplierSyncService,
             @org.springframework.beans.factory.annotation.Autowired(required = false)
-            com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository) {
+            com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            BotConfig botConfig) {
         this.categoryRepository = categoryRepository;
         this.productRepository = productRepository;
         this.productService = productService;
@@ -59,6 +73,49 @@ public class ProductBotHandler {
         this.sessionService = sessionService;
         this.supplierSyncService = supplierSyncService;
         this.supplierConfigRepository = supplierConfigRepository;
+        this.botConfig = botConfig;
+    }
+
+    private String resolveCategoryMenuText() {
+        if (botConfig != null) {
+            String custom = botConfig.getCategoryMenuMessage();
+            if (custom != null && !custom.isBlank()) {
+                return custom;
+            }
+        }
+        return DEFAULT_CATEGORY_MENU_TEXT;
+    }
+
+    private String resolveRawCategoryProductsTemplate() {
+        if (botConfig != null) {
+            String custom = botConfig.getCategoryProductsMessage();
+            if (custom != null && !custom.isBlank()) {
+                return custom;
+            }
+        }
+        return DEFAULT_CATEGORY_PRODUCTS_TEXT;
+    }
+
+    private String renderCategoryProductsText(String template, Category category) {
+        if (template.contains("{categoryName}")) {
+            String rawName = category != null && category.getName() != null ? category.getName() : "";
+            return template.replace("{categoryName}", sanitizeMarkdownValue(rawName));
+        }
+        return template;
+    }
+
+    private static String sanitizeMarkdownValue(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (MD_UNSAFE_CHARS.indexOf(c) < 0) {
+                sb.append(c);
+            }
+        }
+        return sb.toString().trim();
     }
 
     /**
@@ -93,13 +150,19 @@ public class ProductBotHandler {
         // Luôn gửi kèm bàn phím: kể cả khi rỗng khách vẫn còn nút "🔄 Làm mới menu" để thử lại.
         org.telegram.telegrambots.meta.api.methods.send.SendMessage message = new org.telegram.telegrambots.meta.api.methods.send.SendMessage();
         message.setChatId(String.valueOf(chatId));
-        message.setText(categories.isEmpty() ? EMPTY_SHOP_TEXT : CATEGORY_MENU_TEXT);
+        message.setText(categories.isEmpty() ? EMPTY_SHOP_TEXT : resolveCategoryMenuText());
+        message.setParseMode("Markdown");
         message.setReplyMarkup(buildCategoryMarkup(categories, stockByCategory));
 
         try {
             sender.execute(message);
         } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException e) {
-            System.err.println("Lỗi gửi menu: " + e.getMessage());
+            message.setParseMode(null);
+            try {
+                sender.execute(message);
+            } catch (org.telegram.telegrambots.meta.exceptions.TelegramApiException e2) {
+                System.err.println("Lỗi gửi menu: " + e2.getMessage());
+            }
         }
     }
 
@@ -110,7 +173,7 @@ public class ProductBotHandler {
             // Phải luôn truyền markup: editMessage không kèm reply_markup sẽ khiến Telegram
             // gỡ luôn bàn phím cũ, khách kẹt lại không còn nút nào để bấm.
             messageSender.editMessage(sender, chatId, messageId,
-                    categories.isEmpty() ? EMPTY_SHOP_TEXT : CATEGORY_MENU_TEXT,
+                    categories.isEmpty() ? EMPTY_SHOP_TEXT : resolveCategoryMenuText(),
                     buildCategoryMarkup(categories, stockByCategory));
         } else if (callData.equals("ALL_PRODUCTS")) {
             List<Product> products = productRepository.findByIsActiveTrue();
@@ -126,7 +189,11 @@ public class ProductBotHandler {
         } else if (callData.startsWith("C_")) {
             Long categoryId = Long.parseLong(callData.substring(2));
             List<Product> products = productRepository.findByCategoryIdAndIsActiveTrue(categoryId);
-            var activeSupplier = resolveActiveBuffSupplierForCategory(categoryId);
+            String rawTemplate = resolveRawCategoryProductsTemplate();
+            Category preloadedCategory = rawTemplate.contains("{categoryName}")
+                    ? categoryRepository.findById(categoryId).orElse(null)
+                    : null;
+            var activeSupplier = resolveActiveBuffSupplierForCategory(categoryId, preloadedCategory);
             boolean includeBuff = activeSupplier != null;
             String buffPriceLabel = activeSupplier != null ? activeSupplier.getBuffPriceLabel() : null;
             InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, categoryId,
@@ -135,13 +202,15 @@ public class ProductBotHandler {
                 messageSender.editMessage(sender, chatId, messageId, "Danh mục này hiện chưa có sản phẩm nào.",
                         markup);
             } else {
-                messageSender.editMessage(sender, chatId, messageId, "Dưới đây là các sản phẩm thuộc danh mục này:",
+                messageSender.editMessage(sender, chatId, messageId,
+                        renderCategoryProductsText(rawTemplate, preloadedCategory),
                         markup);
             }
         }
     }
 
-    private com.botshop.supplier.entity.SupplierConfig resolveActiveBuffSupplierForCategory(Long categoryId) {
+    private com.botshop.supplier.entity.SupplierConfig resolveActiveBuffSupplierForCategory(
+            Long categoryId, Category preloadedCategory) {
         if (categoryId == null || supplierConfigRepository == null) {
             return null;
         }
@@ -154,14 +223,15 @@ public class ProductBotHandler {
             return cfg.getBuffCategoryId().equals(categoryId) ? cfg : null;
         }
         // Mặc định: tự nhận diện danh mục có tên hoặc slug chứa "muse" (VD: "Muse AI")
-        boolean matched = categoryRepository.findById(categoryId)
-                .map(c -> {
-                    String name = c.getName() != null ? c.getName().toLowerCase(java.util.Locale.ROOT) : "";
-                    String slug = c.getSlug() != null ? c.getSlug().toLowerCase(java.util.Locale.ROOT) : "";
-                    return name.contains("muse") || slug.contains("muse");
-                })
-                .orElse(false);
-        return matched ? cfg : null;
+        Category category = preloadedCategory != null
+                ? preloadedCategory
+                : categoryRepository.findById(categoryId).orElse(null);
+        if (category == null) {
+            return null;
+        }
+        String name = category.getName() != null ? category.getName().toLowerCase(java.util.Locale.ROOT) : "";
+        String slug = category.getSlug() != null ? category.getSlug().toLowerCase(java.util.Locale.ROOT) : "";
+        return (name.contains("muse") || slug.contains("muse")) ? cfg : null;
     }
 
     public void handleProductSelection(AbsSender sender, long chatId, long messageId, String callData) {

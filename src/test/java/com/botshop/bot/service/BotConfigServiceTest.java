@@ -5,6 +5,7 @@ import com.botshop.bot.dto.BotConfigDto;
 import com.botshop.bot.dto.BotConfigSaveRequest;
 import com.botshop.bot.dto.ConnectBotRequest;
 import com.botshop.bot.dto.DisconnectBotRequest;
+import com.botshop.bot.dto.MenuMessagesRequest;
 import com.botshop.bot.entity.BotConfigEntity;
 import com.botshop.bot.model.BotMode;
 import com.botshop.bot.model.BotStatus;
@@ -208,5 +209,34 @@ class BotConfigServiceTest {
         assertEquals("@admin_support", result.getContactTelegram());
         verify(runtimeManager, never()).startOrSwitchBot(any());
         verify(runtimeManager).updateMetadata(999999L, "@admin_support", "0912345678");
+    }
+
+    @Test
+    @DisplayName("6. Cập nhật tin nhắn menu danh mục & sản phẩm -> Không yêu cầu step-up password, trim và null khi rỗng")
+    void updateMenuMessages_updatesWithoutStepUpPassword() {
+        BotConfigEntity updatedEntity = BotConfigEntity.builder()
+                .id(10L)
+                .botUsername("test_bot")
+                .maskedToken("1234...5678")
+                .mode(BotMode.WEBHOOK)
+                .categoryMenuMessage("Chọn danh mục bên dưới nhé 👇")
+                .categoryProductsMessage(null)
+                .status(BotStatus.RUNNING)
+                .isActive(true)
+                .build();
+
+        when(runtimeManager.updateMenuMessages("Chọn danh mục bên dưới nhé 👇", null)).thenReturn(updatedEntity);
+
+        MenuMessagesRequest request = new MenuMessagesRequest();
+        request.setCategoryMenuMessage("  Chọn danh mục bên dưới nhé 👇  ");
+        request.setCategoryProductsMessage("   ");
+
+        BotConfigDto result = service.updateMenuMessages(request, "admin");
+
+        assertNotNull(result);
+        assertEquals("Chọn danh mục bên dưới nhé 👇", result.getCategoryMenuMessage());
+        assertNull(result.getCategoryProductsMessage());
+        verify(runtimeManager).updateMenuMessages("Chọn danh mục bên dưới nhé 👇", null);
+        verifyNoInteractions(passwordEncoder);
     }
 }

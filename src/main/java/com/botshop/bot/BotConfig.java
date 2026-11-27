@@ -81,6 +81,26 @@ public class BotConfig {
                 .orElse(null);
     }
 
+    public String getCategoryMenuMessage() {
+        ActiveBotConfigSnapshot snap = snapshotRef.get();
+        if (snap != null) {
+            return snap.getCategoryMenuMessage();
+        }
+        return botConfigRepository.findFirstByIsActiveTrue()
+                .map(BotConfigEntity::getCategoryMenuMessage)
+                .orElse(null);
+    }
+
+    public String getCategoryProductsMessage() {
+        ActiveBotConfigSnapshot snap = snapshotRef.get();
+        if (snap != null) {
+            return snap.getCategoryProductsMessage();
+        }
+        return botConfigRepository.findFirstByIsActiveTrue()
+                .map(BotConfigEntity::getCategoryProductsMessage)
+                .orElse(null);
+    }
+
     public boolean isWebhookEnabled() {
         ActiveBotConfigSnapshot snap = snapshotRef.get();
         return snap != null && snap.getMode() == BotMode.WEBHOOK;

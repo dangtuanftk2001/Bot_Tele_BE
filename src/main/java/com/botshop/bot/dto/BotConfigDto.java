@@ -24,6 +24,8 @@ public class BotConfigDto {
     private String contactTelegram;
     private String contactPhone;
     private String welcomeMessage;
+    private String categoryMenuMessage;
+    private String categoryProductsMessage;
     private BotStatus status;
     private boolean isActive;
     private String errorMessage;
@@ -41,6 +43,8 @@ public class BotConfigDto {
                 .contactTelegram(entity.getContactTelegram())
                 .contactPhone(entity.getContactPhone())
                 .welcomeMessage(entity.getWelcomeMessage())
+                .categoryMenuMessage(entity.getCategoryMenuMessage())
+                .categoryProductsMessage(entity.getCategoryProductsMessage())
                 .status(entity.getStatus())
                 .isActive(entity.isActive())
                 .errorMessage(entity.getErrorMessage())

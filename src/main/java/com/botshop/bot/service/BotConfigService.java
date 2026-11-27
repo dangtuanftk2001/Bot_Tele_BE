@@ -6,6 +6,7 @@ import com.botshop.bot.dto.BotConfigDto;
 import com.botshop.bot.dto.BotConfigSaveRequest;
 import com.botshop.bot.dto.ConnectBotRequest;
 import com.botshop.bot.dto.DisconnectBotRequest;
+import com.botshop.bot.dto.MenuMessagesRequest;
 import com.botshop.bot.dto.SetupStatusDto;
 import com.botshop.bot.dto.WelcomeMessageRequest;
 import com.botshop.bot.entity.BotConfigEntity;
@@ -184,6 +185,8 @@ public class BotConfigService {
                 .contactTelegram(contactTelegram)
                 .contactPhone(contactPhone)
                 .welcomeMessage(active.getWelcomeMessage())
+                .categoryMenuMessage(active.getCategoryMenuMessage())
+                .categoryProductsMessage(active.getCategoryProductsMessage())
                 .status(BotStatus.STARTING)
                 .isActive(false)
                 .build();
@@ -222,6 +225,25 @@ public class BotConfigService {
         eventPublisher.publishEvent(new BotConfigChangedEvent(
                 this, updated.getId(), "UPDATE_WELCOME_MESSAGE", currentUsername,
                 value == null ? "Reset welcome message to default" : "Updated welcome message"));
+        return BotConfigDto.fromEntity(updated);
+    }
+
+    /**
+     * Cập nhật riêng tin nhắn menu danh mục và tin nhắn danh sách sản phẩm thuộc danh mục.
+     * KHÔNG gọi validateAdminStepUp: đây là nội dung hiển thị cho khách, không phải bí mật bot.
+     */
+    public BotConfigDto updateMenuMessages(MenuMessagesRequest request, String currentUsername) {
+        String categoryMenuMsg = (request.getCategoryMenuMessage() != null && !request.getCategoryMenuMessage().isBlank())
+                ? request.getCategoryMenuMessage().trim()
+                : null;
+        String categoryProductsMsg = (request.getCategoryProductsMessage() != null && !request.getCategoryProductsMessage().isBlank())
+                ? request.getCategoryProductsMessage().trim()
+                : null;
+
+        BotConfigEntity updated = runtimeManager.updateMenuMessages(categoryMenuMsg, categoryProductsMsg);
+        eventPublisher.publishEvent(new BotConfigChangedEvent(
+                this, updated.getId(), "UPDATE_MENU_MESSAGES", currentUsername,
+                "Updated category menu & products messages"));
         return BotConfigDto.fromEntity(updated);
     }
 

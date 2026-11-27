@@ -13,4 +13,18 @@ public class ActiveBotConfigSnapshot {
     private final String contactTelegram;
     private final String contactPhone;
     private final String welcomeMessage;
+    private final String categoryMenuMessage;
+    private final String categoryProductsMessage;
+
+    public ActiveBotConfigSnapshot(
+            String botUsername,
+            BotMode mode,
+            String webhookSecretPlain,
+            Long adminChatId,
+            String contactTelegram,
+            String contactPhone,
+            String welcomeMessage) {
+        this(botUsername, mode, webhookSecretPlain, adminChatId, contactTelegram, contactPhone,
+                welcomeMessage, null, null);
+    }
 }

@@ -141,16 +141,22 @@ public class MenuBuilder {
 
     public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId,
             ToIntFunction<Product> stockResolver) {
-        return buildProductMenu(products, categoryId, stockResolver, false, null);
+        return buildProductMenu(products, categoryId, stockResolver, false, null, null);
     }
 
     public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId,
             ToIntFunction<Product> stockResolver, boolean includeBuffTokenButton) {
-        return buildProductMenu(products, categoryId, stockResolver, includeBuffTokenButton, null);
+        return buildProductMenu(products, categoryId, stockResolver, includeBuffTokenButton, null, null);
     }
 
     public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId,
             ToIntFunction<Product> stockResolver, boolean includeBuffTokenButton, String buffPriceLabel) {
+        return buildProductMenu(products, categoryId, stockResolver, includeBuffTokenButton, buffPriceLabel, null);
+    }
+
+    public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId,
+            ToIntFunction<Product> stockResolver, boolean includeBuffTokenButton, String buffPriceLabel,
+            Category category) {
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
         // Giữ kiểu cha: generics trong Java là invariant nên không dùng
         // List<List<CustomInlineKeyboardButton>> (sẽ không compile khi gọi setKeyboard).
@@ -175,7 +181,8 @@ public class MenuBuilder {
                     ? String.format("%,dđ", product.getPrice().longValue())
                     : "0đ";
             String baseText = name + " - " + priceText + " (" + stock + ")";
-            String prodIcon = BotEmojiUtil.normalizeStoredIcon(product.getIconCustomEmojiId());
+            // Ưu tiên emoji riêng của sản phẩm; nếu trống thì mặc định dùng chung emoji của danh mục.
+            String prodIcon = BotEmojiUtil.resolveProductIcon(product, category);
             if (BotEmojiUtil.isCustomEmojiId(prodIcon)) {
                 button.setText(baseText);
                 button.setIconCustomEmojiId(prodIcon);

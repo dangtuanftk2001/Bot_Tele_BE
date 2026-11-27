@@ -1,5 +1,6 @@
 package com.botshop.bot;
 
+import com.botshop.category.entity.Category;
 import com.botshop.product.entity.Product;
 
 import java.util.regex.Matcher;
@@ -52,27 +53,45 @@ public final class BotEmojiUtil {
     }
 
     /**
+     * Lấy giá trị icon thô đã chuẩn hóa cho sản phẩm (Custom Emoji ID hoặc Emoji Unicode thường).
+     * Ưu tiên: Icon riêng của sản phẩm -> Icon của Danh mục gắn trên sản phẩm -> Icon của fallbackCategory -> null.
+     */
+    public static String resolveProductIcon(Product product) {
+        return resolveProductIcon(product, null);
+    }
+
+    public static String resolveProductIcon(Product product, Category fallbackCategory) {
+        if (product != null) {
+            String productIcon = normalizeStoredIcon(product.getIconCustomEmojiId());
+            if (productIcon != null) {
+                return productIcon;
+            }
+            if (product.getCategory() != null) {
+                try {
+                    String catIcon = normalizeStoredIcon(product.getCategory().getIconCustomEmojiId());
+                    if (catIcon != null) {
+                        return catIcon;
+                    }
+                } catch (Exception ignored) {
+                    // Tránh LazyInitializationException khi gọi ngoài session Hibernate
+                }
+            }
+        }
+        if (fallbackCategory != null) {
+            String fallbackIcon = normalizeStoredIcon(fallbackCategory.getIconCustomEmojiId());
+            if (fallbackIcon != null) {
+                return fallbackIcon;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Lấy emoji đại diện cho sản phẩm để hiển thị trong tin nhắn (Broadcast hàng mới về, Chi tiết sản phẩm...).
      * Ưu tiên: Icon riêng của sản phẩm -> Icon của Danh mục chứa sản phẩm -> fallback (VD: "📦").
      */
     public static String resolveProductMessageEmoji(Product product, String fallback) {
-        if (product == null) {
-            return fallback;
-        }
-        String productIcon = normalizeStoredIcon(product.getIconCustomEmojiId());
-        if (productIcon != null) {
-            return toMessageToken(productIcon, fallback);
-        }
-        if (product.getCategory() != null) {
-            try {
-                String catIcon = normalizeStoredIcon(product.getCategory().getIconCustomEmojiId());
-                if (catIcon != null) {
-                    return toMessageToken(catIcon, fallback);
-                }
-            } catch (Exception ignored) {
-                // Tránh LazyInitializationException khi gọi ngoài session Hibernate
-            }
-        }
-        return fallback;
+        String icon = resolveProductIcon(product);
+        return icon != null ? toMessageToken(icon, fallback) : fallback;
     }
 }

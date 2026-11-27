@@ -189,7 +189,9 @@ class ProductBotHandlerMenuMessageTest {
         handler.handleCategorySelection(sender, 12345L, 150L, "C_9");
 
         ArgumentCaptor<String> textCaptor = ArgumentCaptor.forClass(String.class);
-        verify(messageSender).editMessage(eq(sender), eq(12345L), eq(150L), textCaptor.capture(), any());
+        ArgumentCaptor<org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup> markupCaptor =
+                ArgumentCaptor.forClass(org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup.class);
+        verify(messageSender).editMessage(eq(sender), eq(12345L), eq(150L), textCaptor.capture(), markupCaptor.capture());
         String text = textCaptor.getValue();
         assertTrue(text.contains("[e:5368324170671202286] *ChatGPT*"));
         assertTrue(text.contains("[e:5864125355551364392] *CHÍNH SÁCH BẢO HÀNH & ĐỊNH DẠNG*"));
@@ -199,6 +201,34 @@ class ProductBotHandlerMenuMessageTest {
         assertTrue(text.contains("[e:5348236797606379943] *W(Số): Warranty Days*"));
         assertTrue(text.contains("[e:5197288647275071607] *FW: Full Warranty*"));
         assertTrue(text.contains("[e:5463392464314315076] _Chọn sản phẩm bên dưới để xem giá & mua ngay:_"));
+
+        // Sản phẩm không set icon riêng phải tự kế thừa emoji của danh mục trên nút sản phẩm
+        var prodBtn = (com.botshop.bot.CustomInlineKeyboardButton) markupCaptor.getValue().getKeyboard().get(0).get(0);
+        assertEquals("5368324170671202286", prodBtn.getIconCustomEmojiId());
+    }
+
+    @Test
+    @DisplayName("Bấm vào sản phẩm không set icon riêng -> tự dùng chung emoji của danh mục")
+    void handleProductSelection_inheritsCategoryEmojiWhenProductIconBlank() {
+        Category cat = new Category();
+        cat.setId(9L);
+        cat.setName("ChatGPT");
+        cat.setIconCustomEmojiId("5368324170671202286");
+
+        Product product = Product.builder()
+                .id(43L)
+                .name("ChatGPT Plus 1M")
+                .price(new BigDecimal("120000"))
+                .category(cat)
+                .build();
+        when(productRepository.findById(43L)).thenReturn(Optional.of(product));
+        when(productService.getAvailableStock(product)).thenReturn(7);
+
+        handler.handleProductSelection(sender, 12345L, 301L, "P_43");
+
+        ArgumentCaptor<String> textCaptor = ArgumentCaptor.forClass(String.class);
+        verify(messageSender).editMessage(eq(sender), eq(12345L), eq(301L), textCaptor.capture(), any());
+        assertTrue(textCaptor.getValue().contains("[e:5368324170671202286] **ChatGPT Plus 1M**"));
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.botshop.product.repository;
 import com.botshop.category.entity.Category;
 import com.botshop.product.entity.Product;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -16,13 +17,24 @@ import java.util.Optional;
 
 @Repository
 public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpecificationExecutor<Product> {
+    @Override
+    @EntityGraph(attributePaths = {"category"})
+    Optional<Product> findById(Long id);
+
     Optional<Product> findBySlug(String slug);
     boolean existsBySlug(String slug);
     boolean existsByCategoryId(Long categoryId);
+
+    @EntityGraph(attributePaths = {"category"})
     List<Product> findByCategoryIdAndIsActiveTrue(Long categoryId);
+
+    @EntityGraph(attributePaths = {"category"})
     List<Product> findByIsActiveTrue();
-    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"category"})
+
+    @EntityGraph(attributePaths = {"category"})
     List<Product> findBySupplierId(Long supplierId);
+
+    @EntityGraph(attributePaths = {"category"})
     Optional<Product> findBySupplierIdAndExternalProductId(Long supplierId, Long externalProductId);
     List<Product> findByDeliveryModeIgnoreCase(String deliveryMode);
 

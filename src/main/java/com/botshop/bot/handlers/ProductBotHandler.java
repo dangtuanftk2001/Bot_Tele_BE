@@ -258,7 +258,7 @@ public class ProductBotHandler {
             boolean includeBuff = activeSupplier != null;
             String buffPriceLabel = resolveBuffButtonPriceLabel(activeSupplier);
             InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, categoryId,
-                    productService::getAvailableStock, includeBuff, buffPriceLabel);
+                    productService::getAvailableStock, includeBuff, buffPriceLabel, preloadedCategory);
             if (products.isEmpty() && !includeBuff) {
                 messageSender.editMessage(sender, chatId, messageId, "Danh mục này hiện chưa có sản phẩm nào.",
                         markup);

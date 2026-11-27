@@ -87,6 +87,58 @@ class BotEmojiUtilAndBroadcastTest {
     }
 
     @Test
+    @DisplayName("MenuBuilder tự kế thừa emoji của Danh mục cho nút sản phẩm nếu SP không set riêng, và cho phép SP ghi đè")
+    void menuBuilder_inheritsCategoryEmojiUnlessProductOverrides() {
+        Category customCat = new Category();
+        customCat.setId(1L);
+        customCat.setIconCustomEmojiId("5368324170671202286");
+
+        Category unicodeCat = new Category();
+        unicodeCat.setId(2L);
+        unicodeCat.setIconCustomEmojiId("🎵");
+
+        Product inheritCustom = Product.builder()
+                .id(10L)
+                .name("ChatGPT Plus")
+                .price(new BigDecimal("100000"))
+                .category(customCat)
+                .build();
+        Product overrideCustom = Product.builder()
+                .id(11L)
+                .name("ChatGPT Pro")
+                .price(new BigDecimal("200000"))
+                .iconCustomEmojiId("5240228673738527951")
+                .category(customCat)
+                .build();
+        Product inheritUnicode = Product.builder()
+                .id(12L)
+                .name("Muse AI Pro")
+                .price(new BigDecimal("60000"))
+                .category(unicodeCat)
+                .build();
+        Product fallbackFromParam = Product.builder()
+                .id(13L)
+                .name("ChatGPT Team")
+                .price(new BigDecimal("150000"))
+                .build();
+
+        InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(
+                List.of(inheritCustom, overrideCustom, inheritUnicode, fallbackFromParam),
+                1L, p -> 5, false, null, customCat);
+
+        CustomInlineKeyboardButton btnInheritCustom = (CustomInlineKeyboardButton) markup.getKeyboard().get(0).get(0);
+        CustomInlineKeyboardButton btnOverride = (CustomInlineKeyboardButton) markup.getKeyboard().get(1).get(0);
+        CustomInlineKeyboardButton btnInheritUnicode = (CustomInlineKeyboardButton) markup.getKeyboard().get(2).get(0);
+        CustomInlineKeyboardButton btnFallbackParam = (CustomInlineKeyboardButton) markup.getKeyboard().get(3).get(0);
+
+        assertEquals("5368324170671202286", btnInheritCustom.getIconCustomEmojiId());
+        assertEquals("5240228673738527951", btnOverride.getIconCustomEmojiId());
+        assertNull(btnInheritUnicode.getIconCustomEmojiId());
+        assertTrue(btnInheritUnicode.getText().startsWith("🎵 Muse AI Pro"));
+        assertEquals("5368324170671202286", btnFallbackParam.getIconCustomEmojiId());
+    }
+
+    @Test
     @DisplayName("BroadcastService tự chèn đúng emoji riêng của từng sản phẩm vào {product_emoji} và mẫu mặc định")
     void broadcastService_insertsProductSpecificEmoji() {
         BroadcastService broadcastService = new BroadcastService(customerRepository, telegramGateway);

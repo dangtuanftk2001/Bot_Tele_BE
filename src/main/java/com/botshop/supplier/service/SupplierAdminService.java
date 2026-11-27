@@ -106,8 +106,16 @@ public class SupplierAdminService {
         if (req.getBuffEnabled() != null) {
             config.setBuffEnabled(req.getBuffEnabled());
             config.setBuffCategoryId(req.getBuffCategoryId() != null && req.getBuffCategoryId() > 0 ? req.getBuffCategoryId() : null);
-        } else if (req.getBuffCategoryId() != null) {
-            config.setBuffCategoryId(req.getBuffCategoryId() > 0 ? req.getBuffCategoryId() : null);
+            String priceLabel = req.getBuffPriceLabel() != null ? req.getBuffPriceLabel().trim() : null;
+            config.setBuffPriceLabel(priceLabel != null && !priceLabel.isEmpty() ? priceLabel : null);
+        } else {
+            if (req.getBuffCategoryId() != null) {
+                config.setBuffCategoryId(req.getBuffCategoryId() > 0 ? req.getBuffCategoryId() : null);
+            }
+            if (req.getBuffPriceLabel() != null) {
+                String priceLabel = req.getBuffPriceLabel().trim();
+                config.setBuffPriceLabel(!priceLabel.isEmpty() ? priceLabel : null);
+            }
         }
         if (req.getBuffPricingMode() != null && !req.getBuffPricingMode().isBlank()) {
             config.setBuffPricingMode(req.getBuffPricingMode().trim().toUpperCase());
@@ -363,6 +371,7 @@ public class SupplierAdminService {
                 .lastBalanceCheckedAt(c.getLastBalanceCheckedAt())
                 .buffEnabled(c.getBuffEnabled())
                 .buffCategoryId(c.getBuffCategoryId())
+                .buffPriceLabel(c.getBuffPriceLabel())
                 .buffPricingMode(c.getBuffPricingMode())
                 .buffMarkupValue(c.getBuffMarkupValue())
                 .buffMinProfit(c.getBuffMinProfit())

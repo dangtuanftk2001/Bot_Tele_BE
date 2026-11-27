@@ -38,6 +38,7 @@ public final class SupplierAdminDtos {
         private LocalDateTime lastBalanceCheckedAt;
         private Boolean buffEnabled;
         private Long buffCategoryId;
+        private String buffPriceLabel;
         private String buffPricingMode;
         private BigDecimal buffMarkupValue;
         private BigDecimal buffMinProfit;
@@ -64,6 +65,7 @@ public final class SupplierAdminDtos {
         private BigDecimal lowBalanceThresholdVnd;
         private Boolean buffEnabled;
         private Long buffCategoryId;
+        private String buffPriceLabel;
         private String buffPricingMode;
         private BigDecimal buffMarkupValue;
         private BigDecimal buffMinProfit;

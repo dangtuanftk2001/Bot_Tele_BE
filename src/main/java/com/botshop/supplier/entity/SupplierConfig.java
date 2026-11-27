@@ -100,6 +100,10 @@ public class SupplierConfig {
     @Column(name = "buff_category_id")
     private Long buffCategoryId;
 
+    /** Nhãn giá hiển thị trên nút và tin nhắn hướng dẫn (VD: "3,000đ/1B") */
+    @Column(name = "buff_price_label", length = 100)
+    private String buffPriceLabel;
+
     /** PER_BILLION | FIXED_PER_ORDER | PERCENT */
     @Builder.Default
     @Column(name = "buff_pricing_mode", nullable = false, length = 30)

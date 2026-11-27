@@ -126,9 +126,11 @@ public class ProductBotHandler {
         } else if (callData.startsWith("C_")) {
             Long categoryId = Long.parseLong(callData.substring(2));
             List<Product> products = productRepository.findByCategoryIdAndIsActiveTrue(categoryId);
-            boolean includeBuff = shouldShowBuffTokenInCategory(categoryId);
+            var activeSupplier = resolveActiveBuffSupplierForCategory(categoryId);
+            boolean includeBuff = activeSupplier != null;
+            String buffPriceLabel = activeSupplier != null ? activeSupplier.getBuffPriceLabel() : null;
             InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, categoryId,
-                    productService::getAvailableStock, includeBuff);
+                    productService::getAvailableStock, includeBuff, buffPriceLabel);
             if (products.isEmpty() && !includeBuff) {
                 messageSender.editMessage(sender, chatId, messageId, "Danh mục này hiện chưa có sản phẩm nào.",
                         markup);
@@ -139,26 +141,27 @@ public class ProductBotHandler {
         }
     }
 
-    private boolean shouldShowBuffTokenInCategory(Long categoryId) {
+    private com.botshop.supplier.entity.SupplierConfig resolveActiveBuffSupplierForCategory(Long categoryId) {
         if (categoryId == null || supplierConfigRepository == null) {
-            return false;
+            return null;
         }
         var cfg = supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc().orElse(null);
         if (cfg == null || !Boolean.TRUE.equals(cfg.getBuffEnabled())
                 || cfg.getApiKeyEncrypted() == null || cfg.getApiKeyEncrypted().isBlank()) {
-            return false;
+            return null;
         }
         if (cfg.getBuffCategoryId() != null) {
-            return cfg.getBuffCategoryId().equals(categoryId);
+            return cfg.getBuffCategoryId().equals(categoryId) ? cfg : null;
         }
         // Mặc định: tự nhận diện danh mục có tên hoặc slug chứa "muse" (VD: "Muse AI")
-        return categoryRepository.findById(categoryId)
+        boolean matched = categoryRepository.findById(categoryId)
                 .map(c -> {
                     String name = c.getName() != null ? c.getName().toLowerCase(java.util.Locale.ROOT) : "";
                     String slug = c.getSlug() != null ? c.getSlug().toLowerCase(java.util.Locale.ROOT) : "";
                     return name.contains("muse") || slug.contains("muse");
                 })
                 .orElse(false);
+        return matched ? cfg : null;
     }
 
     public void handleProductSelection(AbsSender sender, long chatId, long messageId, String callData) {

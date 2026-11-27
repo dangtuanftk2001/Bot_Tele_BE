@@ -79,11 +79,16 @@ public class MenuBuilder {
 
     public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId,
             ToIntFunction<Product> stockResolver) {
-        return buildProductMenu(products, categoryId, stockResolver, false);
+        return buildProductMenu(products, categoryId, stockResolver, false, null);
     }
 
     public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId,
             ToIntFunction<Product> stockResolver, boolean includeBuffTokenButton) {
+        return buildProductMenu(products, categoryId, stockResolver, includeBuffTokenButton, null);
+    }
+
+    public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId,
+            ToIntFunction<Product> stockResolver, boolean includeBuffTokenButton, String buffPriceLabel) {
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
         // Giữ kiểu cha: generics trong Java là invariant nên không dùng
         // List<List<CustomInlineKeyboardButton>> (sẽ không compile khi gọi setKeyboard).
@@ -91,7 +96,10 @@ public class MenuBuilder {
 
         if (includeBuffTokenButton) {
             InlineKeyboardButton buffButton = new InlineKeyboardButton();
-            buffButton.setText("⚡ Buff Token Muse AI");
+            String label = (buffPriceLabel != null && !buffPriceLabel.isBlank())
+                    ? "⚡ Buff Token Muse AI - " + buffPriceLabel.trim()
+                    : "⚡ Buff Token Muse AI";
+            buffButton.setText(label);
             buffButton.setCallbackData(BUFF_TOKEN_CALLBACK);
             rowsInline.add(List.of(buffButton));
         }

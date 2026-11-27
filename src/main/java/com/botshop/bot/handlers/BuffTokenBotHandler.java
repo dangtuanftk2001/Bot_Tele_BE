@@ -84,7 +84,12 @@ public class BuffTokenBotHandler {
         row.add(cancelBtn);
         markup.setKeyboard(List.of(row));
 
+        String priceInfo = (supplier.getBuffPriceLabel() != null && !supplier.getBuffPriceLabel().isBlank())
+                ? "💰 *Giá tham khảo:* *" + supplier.getBuffPriceLabel().trim() + "*\n\n"
+                : "";
+
         String guide = "⚡ *BUFF TOKEN MUSE AI*\n\n"
+                + priceInfo
                 + "Vui lòng gửi danh sách mã mời và số lượng token cần buff theo cú pháp:\n"
                 + "`MÃ_MỜI SỐ_LƯỢNG_B` *(mỗi dòng 1 mã, từ 1 đến 30 tỷ token/mã)*\n\n"
                 + "📌 *Ví dụ:*\n"

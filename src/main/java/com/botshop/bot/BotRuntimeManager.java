@@ -17,8 +17,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 import org.telegram.telegrambots.meta.TelegramBotsApi;
+import org.telegram.telegrambots.meta.api.methods.commands.SetMyCommands;
 import org.telegram.telegrambots.meta.api.methods.updates.DeleteWebhook;
 import org.telegram.telegrambots.meta.api.methods.updates.SetWebhook;
+import org.telegram.telegrambots.meta.api.objects.commands.BotCommand;
+import org.telegram.telegrambots.meta.api.objects.commands.scope.BotCommandScopeAllPrivateChats;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.BotSession;
 import org.telegram.telegrambots.updatesreceivers.DefaultBotSession;
@@ -233,6 +236,7 @@ public class BotRuntimeManager {
                     }
                     this.activeBotInstance = newBot;
                     botConfig.updateSnapshot(newSnapshot);
+                    CompletableFuture.runAsync(() -> registerBotCommands(newBot));
                     log.info("Bot successfully transitioned to RUNNING for username @{}", candidate.getBotUsername());
                     return TransitionResult.ok(candidate);
                 } else {
@@ -446,6 +450,35 @@ public class BotRuntimeManager {
             return cleanupSuccess;
         } finally {
             transitionLock.unlock();
+        }
+    }
+
+    public static java.util.List<BotCommand> buildDefaultBotCommands() {
+        return java.util.List.of(
+                new BotCommand("start", "🚀 Khởi động Bot & mở menu chính"),
+                new BotCommand("menu", "🛒 Xem danh mục & mua sản phẩm"),
+                new BotCommand("wallet", "💳 Xem ví & nạp tiền tự động"),
+                new BotCommand("orders", "📦 Xem đơn hàng & tài khoản đã mua"),
+                new BotCommand("buff", "⚡ Buff Token Muse AI"),
+                new BotCommand("help", "ℹ️ Hướng dẫn sử dụng Bot"),
+                new BotCommand("contact", "📞 Liên hệ Admin hỗ trợ")
+        );
+    }
+
+    private void registerBotCommands(BotShopTelegramBot bot) {
+        if (bot == null) return;
+        try {
+            java.util.List<BotCommand> commands = buildDefaultBotCommands();
+            bot.execute(SetMyCommands.builder()
+                    .commands(commands)
+                    .scope(new BotCommandScopeAllPrivateChats())
+                    .build());
+            bot.execute(SetMyCommands.builder()
+                    .commands(commands)
+                    .build());
+            log.info("Registered {} slash commands for @{}", commands.size(), bot.getBotUsername());
+        } catch (Exception e) {
+            log.warn("Failed to register Telegram slash commands for @{}: {}", bot.getBotUsername(), e.getMessage());
         }
     }
 

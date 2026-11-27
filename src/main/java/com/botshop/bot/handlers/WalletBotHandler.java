@@ -13,6 +13,8 @@ import org.telegram.telegrambots.meta.bots.AbsSender;
 
 import com.botshop.bot.BotMessageSender;
 import com.botshop.bot.BotSessionService;
+import com.botshop.bot.CustomInlineKeyboardButton;
+import com.botshop.bot.MenuBuilder;
 import com.botshop.bot.SessionState;
 import com.botshop.bot.UserSession;
 import com.botshop.customer.entity.TelegramCustomer;
@@ -54,9 +56,10 @@ public class WalletBotHandler {
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
         List<InlineKeyboardButton> row1 = new ArrayList<>();
-        InlineKeyboardButton depositButton = new InlineKeyboardButton();
-        depositButton.setText("💵 Nạp tiền vào ví");
+        CustomInlineKeyboardButton depositButton = new CustomInlineKeyboardButton();
+        depositButton.setText("Nạp tiền vào ví");
         depositButton.setCallbackData("WALLET_DEPOSIT");
+        depositButton.setIconCustomEmojiId(MenuBotHandler.EMOJI_DEPOSIT);
         row1.add(depositButton);
         rowsInline.add(row1);
         markupInline.setKeyboard(rowsInline);
@@ -78,7 +81,13 @@ public class WalletBotHandler {
         UserSession session = sessionService.getSession(chatId);
         session.setState(SessionState.AWAITING_DEPOSIT_AMOUNT);
         sessionService.updateSession(chatId, session);
-        messageSender.sendMessageToUser(sender, chatId, "Vui lòng nhập số tiền bạn muốn nạp (Ví dụ: 50000):");
+
+        InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
+        markup.setKeyboard(List.of(List.of(
+                MenuBuilder.emojiButton("Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)
+        )));
+        messageSender.sendMessageWithMarkup(sender, chatId,
+                "Vui lòng nhập số tiền bạn muốn nạp (Ví dụ: `50000`):", markup);
     }
 
     public void handleDepositInput(AbsSender sender, long chatId, String messageText, UserSession session, Update update) {

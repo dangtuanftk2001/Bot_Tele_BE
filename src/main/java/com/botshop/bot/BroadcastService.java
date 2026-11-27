@@ -1,10 +1,12 @@
 package com.botshop.bot;
 
+import com.botshop.account.repository.AccountRepository;
 import com.botshop.bot.gateway.TelegramMessageGateway;
 import com.botshop.bot.gateway.TelegramSendResult;
 import com.botshop.customer.repository.TelegramCustomerRepository;
 import com.botshop.product.entity.Product;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
@@ -23,11 +25,20 @@ public class BroadcastService {
 
     private final TelegramCustomerRepository customerRepository;
     private final TelegramMessageGateway telegramGateway;
+    private final AccountRepository accountRepository;
 
     public BroadcastService(TelegramCustomerRepository customerRepository,
-                            @Lazy TelegramMessageGateway telegramGateway) {
+                            TelegramMessageGateway telegramGateway) {
+        this(customerRepository, telegramGateway, null);
+    }
+
+    @Autowired
+    public BroadcastService(TelegramCustomerRepository customerRepository,
+                            @Lazy TelegramMessageGateway telegramGateway,
+                            @Autowired(required = false) AccountRepository accountRepository) {
         this.customerRepository = customerRepository;
         this.telegramGateway = telegramGateway;
+        this.accountRepository = accountRepository;
     }
 
     @Async
@@ -96,51 +107,38 @@ public class BroadcastService {
         long priceVal = product.getPrice() != null ? product.getPrice().longValue() : 0L;
         String priceFormatted = String.format(java.util.Locale.US, "%,d", priceVal);
         String productEmoji = BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
+        int totalStock = resolveTotalStock(product, newStockCount);
+        String safeName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : "Sản phẩm");
+        String safeDesc = sanitizeMarkdownValue(product.getDescription() != null ? product.getDescription().trim() : "");
         String messageText;
 
         if (customMessage != null && !customMessage.isBlank()) {
-            int totalStock = product.getStockCount() != null && product.getStockCount() > 0
-                    ? product.getStockCount()
-                    : newStockCount;
             messageText = customMessage
                     .replace("{product_emoji}", productEmoji)
-                    .replace("{product_name}", product.getName() != null ? product.getName() : "")
+                    .replace("{product_name}", safeName)
                     .replace("{price}", priceFormatted)
                     .replace("{stock_count}", String.valueOf(newStockCount))
                     .replace("{total_stock}", String.valueOf(totalStock))
-                    .replace("{description}", product.getDescription() != null ? product.getDescription().trim() : "");
+                    .replace("{description}", safeDesc);
         } else {
-            String safeName = product.getName() != null ? product.getName().replace("`", "'") : "Sản phẩm";
             StringBuilder sb = new StringBuilder();
-            sb.append("🔥 *HÀNG MỚI VỀ / VỪA NẠP THÊM KHO!* 🔥\n\n");
-            sb.append(productEmoji).append(" *Sản phẩm:* `").append(safeName).append("`\n");
-            sb.append("💰 *Giá bán:* `").append(priceFormatted).append("đ`\n");
-            sb.append("✨ *Vừa bổ sung:* `+").append(newStockCount).append("` tài khoản có sẵn trong kho!\n");
-            if (product.getDescription() != null && !product.getDescription().isBlank()) {
-                String safeDesc = sanitizeMarkdownValue(product.getDescription().trim());
-                if (safeDesc.length() > 400) {
-                    safeDesc = safeDesc.substring(0, 400) + "...";
-                }
-                if (!safeDesc.isEmpty()) {
-                    sb.append("📝 *Mô tả:* _").append(safeDesc).append("_\n");
-                }
-            }
-            sb.append("\n👇 *Bấm nút bên dưới để đặt mua ngay:*");
+            sb.append("[e:5864125355551364392] *THÔNG BÁO CÓ HÀNG MỚI!*\n\n");
+            sb.append(productEmoji).append(" *").append(safeName).append("*\n");
+            sb.append("[e:5197434882321567830] Giá bán: *").append(priceFormatted).append(" VNĐ*\n");
+            sb.append("[e:5443127283898405358] Thêm: *+").append(newStockCount).append("* sản phẩm\n");
+            sb.append("[e:5229064374403998351] Tổng còn: *").append(totalStock).append("* sản phẩm");
             messageText = sb.toString();
         }
 
-        // Tạo bàn phím Inline Keyboard
+        // Tạo bàn phím Inline Keyboard (1 nút Mua ngay màu xanh lá nổi bật, Bot API 9.4)
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> keyboard = new ArrayList<>();
 
         List<InlineKeyboardButton> row1 = new ArrayList<>();
-        InlineKeyboardButton buyBtn = new InlineKeyboardButton("🛒 Mua Ngay");
-        buyBtn.setCallbackData("BUY_" + product.getId());
+        CustomInlineKeyboardButton buyBtn = MenuBuilder.emojiButton(
+                "Mua ngay", "BUY_" + product.getId(), MenuBuilder.EMOJI_BUY);
+        buyBtn.setStyle("success");
         row1.add(buyBtn);
-
-        InlineKeyboardButton menuBtn = new InlineKeyboardButton("📜 Xem Menu");
-        menuBtn.setCallbackData("ALL_PRODUCTS");
-        row1.add(menuBtn);
 
         keyboard.add(row1);
         markup.setKeyboard(keyboard);
@@ -192,6 +190,16 @@ public class BroadcastService {
         log.info("Kết thúc phát sóng hàng mới về sản phẩm [{}]: Thành công={}, Thất bại={}", product.getName(), successCount, failCount);
     }
 
+    private int resolveTotalStock(Product product, int newStockCount) {
+        if ("AUTO".equalsIgnoreCase(product.getDeliveryMode()) && accountRepository != null && product.getId() != null) {
+            int available = Math.toIntExact(accountRepository.countByProductIdAndStatus(product.getId(), "AVAILABLE"));
+            return available > 0 ? available : newStockCount;
+        }
+        return (product.getStockCount() != null && product.getStockCount() > 0)
+                ? product.getStockCount()
+                : newStockCount;
+    }
+
     private static boolean isMarkdownParseError(String err) {
         if (err == null) return false;
         String lower = err.toLowerCase(java.util.Locale.ROOT);
@@ -203,7 +211,9 @@ public class BroadcastService {
         StringBuilder sb = new StringBuilder(raw.length());
         for (int i = 0; i < raw.length(); i++) {
             char c = raw.charAt(i);
-            if ("*_`[]".indexOf(c) < 0) {
+            if (c == '_') {
+                sb.append(' ');
+            } else if ("*`[]".indexOf(c) < 0) {
                 sb.append(c);
             }
         }

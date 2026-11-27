@@ -2,6 +2,7 @@ package com.botshop.bot.handlers;
 
 import com.botshop.bot.BotMessageSender;
 import com.botshop.bot.BotSessionService;
+import com.botshop.bot.MenuBuilder;
 import com.botshop.bot.SessionState;
 import com.botshop.bot.UserSession;
 import com.botshop.customer.entity.TelegramCustomer;
@@ -78,10 +79,7 @@ public class BuffTokenBotHandler {
 
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
         List<InlineKeyboardButton> row = new ArrayList<>();
-        InlineKeyboardButton cancelBtn = new InlineKeyboardButton();
-        cancelBtn.setText("❌ Hủy");
-        cancelBtn.setCallbackData("PAY_CANCEL");
-        row.add(cancelBtn);
+        row.add(MenuBuilder.emojiButton("Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL));
         markup.setKeyboard(List.of(row));
 
         String autoPriceLabel = supplierPricingService.formatBuffDisplayPriceLabel(supplier);
@@ -187,20 +185,9 @@ public class BuffTokenBotHandler {
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rows = new ArrayList<>();
 
-        InlineKeyboardButton bankBtn = new InlineKeyboardButton();
-        bankBtn.setText("🏦 Chuyển khoản Ngân hàng");
-        bankBtn.setCallbackData(BUFF_BANK_PREFIX + nonce);
-        rows.add(List.of(bankBtn));
-
-        InlineKeyboardButton walletBtn = new InlineKeyboardButton();
-        walletBtn.setText("💳 Thanh toán qua Ví Bot");
-        walletBtn.setCallbackData(BUFF_WALLET_PREFIX + nonce);
-        rows.add(List.of(walletBtn));
-
-        InlineKeyboardButton cancelBtn = new InlineKeyboardButton();
-        cancelBtn.setText("❌ Hủy đơn");
-        cancelBtn.setCallbackData("PAY_CANCEL");
-        rows.add(List.of(cancelBtn));
+        rows.add(List.of(MenuBuilder.emojiButton("Chuyển khoản Ngân hàng", BUFF_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER)));
+        rows.add(List.of(MenuBuilder.emojiButton("Thanh toán qua Ví Bot", BUFF_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET)));
+        rows.add(List.of(MenuBuilder.emojiButton("Hủy đơn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
 
         markup.setKeyboard(rows);
 
@@ -279,10 +266,8 @@ public class BuffTokenBotHandler {
         sb.append("_(⚠️ Vui lòng chuyển khoản đúng số tiền và nội dung trong vòng ").append(timeout).append(" phút)_");
 
         InlineKeyboardMarkup qrMarkup = new InlineKeyboardMarkup();
-        InlineKeyboardButton cancelBtn = new InlineKeyboardButton();
-        cancelBtn.setText("❌ Hủy đơn hàng này");
-        cancelBtn.setCallbackData("CANCEL_ORD_" + orderCode);
-        qrMarkup.setKeyboard(List.of(List.of(cancelBtn)));
+        qrMarkup.setKeyboard(List.of(List.of(
+                MenuBuilder.emojiButton("Hủy đơn hàng này", "CANCEL_ORD_" + orderCode, MenuBuilder.EMOJI_CANCEL))));
 
         Integer qrMsgId = messageSender.sendVietQR(sender, chatId, bankName, bankCode, accNum, accName,
                 total, orderCode, sb.toString(), qrMarkup);

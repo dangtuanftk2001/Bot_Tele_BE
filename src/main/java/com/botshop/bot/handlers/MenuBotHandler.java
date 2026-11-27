@@ -7,14 +7,13 @@ import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Component;
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup;
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.KeyboardButton;
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.KeyboardRow;
 import org.telegram.telegrambots.meta.bots.AbsSender;
 
 import com.botshop.bot.BotConfig;
 import com.botshop.bot.BotMessageSender;
 import com.botshop.bot.BroadcastService;
+import com.botshop.bot.CustomInlineKeyboardButton;
+import com.botshop.bot.MenuBuilder;
 import com.botshop.payment.entity.PaymentConfig;
 import com.botshop.payment.repository.PaymentConfigRepository;
 import com.botshop.user.Role;
@@ -29,6 +28,20 @@ public class MenuBotHandler {
 
     public static final String MY_ORDERS_BUTTON = "📦 Đơn hàng của tôi";
     public static final String BUFF_TOKEN_BUTTON = "⚡ Buff Token Muse AI";
+
+    public static final String START_MENU_CALLBACK = "START_MENU";
+    public static final String START_WALLET_CALLBACK = "START_WALLET";
+    public static final String START_ORDERS_CALLBACK = "START_ORDERS";
+    public static final String START_HELP_CALLBACK = "START_HELP";
+    public static final String START_CONTACT_CALLBACK = "START_CONTACT";
+
+    public static final String EMOJI_CATEGORY = MenuBuilder.EMOJI_CATEGORY;
+    public static final String EMOJI_WALLET = MenuBuilder.EMOJI_WALLET;
+    public static final String EMOJI_DEPOSIT = MenuBuilder.EMOJI_DEPOSIT;
+    public static final String EMOJI_HISTORY = MenuBuilder.EMOJI_HISTORY;
+    public static final String EMOJI_BUFF_TOKEN = MenuBuilder.EMOJI_BUFF_TOKEN;
+    public static final String EMOJI_GUIDE = MenuBuilder.EMOJI_GUIDE;
+    public static final String EMOJI_SUPPORT = MenuBuilder.EMOJI_SUPPORT;
 
     /** Dùng khi Admin chưa cấu hình lời chào riêng (welcome_message = NULL). */
     public static final String DEFAULT_WELCOME_TEMPLATE =
@@ -116,7 +129,7 @@ public class MenuBotHandler {
         message.setChatId(String.valueOf(chatId));
         message.setText(welcomeText);
         message.setParseMode("Markdown");
-        message.setReplyMarkup(buildMainKeyboard());
+        message.setReplyMarkup(buildWelcomeInlineKeyboard());
 
         try {
             sender.execute(message);
@@ -133,31 +146,65 @@ public class MenuBotHandler {
         }
     }
 
-    private ReplyKeyboardMarkup buildMainKeyboard() {
-        ReplyKeyboardMarkup keyboard = new ReplyKeyboardMarkup();
-        keyboard.setResizeKeyboard(true);
-        keyboard.setOneTimeKeyboard(false);
-        keyboard.setSelective(false);
+    public InlineKeyboardMarkup buildWelcomeInlineKeyboard() {
+        List<List<InlineKeyboardButton>> rows = new ArrayList<>();
 
-        List<KeyboardRow> rows = new ArrayList<>();
+        rows.add(List.of(
+                inlineButton("Danh mục", START_MENU_CALLBACK, EMOJI_CATEGORY),
+                inlineButton("Ví", START_WALLET_CALLBACK, EMOJI_WALLET)
+        ));
+        rows.add(List.of(
+                inlineButton("Nạp tiền", "WALLET_DEPOSIT", EMOJI_DEPOSIT),
+                inlineButton("Lịch sử", START_ORDERS_CALLBACK, EMOJI_HISTORY)
+        ));
 
-        KeyboardRow row1 = new KeyboardRow();
-        row1.add(new KeyboardButton("🛒 Xem sản phẩm"));
-        row1.add(new KeyboardButton("💳 Ví của tôi"));
+        if (isBuffTokenEnabled()) {
+            rows.add(List.of(
+                    inlineButton("Buff Token", MenuBuilder.BUFF_TOKEN_CALLBACK, EMOJI_BUFF_TOKEN),
+                    inlineButton("Hướng dẫn", START_HELP_CALLBACK, EMOJI_GUIDE)
+            ));
+            rows.add(List.of(
+                    inlineButton("Hỗ trợ / Bảo hành", START_CONTACT_CALLBACK, EMOJI_SUPPORT)
+            ));
+        } else {
+            rows.add(List.of(
+                    inlineButton("Hướng dẫn", START_HELP_CALLBACK, EMOJI_GUIDE),
+                    inlineButton("Hỗ trợ / Bảo hành", START_CONTACT_CALLBACK, EMOJI_SUPPORT)
+            ));
+        }
 
-        KeyboardRow row2 = new KeyboardRow();
-        row2.add(new KeyboardButton(MY_ORDERS_BUTTON));
-        row2.add(new KeyboardButton("ℹ️ Hướng dẫn"));
+        InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
+        markup.setKeyboard(rows);
+        return markup;
+    }
 
-        KeyboardRow row3 = new KeyboardRow();
-        row3.add(new KeyboardButton("📞 Liên hệ Admin"));
+    private boolean isBuffTokenEnabled() {
+        if (supplierConfigRepository == null) {
+            return false;
+        }
+        return supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc()
+                .map(s -> Boolean.TRUE.equals(s.getBuffEnabled())
+                        && s.getApiKeyEncrypted() != null
+                        && !s.getApiKeyEncrypted().isBlank())
+                .orElse(false);
+    }
 
-        rows.add(row1);
-        rows.add(row2);
-        rows.add(row3);
-        keyboard.setKeyboard(rows);
+    private static InlineKeyboardButton inlineButton(String text, String callbackData) {
+        return inlineButton(text, callbackData, null);
+    }
 
-        return keyboard;
+    private static InlineKeyboardButton inlineButton(String text, String callbackData, String iconCustomEmojiId) {
+        if (iconCustomEmojiId != null && !iconCustomEmojiId.isBlank()) {
+            CustomInlineKeyboardButton btn = new CustomInlineKeyboardButton();
+            btn.setText(text);
+            btn.setCallbackData(callbackData);
+            btn.setIconCustomEmojiId(iconCustomEmojiId);
+            return btn;
+        }
+        InlineKeyboardButton btn = new InlineKeyboardButton();
+        btn.setText(text);
+        btn.setCallbackData(callbackData);
+        return btn;
     }
 
     public void sendHelp(AbsSender sender, long chatId) {
@@ -174,6 +221,8 @@ public class MenuBotHandler {
                         + "`/menu` — Xem sản phẩm\n"
                         + "`/wallet` — Xem ví\n"
                         + "`/orders` — Xem đơn hàng đã mua\n"
+                        + "`/buff` — Buff Token Muse AI\n"
+                        + "`/contact` — Liên hệ Admin hỗ trợ\n"
                         + "`/help` — Xem hướng dẫn");
         messageSender.sendMessageToUser(sender, chatId, helpText);
     }
@@ -210,6 +259,6 @@ public class MenuBotHandler {
     }
 
     public void handleUnknownCommand(AbsSender sender, long chatId) {
-        messageSender.sendMessageToUser(sender, chatId, "Không hiểu lệnh. Vui lòng nhấn vào một trong các nút bên dưới ⇓");
+        messageSender.sendMessageToUser(sender, chatId, "Không hiểu lệnh. Vui lòng chọn nút bên dưới hoặc bấm /start để mở menu chính ⇓");
     }
 }

@@ -108,4 +108,42 @@ class BotEmojiUtilAndBroadcastTest {
         verify(telegramGateway).sendMessage(captor.capture());
         assertEquals("[e:5368324170671202286] *ChatGPT Plus* về thêm +10 — Giá 120,000đ", captor.getValue().getText());
     }
+
+    @Test
+    @DisplayName("BroadcastService mẫu mặc định hiển thị gọn đúng 5 dòng và 1 nút Mua ngay màu xanh lá")
+    void broadcastService_defaultTemplateMatchesCompactLayoutWithGreenBuyButton() {
+        BroadcastService broadcastService = new BroadcastService(customerRepository, telegramGateway);
+        when(customerRepository.findAllTelegramIds()).thenReturn(List.of(111L));
+        when(telegramGateway.sendMessage(any(SendMessage.class))).thenReturn(TelegramSendResult.ok(null));
+
+        Product muse = Product.builder()
+                .id(20L)
+                .name("MUSE AI 31B TOKEN (NW)")
+                .deliveryMode("EXTERNAL_API")
+                .price(new BigDecimal("19900"))
+                .stockCount(193)
+                .iconCustomEmojiId("5368324170671202286")
+                .build();
+
+        broadcastService.sendProductStockNotification(muse, 80, null);
+
+        ArgumentCaptor<SendMessage> captor = ArgumentCaptor.forClass(SendMessage.class);
+        verify(telegramGateway).sendMessage(captor.capture());
+        String text = captor.getValue().getText();
+
+        assertTrue(text.contains("[e:5864125355551364392] *THÔNG BÁO CÓ HÀNG MỚI!*"));
+        assertTrue(text.contains("[e:5368324170671202286] *MUSE AI 31B TOKEN (NW)*"));
+        assertTrue(text.contains("[e:5197434882321567830] Giá bán: *19,900 VNĐ*"));
+        assertTrue(text.contains("[e:5443127283898405358] Thêm: *+80* sản phẩm"));
+        assertTrue(text.contains("[e:5229064374403998351] Tổng còn: *193* sản phẩm"));
+
+        InlineKeyboardMarkup markup = (InlineKeyboardMarkup) captor.getValue().getReplyMarkup();
+        assertEquals(1, markup.getKeyboard().size());
+        assertEquals(1, markup.getKeyboard().get(0).size());
+        CustomInlineKeyboardButton buyBtn = (CustomInlineKeyboardButton) markup.getKeyboard().get(0).get(0);
+        assertEquals("Mua ngay", buyBtn.getText());
+        assertEquals("BUY_20", buyBtn.getCallbackData());
+        assertEquals("success", buyBtn.getStyle());
+        assertEquals("5240228673738527951", buyBtn.getIconCustomEmojiId());
+    }
 }

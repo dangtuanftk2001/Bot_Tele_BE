@@ -15,10 +15,15 @@ import org.telegram.telegrambots.meta.api.methods.BotApiMethod;
 import org.telegram.telegrambots.meta.api.methods.ParseMode;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -154,26 +159,45 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
             String originalParseMode = textRequest.parseMode();
             EmojiRenderer.RenderedText rendered = EmojiRenderer.render(originalText, originalParseMode);
             if (rendered == null) {
-                return executeOnce(method);
+                return executeWithButtonEmojiFallback(method);
             }
 
             textRequest.setText(rendered.html());
             textRequest.setParseMode(ParseMode.HTML);
             try {
                 try {
-                    return executeOnce(method);
+                    return executeWithButtonEmojiFallback(method);
                 } catch (TelegramApiException firstFailure) {
                     if (!isEmojiEntityRejection(firstFailure)) {
                         throw firstFailure;
                     }
                     textRequest.setText(rendered.unicodeFallback());
                     textRequest.setParseMode(originalParseMode);
-                    return executeOnce(method);
+                    return executeWithButtonEmojiFallback(method);
                 }
             } finally {
                 // Handler có thể tái sử dụng request; tuyệt đối không để lộ payload tạm thời.
                 textRequest.setText(originalText);
                 textRequest.setParseMode(originalParseMode);
+            }
+        }
+
+        private <T extends Serializable, Method extends BotApiMethod<T>> T executeWithButtonEmojiFallback(Method method)
+                throws TelegramApiException {
+            try {
+                return executeOnce(method);
+            } catch (TelegramApiException failure) {
+                InlineKeyboardMarkup originalMarkup = extractInlineMarkup(method);
+                if (!isButtonIconRejection(failure) || !hasButtonCustomEmoji(originalMarkup)) {
+                    throw failure;
+                }
+                InlineKeyboardMarkup strippedMarkup = stripButtonCustomEmojis(originalMarkup);
+                setInlineMarkup(method, strippedMarkup);
+                try {
+                    return executeOnce(method);
+                } finally {
+                    setInlineMarkup(method, originalMarkup);
+                }
             }
         }
 
@@ -190,32 +214,135 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
                 org.telegram.telegrambots.meta.api.methods.send.SendPhoto sendPhoto)
                 throws TelegramApiException {
             if (sendPhoto == null || sendPhoto.getCaption() == null) {
-                return super.execute(sendPhoto);
+                return executePhotoWithButtonEmojiFallback(sendPhoto);
             }
             String originalCaption = sendPhoto.getCaption();
             String originalParseMode = sendPhoto.getParseMode();
             EmojiRenderer.RenderedText rendered = EmojiRenderer.render(originalCaption, originalParseMode);
             if (rendered == null) {
-                return super.execute(sendPhoto);
+                return executePhotoWithButtonEmojiFallback(sendPhoto);
             }
 
             sendPhoto.setCaption(rendered.html());
             sendPhoto.setParseMode(ParseMode.HTML);
             try {
                 try {
-                    return super.execute(sendPhoto);
+                    return executePhotoWithButtonEmojiFallback(sendPhoto);
                 } catch (TelegramApiException firstFailure) {
                     if (!isEmojiEntityRejection(firstFailure)) {
                         throw firstFailure;
                     }
                     sendPhoto.setCaption(rendered.unicodeFallback());
                     sendPhoto.setParseMode(originalParseMode);
-                    return super.execute(sendPhoto);
+                    return executePhotoWithButtonEmojiFallback(sendPhoto);
                 }
             } finally {
                 sendPhoto.setCaption(originalCaption);
                 sendPhoto.setParseMode(originalParseMode);
             }
+        }
+
+        private org.telegram.telegrambots.meta.api.objects.Message executePhotoWithButtonEmojiFallback(
+                org.telegram.telegrambots.meta.api.methods.send.SendPhoto sendPhoto)
+                throws TelegramApiException {
+            try {
+                return super.execute(sendPhoto);
+            } catch (TelegramApiException failure) {
+                InlineKeyboardMarkup originalMarkup = (sendPhoto != null && sendPhoto.getReplyMarkup() instanceof InlineKeyboardMarkup m)
+                        ? m : null;
+                if (!isButtonIconRejection(failure) || !hasButtonCustomEmoji(originalMarkup)) {
+                    throw failure;
+                }
+                sendPhoto.setReplyMarkup(stripButtonCustomEmojis(originalMarkup));
+                try {
+                    return super.execute(sendPhoto);
+                } finally {
+                    sendPhoto.setReplyMarkup(originalMarkup);
+                }
+            }
+        }
+
+        static boolean isButtonIconRejection(TelegramApiException failure) {
+            if (!(failure instanceof TelegramApiRequestException requestFailure)
+                    || !Integer.valueOf(400).equals(requestFailure.getErrorCode())) {
+                return false;
+            }
+            String detail = requestFailure.getApiResponse();
+            if (detail == null) {
+                detail = requestFailure.getMessage();
+            }
+            if (detail == null) {
+                return false;
+            }
+            String normalized = detail.toLowerCase(Locale.ROOT);
+            return normalized.contains("custom emoji")
+                    || normalized.contains("custom_emoji")
+                    || normalized.contains("emoji")
+                    || normalized.contains("button_icon")
+                    || normalized.contains("icon_custom_emoji")
+                    || normalized.contains("document_invalid")
+                    || normalized.contains("document invalid")
+                    || normalized.contains("reply markup");
+        }
+
+        private static InlineKeyboardMarkup extractInlineMarkup(BotApiMethod<?> method) {
+            if (method instanceof SendMessage sendMessage) {
+                ReplyKeyboard markup = sendMessage.getReplyMarkup();
+                return markup instanceof InlineKeyboardMarkup inline ? inline : null;
+            }
+            if (method instanceof EditMessageText editMessageText) {
+                return editMessageText.getReplyMarkup();
+            }
+            return null;
+        }
+
+        private static void setInlineMarkup(BotApiMethod<?> method, InlineKeyboardMarkup markup) {
+            if (method instanceof SendMessage sendMessage) {
+                sendMessage.setReplyMarkup(markup);
+            } else if (method instanceof EditMessageText editMessageText) {
+                editMessageText.setReplyMarkup(markup);
+            }
+        }
+
+        private static boolean hasButtonCustomEmoji(InlineKeyboardMarkup markup) {
+            if (markup == null || markup.getKeyboard() == null) {
+                return false;
+            }
+            for (List<InlineKeyboardButton> row : markup.getKeyboard()) {
+                if (row == null) continue;
+                for (InlineKeyboardButton btn : row) {
+                    if (btn instanceof CustomInlineKeyboardButton custom
+                            && custom.getIconCustomEmojiId() != null
+                            && !custom.getIconCustomEmojiId().isBlank()) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static InlineKeyboardMarkup stripButtonCustomEmojis(InlineKeyboardMarkup original) {
+            List<List<InlineKeyboardButton>> clonedRows = new ArrayList<>();
+            for (List<InlineKeyboardButton> row : original.getKeyboard()) {
+                List<InlineKeyboardButton> clonedRow = new ArrayList<>();
+                for (InlineKeyboardButton btn : row) {
+                    if (btn instanceof CustomInlineKeyboardButton custom) {
+                        CustomInlineKeyboardButton copy = new CustomInlineKeyboardButton();
+                        copy.setText(custom.getText());
+                        copy.setCallbackData(custom.getCallbackData());
+                        copy.setUrl(custom.getUrl());
+                        copy.setStyle(custom.getStyle());
+                        copy.setIconCustomEmojiId(null);
+                        clonedRow.add(copy);
+                    } else {
+                        clonedRow.add(btn);
+                    }
+                }
+                clonedRows.add(clonedRow);
+            }
+            InlineKeyboardMarkup stripped = new InlineKeyboardMarkup();
+            stripped.setKeyboard(clonedRows);
+            return stripped;
         }
 
         static boolean isEmojiEntityRejection(TelegramApiException failure) {

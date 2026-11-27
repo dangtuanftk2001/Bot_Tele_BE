@@ -14,6 +14,50 @@ public class MenuBuilder {
     /** Callback để mở luồng Buff Token Muse AI ngay trong danh mục sản phẩm. */
     public static final String BUFF_TOKEN_CALLBACK = "BUFF_TOKEN_START";
 
+    /** Bộ Custom Emoji ID chuẩn dùng cho toàn bộ nút inline trên Bot. */
+    public static final String EMOJI_CATEGORY = "5312361253610475399";
+    public static final String EMOJI_WALLET = "5332455502917949981";
+    public static final String EMOJI_DEPOSIT = "5409048419211682843";
+    public static final String EMOJI_HISTORY = "5197269100878907942";
+    public static final String EMOJI_BUFF_TOKEN = "5199785165735367039";
+    public static final String EMOJI_GUIDE = "6181487163431984652";
+    public static final String EMOJI_SUPPORT = "6257917132961483195";
+    public static final String EMOJI_BUY = "5240228673738527951";
+    public static final String EMOJI_BACK = "5332348837405145999";
+    public static final String EMOJI_BANK_TRANSFER = "5332455502917949981";
+    public static final String EMOJI_VOUCHER = "5294167145079395967";
+    public static final String EMOJI_FREE_CLAIM = "6089193719309801680";
+    public static final String EMOJI_CANCEL = "6181467651395558500";
+    public static final String EMOJI_TELE = "6181565374786444601";
+    public static final String EMOJI_ZALO = "6075384682193626639";
+
+    /** Custom emoji ID dùng chung cho tất cả nút "Làm mới". */
+    public static final String REFRESH_ICON_CUSTOM_EMOJI_ID = "5386367538735104399";
+
+    public static CustomInlineKeyboardButton emojiButton(String text, String callbackData, String iconCustomEmojiId) {
+        CustomInlineKeyboardButton btn = new CustomInlineKeyboardButton();
+        btn.setText(text);
+        btn.setCallbackData(callbackData);
+        btn.setIconCustomEmojiId(iconCustomEmojiId);
+        return btn;
+    }
+
+    public static CustomInlineKeyboardButton emojiUrlButton(String text, String url, String iconCustomEmojiId) {
+        CustomInlineKeyboardButton btn = new CustomInlineKeyboardButton();
+        btn.setText(text);
+        btn.setUrl(url);
+        btn.setIconCustomEmojiId(iconCustomEmojiId);
+        return btn;
+    }
+
+    public static CustomInlineKeyboardButton buildRefreshButton(String callbackData) {
+        return emojiButton("Làm mới", callbackData, REFRESH_ICON_CUSTOM_EMOJI_ID);
+    }
+
+    public static CustomInlineKeyboardButton buildBackButton(String text, String callbackData) {
+        return emojiButton(text, callbackData, EMOJI_BACK);
+    }
+
     /** Menu danh mục xếp 2 cột; danh mục lẻ cuối nằm riêng một hàng. */
     private static final int CATEGORY_COLUMNS = 2;
 
@@ -70,10 +114,7 @@ public class MenuBuilder {
 
         // Nút Làm mới menu danh mục
         List<InlineKeyboardButton> actionRow = new ArrayList<>();
-        InlineKeyboardButton refreshBtn = new InlineKeyboardButton();
-        refreshBtn.setText("🔄 Làm mới menu");
-        refreshBtn.setCallbackData("MENU");
-        actionRow.add(refreshBtn);
+        actionRow.add(buildRefreshButton("MENU"));
         rowsInline.add(actionRow);
 
         markupInline.setKeyboard(rowsInline);
@@ -98,13 +139,10 @@ public class MenuBuilder {
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
 
         if (includeBuffTokenButton) {
-            InlineKeyboardButton buffButton = new InlineKeyboardButton();
             String label = (buffPriceLabel != null && !buffPriceLabel.isBlank())
-                    ? "⚡ Buff Token Muse AI - " + buffPriceLabel.trim()
-                    : "⚡ Buff Token Muse AI";
-            buffButton.setText(label);
-            buffButton.setCallbackData(BUFF_TOKEN_CALLBACK);
-            rowsInline.add(List.of(buffButton));
+                    ? "Buff Token Muse AI - " + buffPriceLabel.trim()
+                    : "Buff Token Muse AI";
+            rowsInline.add(List.of(emojiButton(label, BUFF_TOKEN_CALLBACK, EMOJI_BUFF_TOKEN)));
         }
 
         List<InlineKeyboardButton> currentRow = new ArrayList<>();
@@ -147,15 +185,9 @@ public class MenuBuilder {
         // Hàng điều hướng: Nút Làm mới + Nút Quay lại (không set style -> giữ màu mặc định)
         List<InlineKeyboardButton> navRow = new ArrayList<>();
 
-        InlineKeyboardButton refreshButton = new InlineKeyboardButton();
-        refreshButton.setText("🔄 Làm mới danh sách");
-        refreshButton.setCallbackData(categoryId != null ? "C_" + categoryId : "ALL_PRODUCTS");
-        navRow.add(refreshButton);
+        navRow.add(buildRefreshButton(categoryId != null ? "C_" + categoryId : "ALL_PRODUCTS"));
 
-        InlineKeyboardButton backButton = new InlineKeyboardButton();
-        backButton.setText("⬅️ Menu chính");
-        backButton.setCallbackData("MENU");
-        navRow.add(backButton);
+        navRow.add(buildBackButton("Menu chính", "MENU"));
 
         rowsInline.add(navRow);
 

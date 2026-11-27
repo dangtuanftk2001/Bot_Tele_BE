@@ -164,7 +164,8 @@ class ProductBotHandlerMenuMessageTest {
                 ArgumentCaptor.forClass(org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup.class);
         verify(messageSender).editMessage(eq(sender), eq(12345L), eq(200L), any(), markupCaptor.capture());
 
-        String firstBtnText = markupCaptor.getValue().getKeyboard().get(0).get(0).getText();
-        assertEquals("⚡ Buff Token Muse AI - 6,500đ/1B", firstBtnText);
+        var firstBtn = (com.botshop.bot.CustomInlineKeyboardButton) markupCaptor.getValue().getKeyboard().get(0).get(0);
+        assertEquals("Buff Token Muse AI - 6,500đ/1B", firstBtn.getText());
+        assertEquals("5199785165735367039", firstBtn.getIconCustomEmojiId());
     }
 }

@@ -165,6 +165,32 @@ class EmojiAwareBotInstanceFactoryTest {
     }
 
     @Test
+    void buttonCustomEmojiRejectionRetriesOnceWithoutIconCustomEmojiIdAndRestoresMarkup() throws Exception {
+        RecordingBot bot = new RecordingBot();
+        bot.failNext(requestFailure(400, "Bad Request: BUTTON_ICON_INVALID"));
+
+        org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup markup =
+                new org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup();
+        CustomInlineKeyboardButton btn = MenuBuilder.emojiButton("Danh mục", "START_MENU", "5312361253610475399");
+        btn.setStyle("success");
+        markup.setKeyboard(List.of(List.of(btn)));
+
+        SendMessage request = message("Chào mừng!", "Markdown");
+        request.setReplyMarkup(markup);
+
+        bot.execute(request);
+
+        assertThat(bot.attempts()).hasSize(2);
+        assertThat(bot.buttonEmojiIds()).containsExactly("5312361253610475399", null);
+        // Markup gốc vẫn được phục hồi nguyên vẹn sau khi gửi
+        CustomInlineKeyboardButton restored = (CustomInlineKeyboardButton)
+                ((org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup) request.getReplyMarkup())
+                        .getKeyboard().get(0).get(0);
+        assertThat(restored.getIconCustomEmojiId()).isEqualTo("5312361253610475399");
+        assertThat(restored.getStyle()).isEqualTo("success");
+    }
+
+    @Test
     void unrelatedTelegram400IsNotRetried() {
         TelegramApiRequestException failure = requestFailure(400, "Bad Request: chat not found");
         RecordingBot bot = new RecordingBot();
@@ -234,6 +260,7 @@ class EmojiAwareBotInstanceFactoryTest {
     private static final class RecordingBot extends EmojiAwareBotInstanceFactory.EmojiAwareBot {
 
         private final List<Attempt> attempts = new ArrayList<>();
+        private final List<String> buttonEmojiIds = new ArrayList<>();
         private final Deque<TelegramApiException> failures = new ArrayDeque<>();
 
         private RecordingBot() {
@@ -245,6 +272,10 @@ class EmojiAwareBotInstanceFactoryTest {
             return attempts;
         }
 
+        private List<String> buttonEmojiIds() {
+            return buttonEmojiIds;
+        }
+
         private void failNext(TelegramApiException failure) {
             failures.addLast(failure);
         }
@@ -254,6 +285,11 @@ class EmojiAwareBotInstanceFactoryTest {
                 throws TelegramApiException {
             if (method instanceof SendMessage sendMessage) {
                 attempts.add(new Attempt(method.getClass(), sendMessage.getText(), sendMessage.getParseMode()));
+                if (sendMessage.getReplyMarkup() instanceof org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup m
+                        && m.getKeyboard() != null && !m.getKeyboard().isEmpty() && !m.getKeyboard().get(0).isEmpty()
+                        && m.getKeyboard().get(0).get(0) instanceof CustomInlineKeyboardButton custom) {
+                    buttonEmojiIds.add(custom.getIconCustomEmojiId());
+                }
             } else if (method instanceof EditMessageText editMessageText) {
                 attempts.add(new Attempt(method.getClass(), editMessageText.getText(), editMessageText.getParseMode()));
             }

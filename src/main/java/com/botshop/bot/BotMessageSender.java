@@ -61,20 +61,14 @@ public class BotMessageSender {
 
             if (admin.getTelegramUsername() != null && !admin.getTelegramUsername().isBlank()) {
                 String cleanTele = admin.getTelegramUsername().replace("@", "").trim();
-                InlineKeyboardButton teleBtn = new InlineKeyboardButton();
-                teleBtn.setText("✈️ Tele " + name);
-                teleBtn.setUrl("https://t.me/" + cleanTele);
-                row.add(teleBtn);
+                row.add(MenuBuilder.emojiUrlButton("Tele " + name, "https://t.me/" + cleanTele, MenuBuilder.EMOJI_TELE));
             }
 
             if (admin.getZalo() != null && !admin.getZalo().isBlank()) {
                 String zaloVal = admin.getZalo().trim();
                 String zaloUrl = zaloVal.startsWith("http") ? zaloVal
                         : "https://zalo.me/" + zaloVal.replaceAll("[^0-9]", "");
-                InlineKeyboardButton zaloBtn = new InlineKeyboardButton();
-                zaloBtn.setText("💬 Zalo " + name);
-                zaloBtn.setUrl(zaloUrl);
-                row.add(zaloBtn);
+                row.add(MenuBuilder.emojiUrlButton("Zalo " + name, zaloUrl, MenuBuilder.EMOJI_ZALO));
             }
 
             if (!row.isEmpty()) {

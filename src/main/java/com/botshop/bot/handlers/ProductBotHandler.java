@@ -308,27 +308,17 @@ public class ProductBotHandler {
 
                 // Nút Mua ngay
                 List<InlineKeyboardButton> buyRow = new ArrayList<>();
-                InlineKeyboardButton buyButton = new InlineKeyboardButton();
-                buyButton.setText("🛒 Mua Ngay");
-                buyButton.setCallbackData("BUY_" + product.getId());
-                buyRow.add(buyButton);
+                buyRow.add(MenuBuilder.emojiButton("Mua ngay", "BUY_" + product.getId(), MenuBuilder.EMOJI_BUY));
                 rowsInline.add(buyRow);
 
-                // Hàng điều hướng: Nút Cập nhật tồn kho + Nút Quay lại
+                // Hàng điều hướng: Nút Làm mới + Nút Quay lại
                 List<InlineKeyboardButton> navRow = new ArrayList<>();
-                InlineKeyboardButton refreshBtn = new InlineKeyboardButton();
-                refreshBtn.setText("🔄 Cập nhật tồn kho");
-                refreshBtn.setCallbackData("PR_" + product.getId());
-                navRow.add(refreshBtn);
+                navRow.add(MenuBuilder.buildRefreshButton("PR_" + product.getId()));
 
-                InlineKeyboardButton backButton = new InlineKeyboardButton();
-                backButton.setText("⬅️ Quay lại");
-                if (product.getCategory() != null) {
-                    backButton.setCallbackData("C_" + product.getCategory().getId());
-                } else {
-                    backButton.setCallbackData("MENU");
-                }
-                navRow.add(backButton);
+                String backCallback = product.getCategory() != null
+                        ? "C_" + product.getCategory().getId()
+                        : "MENU";
+                navRow.add(MenuBuilder.buildBackButton("Quay lại", backCallback));
                 rowsInline.add(navRow);
                 markupInline.setKeyboard(rowsInline);
 
@@ -371,10 +361,7 @@ public class ProductBotHandler {
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
         List<InlineKeyboardButton> row1 = new ArrayList<>();
-        InlineKeyboardButton cancelBtn = new InlineKeyboardButton();
-        cancelBtn.setText("❌ Hủy");
-        cancelBtn.setCallbackData("PAY_CANCEL");
-        row1.add(cancelBtn);
+        row1.add(MenuBuilder.emojiButton("Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL));
         rowsInline.add(row1);
         markupInline.setKeyboard(rowsInline);
 

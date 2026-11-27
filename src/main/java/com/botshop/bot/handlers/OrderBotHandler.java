@@ -15,6 +15,7 @@ import org.telegram.telegrambots.meta.bots.AbsSender;
 import com.botshop.bot.BotConfig;
 import com.botshop.bot.BotMessageSender;
 import com.botshop.bot.BotSessionService;
+import com.botshop.bot.MenuBuilder;
 import com.botshop.bot.SessionState;
 import com.botshop.bot.UserSession;
 import com.botshop.customer.entity.TelegramCustomer;
@@ -184,28 +185,16 @@ public class OrderBotHandler {
             List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
 
             List<InlineKeyboardButton> row1 = new ArrayList<>();
-            InlineKeyboardButton bankButton = new InlineKeyboardButton();
-            bankButton.setText("🏦 Chuyển khoản Ngân hàng");
-            bankButton.setCallbackData(PAY_BANK_PREFIX + nonce);
-            row1.add(bankButton);
+            row1.add(MenuBuilder.emojiButton("Chuyển khoản Ngân hàng", PAY_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER));
 
             List<InlineKeyboardButton> row2 = new ArrayList<>();
-            InlineKeyboardButton walletButton = new InlineKeyboardButton();
-            walletButton.setText("💳 Thanh toán qua Ví Bot");
-            walletButton.setCallbackData(PAY_WALLET_PREFIX + nonce);
-            row2.add(walletButton);
+            row2.add(MenuBuilder.emojiButton("Thanh toán qua Ví Bot", PAY_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET));
 
             List<InlineKeyboardButton> row3 = new ArrayList<>();
-            InlineKeyboardButton voucherButton = new InlineKeyboardButton();
-            voucherButton.setText("🎟️ Nhập mã giảm giá");
-            voucherButton.setCallbackData(VOUCHER_INPUT_PREFIX + nonce);
-            row3.add(voucherButton);
+            row3.add(MenuBuilder.emojiButton("Nhập mã giảm giá", VOUCHER_INPUT_PREFIX + nonce, MenuBuilder.EMOJI_VOUCHER));
 
             List<InlineKeyboardButton> row4 = new ArrayList<>();
-            InlineKeyboardButton cancelButton = new InlineKeyboardButton();
-            cancelButton.setText("❌ Hủy đơn");
-            cancelButton.setCallbackData("PAY_CANCEL");
-            row4.add(cancelButton);
+            row4.add(MenuBuilder.emojiButton("Hủy đơn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL));
 
             rowsInline.add(row1);
             rowsInline.add(row2);
@@ -242,10 +231,7 @@ public class OrderBotHandler {
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
         List<InlineKeyboardButton> row1 = new ArrayList<>();
-        InlineKeyboardButton cancelBtn = new InlineKeyboardButton();
-        cancelBtn.setText("❌ Bỏ qua / Hủy");
-        cancelBtn.setCallbackData("PAY_CANCEL");
-        row1.add(cancelBtn);
+        row1.add(MenuBuilder.emojiButton("Bỏ qua / Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL));
         rowsInline.add(row1);
         markupInline.setKeyboard(rowsInline);
 
@@ -325,37 +311,22 @@ public class OrderBotHandler {
 
             if (finalTotal.compareTo(BigDecimal.ZERO) == 0) {
                 List<InlineKeyboardButton> row1 = new ArrayList<>();
-                InlineKeyboardButton freeButton = new InlineKeyboardButton();
-                freeButton.setText("🎁 Nhận tài khoản ngay (0đ)");
-                freeButton.setCallbackData(PAY_FREE_PREFIX + nonce);
-                row1.add(freeButton);
+                row1.add(MenuBuilder.emojiButton("Nhận tài khoản ngay (0đ)", PAY_FREE_PREFIX + nonce, MenuBuilder.EMOJI_FREE_CLAIM));
 
                 List<InlineKeyboardButton> row2 = new ArrayList<>();
-                InlineKeyboardButton cancelButton = new InlineKeyboardButton();
-                cancelButton.setText("❌ Hủy đơn");
-                cancelButton.setCallbackData("PAY_CANCEL");
-                row2.add(cancelButton);
+                row2.add(MenuBuilder.emojiButton("Hủy đơn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL));
 
                 rowsInline.add(row1);
                 rowsInline.add(row2);
             } else {
                 List<InlineKeyboardButton> row1 = new ArrayList<>();
-                InlineKeyboardButton bankButton = new InlineKeyboardButton();
-                bankButton.setText("🏦 Chuyển khoản Ngân hàng");
-                bankButton.setCallbackData(PAY_BANK_PREFIX + nonce);
-                row1.add(bankButton);
+                row1.add(MenuBuilder.emojiButton("Chuyển khoản Ngân hàng", PAY_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER));
 
                 List<InlineKeyboardButton> row2 = new ArrayList<>();
-                InlineKeyboardButton walletButton = new InlineKeyboardButton();
-                walletButton.setText("💳 Thanh toán qua Ví Bot");
-                walletButton.setCallbackData(PAY_WALLET_PREFIX + nonce);
-                row2.add(walletButton);
+                row2.add(MenuBuilder.emojiButton("Thanh toán qua Ví Bot", PAY_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET));
 
                 List<InlineKeyboardButton> row3 = new ArrayList<>();
-                InlineKeyboardButton cancelButton = new InlineKeyboardButton();
-                cancelButton.setText("❌ Hủy đơn");
-                cancelButton.setCallbackData("PAY_CANCEL");
-                row3.add(cancelButton);
+                row3.add(MenuBuilder.emojiButton("Hủy đơn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL));
 
                 rowsInline.add(row1);
                 rowsInline.add(row2);
@@ -477,10 +448,7 @@ public class OrderBotHandler {
         InlineKeyboardMarkup qrMarkup = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> qrRows = new ArrayList<>();
         List<InlineKeyboardButton> qrRow1 = new ArrayList<>();
-        InlineKeyboardButton cancelOrderBtn = new InlineKeyboardButton();
-        cancelOrderBtn.setText("❌ Hủy đơn hàng này");
-        cancelOrderBtn.setCallbackData("CANCEL_ORD_" + orderCode);
-        qrRow1.add(cancelOrderBtn);
+        qrRow1.add(MenuBuilder.emojiButton("Hủy đơn hàng này", "CANCEL_ORD_" + orderCode, MenuBuilder.EMOJI_CANCEL));
         qrRows.add(qrRow1);
         qrMarkup.setKeyboard(qrRows);
 

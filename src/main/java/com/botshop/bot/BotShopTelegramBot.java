@@ -199,31 +199,53 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             }
         }
 
-        if (messageText.equals("/start")) {
+        String normalizedCommand = normalizeSlashCommand(messageText);
+
+        if (normalizedCommand.equals("/start")) {
             sessionService.clearSession(chatId);
             menuBotHandler.sendWelcomeWithKeyboard(this, chatId, update.getMessage().getFrom());
-        } else if (messageText.equals("/menu") || messageText.equals("🛒 Xem sản phẩm")) {
+        } else if (normalizedCommand.equals("/menu") || messageText.equals("🛒 Xem sản phẩm")) {
             sessionService.clearSession(chatId);
             productBotHandler.sendMenu(this, chatId);
-        } else if (messageText.equals("/wallet") || messageText.equals("💳 Ví của tôi")) {
+        } else if (normalizedCommand.equals("/wallet") || messageText.equals("💳 Ví của tôi")) {
             sessionService.clearSession(chatId);
             walletBotHandler.sendWalletInfo(this, chatId);
-        } else if (messageText.equals("/orders") || messageText.equals(MenuBotHandler.MY_ORDERS_BUTTON)) {
+        } else if (normalizedCommand.equals("/orders") || messageText.equals(MenuBotHandler.MY_ORDERS_BUTTON)) {
             Long fromId = update.getMessage().getFrom() != null ? update.getMessage().getFrom().getId() : null;
             orderHistoryBotHandler.sendOrderList(this, chatId, fromId != null ? fromId : chatId, 0, null);
-        } else if ((messageText.equals("/buff") || messageText.equals(MenuBotHandler.BUFF_TOKEN_BUTTON))
+        } else if ((normalizedCommand.equals("/buff") || messageText.equals(MenuBotHandler.BUFF_TOKEN_BUTTON))
                 && buffTokenBotHandler != null) {
             sessionService.clearSession(chatId);
             buffTokenBotHandler.handleBuffRequest(this, chatId);
-        } else if (messageText.equals("ℹ️ Hướng dẫn") || messageText.equals("/help")) {
+        } else if (messageText.equals("ℹ️ Hướng dẫn") || normalizedCommand.equals("/help") || normalizedCommand.equals("/")) {
             menuBotHandler.sendHelp(this, chatId);
-        } else if (messageText.equals("📞 Liên hệ Admin")) {
+        } else if (messageText.equals("📞 Liên hệ Admin") || normalizedCommand.equals("/contact")) {
             menuBotHandler.handleContactAdmin(this, chatId);
         } else if (messageText.startsWith("/broadcast ")) {
             menuBotHandler.handleBroadcastCommand(this, chatId, messageText);
         } else {
             menuBotHandler.handleUnknownCommand(this, chatId);
         }
+    }
+
+    static String normalizeSlashCommand(String rawText) {
+        if (rawText == null) {
+            return "";
+        }
+        String trimmed = rawText.trim();
+        if (!trimmed.startsWith("/")) {
+            return trimmed;
+        }
+        if (trimmed.equals("/")) {
+            return "/";
+        }
+        int spaceIdx = trimmed.indexOf(' ');
+        String token = spaceIdx > 0 ? trimmed.substring(0, spaceIdx) : trimmed;
+        int atIdx = token.indexOf('@');
+        if (atIdx > 1) {
+            token = token.substring(0, atIdx);
+        }
+        return token.toLowerCase(java.util.Locale.ROOT);
     }
 
     private void handleCallbackQuery(Update update) {
@@ -241,7 +263,23 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             this.execute(answer);
         } catch (Exception ignored) {}
 
-        if (callData.equals("MENU") || callData.equals("ALL_PRODUCTS") || callData.startsWith("C_")) {
+        if (callData.equals(MenuBotHandler.START_MENU_CALLBACK)) {
+            sessionService.clearSession(chatId);
+            productBotHandler.sendMenu(this, chatId);
+        } else if (callData.equals(MenuBotHandler.START_WALLET_CALLBACK)) {
+            sessionService.clearSession(chatId);
+            walletBotHandler.sendWalletInfo(this, chatId);
+        } else if (callData.equals(MenuBotHandler.START_ORDERS_CALLBACK)) {
+            sessionService.clearSession(chatId);
+            Long fromId = update.getCallbackQuery().getFrom() != null ? update.getCallbackQuery().getFrom().getId() : null;
+            orderHistoryBotHandler.sendOrderList(this, chatId, fromId != null ? fromId : chatId, 0, null);
+        } else if (callData.equals(MenuBotHandler.START_HELP_CALLBACK)) {
+            sessionService.clearSession(chatId);
+            menuBotHandler.sendHelp(this, chatId);
+        } else if (callData.equals(MenuBotHandler.START_CONTACT_CALLBACK)) {
+            sessionService.clearSession(chatId);
+            menuBotHandler.handleContactAdmin(this, chatId);
+        } else if (callData.equals("MENU") || callData.equals("ALL_PRODUCTS") || callData.startsWith("C_")) {
             productBotHandler.handleCategorySelection(this, chatId, messageId, callData);
         } else if (callData.startsWith("P_") || callData.startsWith("PR_")) {
             productBotHandler.handleProductSelection(this, chatId, messageId, callData);

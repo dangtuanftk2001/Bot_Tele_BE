@@ -264,6 +264,7 @@ public class BotConfigService {
         msg.setChatId(String.valueOf(adminChatId));
         msg.setText(menuBotHandler.renderWelcome(template, "Mạnh", "Phạm", "manh_demo"));
         msg.setParseMode("Markdown");
+        msg.setReplyMarkup(menuBotHandler.buildWelcomeInlineKeyboard());
 
         TelegramSendResult result = telegramGateway.sendMessage(msg);
         if (!result.isSuccess()) {

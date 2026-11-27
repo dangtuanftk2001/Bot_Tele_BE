@@ -6,6 +6,8 @@ import com.botshop.bot.handlers.OrderHistoryBotHandler;
 import com.botshop.bot.handlers.ProductBotHandler;
 import com.botshop.bot.handlers.WalletBotHandler;
 import com.botshop.customer.service.CustomerService;
+import com.botshop.supplier.entity.SupplierConfig;
+import com.botshop.supplier.repository.SupplierConfigRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,7 +19,13 @@ import org.telegram.telegrambots.meta.api.objects.Chat;
 import org.telegram.telegrambots.meta.api.objects.Message;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.commands.BotCommand;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -126,5 +134,133 @@ class BotShopTelegramBotChatFilterTest {
         bot.onUpdateReceived(textUpdate(ADMIN_GROUP_ID, "group", "/broadcast spam"));
 
         verify(menuBotHandler, never()).handleBroadcastCommand(any(), anyLong(), anyString());
+    }
+
+    @Test
+    @DisplayName("Chat riêng: gõ /, /contact, /start có tham số và /menu@TenBot đều định tuyến đúng")
+    void privateChat_slashAndContactCommands_shouldBeHandled() {
+        bot.onUpdateReceived(textUpdate(USER_ID, "private", "/"));
+        bot.onUpdateReceived(textUpdate(USER_ID, "private", "/contact"));
+        bot.onUpdateReceived(textUpdate(USER_ID, "private", "/start ref_promo123"));
+        bot.onUpdateReceived(textUpdate(USER_ID, "private", "/menu@test_bot"));
+
+        verify(menuBotHandler).sendHelp(bot, USER_ID);
+        verify(menuBotHandler).handleContactAdmin(bot, USER_ID);
+        verify(menuBotHandler).sendWelcomeWithKeyboard(eq(bot), eq(USER_ID), any());
+        verify(productBotHandler).sendMenu(bot, USER_ID);
+    }
+
+    @Test
+    @DisplayName("Chat riêng: các nút inline của màn hình /start điều hướng đúng handler")
+    void privateChat_startInlineCallbacks_shouldRouteToHandlers() {
+        bot.onUpdateReceived(callbackUpdate(USER_ID, "private", MenuBotHandler.START_MENU_CALLBACK));
+        bot.onUpdateReceived(callbackUpdate(USER_ID, "private", MenuBotHandler.START_WALLET_CALLBACK));
+        bot.onUpdateReceived(callbackUpdate(USER_ID, "private", MenuBotHandler.START_ORDERS_CALLBACK));
+        bot.onUpdateReceived(callbackUpdate(USER_ID, "private", MenuBotHandler.START_HELP_CALLBACK));
+        bot.onUpdateReceived(callbackUpdate(USER_ID, "private", MenuBotHandler.START_CONTACT_CALLBACK));
+
+        verify(productBotHandler).sendMenu(bot, USER_ID);
+        verify(walletBotHandler).sendWalletInfo(bot, USER_ID);
+        verify(orderHistoryBotHandler).sendOrderList(bot, USER_ID, USER_ID, 0, null);
+        verify(menuBotHandler).sendHelp(bot, USER_ID);
+        verify(menuBotHandler).handleContactAdmin(bot, USER_ID);
+    }
+
+    @Test
+    @DisplayName("Menu lệnh mặc định (SetMyCommands) hợp lệ theo chuẩn Telegram")
+    void defaultSlashCommands_shouldBeValidTelegramCommands() {
+        List<BotCommand> commands = BotRuntimeManager.buildDefaultBotCommands();
+
+        assertThat(commands).hasSize(7);
+        assertThat(commands).allSatisfy(cmd -> {
+            assertThat(cmd.getCommand()).matches("^[a-z0-9_]{1,32}$");
+            assertThat(cmd.getDescription()).isNotBlank();
+        });
+    }
+
+    @Test
+    @DisplayName("Bàn phím inline /start dùng đúng tên nút, Custom Emoji ID và tự bật Buff Token khi có cấu hình")
+    void welcomeInlineKeyboard_shouldBuildCompactTwoColumnMenu() {
+        SupplierConfigRepository supplierRepo = mock(SupplierConfigRepository.class);
+        MenuBotHandler realMenuHandler = new MenuBotHandler(botConfig, null, null, null, null, supplierRepo);
+
+        when(supplierRepo.findFirstByIsActiveTrueOrderByIdAsc()).thenReturn(Optional.empty());
+        InlineKeyboardMarkup withoutBuff = realMenuHandler.buildWelcomeInlineKeyboard();
+        assertThat(withoutBuff.getKeyboard()).hasSize(3);
+        assertThat(withoutBuff.getKeyboard().get(0)).extracting("text")
+                .containsExactly("Danh mục", "Ví");
+        assertThat(withoutBuff.getKeyboard().get(0)).extracting("callbackData")
+                .containsExactly(MenuBotHandler.START_MENU_CALLBACK, MenuBotHandler.START_WALLET_CALLBACK);
+        assertThat(((CustomInlineKeyboardButton) withoutBuff.getKeyboard().get(0).get(0)).getIconCustomEmojiId())
+                .isEqualTo("5312361253610475399");
+        assertThat(((CustomInlineKeyboardButton) withoutBuff.getKeyboard().get(0).get(1)).getIconCustomEmojiId())
+                .isEqualTo("5332455502917949981");
+
+        assertThat(withoutBuff.getKeyboard().get(1)).extracting("text")
+                .containsExactly("Nạp tiền", "Lịch sử");
+        assertThat(withoutBuff.getKeyboard().get(1)).extracting("callbackData")
+                .containsExactly("WALLET_DEPOSIT", MenuBotHandler.START_ORDERS_CALLBACK);
+        assertThat(((CustomInlineKeyboardButton) withoutBuff.getKeyboard().get(1).get(0)).getIconCustomEmojiId())
+                .isEqualTo("5409048419211682843");
+        assertThat(((CustomInlineKeyboardButton) withoutBuff.getKeyboard().get(1).get(1)).getIconCustomEmojiId())
+                .isEqualTo("5197269100878907942");
+
+        assertThat(withoutBuff.getKeyboard().get(2)).extracting("text")
+                .containsExactly("Hướng dẫn", "Hỗ trợ / Bảo hành");
+        assertThat(withoutBuff.getKeyboard().get(2)).extracting("callbackData")
+                .containsExactly(MenuBotHandler.START_HELP_CALLBACK, MenuBotHandler.START_CONTACT_CALLBACK);
+        assertThat(((CustomInlineKeyboardButton) withoutBuff.getKeyboard().get(2).get(0)).getIconCustomEmojiId())
+                .isEqualTo("6181487163431984652");
+        assertThat(((CustomInlineKeyboardButton) withoutBuff.getKeyboard().get(2).get(1)).getIconCustomEmojiId())
+                .isEqualTo("6257917132961483195");
+
+        SupplierConfig activeBuff = new SupplierConfig();
+        activeBuff.setBuffEnabled(true);
+        activeBuff.setApiKeyEncrypted("enc-key");
+        when(supplierRepo.findFirstByIsActiveTrueOrderByIdAsc()).thenReturn(Optional.of(activeBuff));
+        InlineKeyboardMarkup withBuff = realMenuHandler.buildWelcomeInlineKeyboard();
+        assertThat(withBuff.getKeyboard()).hasSize(4);
+        assertThat(withBuff.getKeyboard().get(2)).extracting("text")
+                .containsExactly("Buff Token", "Hướng dẫn");
+        assertThat(withBuff.getKeyboard().get(2)).extracting("callbackData")
+                .containsExactly(MenuBuilder.BUFF_TOKEN_CALLBACK, MenuBotHandler.START_HELP_CALLBACK);
+        assertThat(((CustomInlineKeyboardButton) withBuff.getKeyboard().get(2).get(0)).getIconCustomEmojiId())
+                .isEqualTo("5199785165735367039");
+        assertThat(((CustomInlineKeyboardButton) withBuff.getKeyboard().get(2).get(1)).getIconCustomEmojiId())
+                .isEqualTo("6181487163431984652");
+        assertThat(withBuff.getKeyboard().get(3)).extracting("callbackData")
+                .containsExactly(MenuBotHandler.START_CONTACT_CALLBACK);
+        assertThat(((CustomInlineKeyboardButton) withBuff.getKeyboard().get(3).get(0)).getIconCustomEmojiId())
+                .isEqualTo("6257917132961483195");
+    }
+
+    @Test
+    @DisplayName("Tất cả nút Làm mới, Quay lại và bộ Custom Emoji thanh toán/liên hệ khớp chính xác ID")
+    void refreshButtons_shouldUseUnifiedLabelAndCustomEmojiId() {
+        InlineKeyboardMarkup categoryMenu = MenuBuilder.buildCategoryMenu(List.of(), c -> 0);
+        CustomInlineKeyboardButton catRefresh = (CustomInlineKeyboardButton) categoryMenu.getKeyboard().get(0).get(0);
+        assertThat(catRefresh.getText()).isEqualTo("Làm mới");
+        assertThat(catRefresh.getCallbackData()).isEqualTo("MENU");
+        assertThat(catRefresh.getIconCustomEmojiId()).isEqualTo("5386367538735104399");
+
+        InlineKeyboardMarkup productMenu = MenuBuilder.buildProductMenu(List.of(), 7L, p -> 0);
+        CustomInlineKeyboardButton prodRefresh = (CustomInlineKeyboardButton) productMenu.getKeyboard().get(0).get(0);
+        assertThat(prodRefresh.getText()).isEqualTo("Làm mới");
+        assertThat(prodRefresh.getCallbackData()).isEqualTo("C_7");
+        assertThat(prodRefresh.getIconCustomEmojiId()).isEqualTo("5386367538735104399");
+
+        CustomInlineKeyboardButton prodBack = (CustomInlineKeyboardButton) productMenu.getKeyboard().get(0).get(1);
+        assertThat(prodBack.getText()).isEqualTo("Menu chính");
+        assertThat(prodBack.getCallbackData()).isEqualTo("MENU");
+        assertThat(prodBack.getIconCustomEmojiId()).isEqualTo("5332348837405145999");
+
+        assertThat(MenuBuilder.EMOJI_BUY).isEqualTo("5240228673738527951");
+        assertThat(MenuBuilder.EMOJI_BANK_TRANSFER).isEqualTo("5332455502917949981");
+        assertThat(MenuBuilder.EMOJI_WALLET).isEqualTo("5332455502917949981");
+        assertThat(MenuBuilder.EMOJI_VOUCHER).isEqualTo("5294167145079395967");
+        assertThat(MenuBuilder.EMOJI_FREE_CLAIM).isEqualTo("6089193719309801680");
+        assertThat(MenuBuilder.EMOJI_CANCEL).isEqualTo("6181467651395558500");
+        assertThat(MenuBuilder.EMOJI_TELE).isEqualTo("6181565374786444601");
+        assertThat(MenuBuilder.EMOJI_ZALO).isEqualTo("6075384682193626639");
     }
 }

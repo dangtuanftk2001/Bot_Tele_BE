@@ -24,6 +24,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mock.web.MockMultipartFile;
 
 import java.io.ByteArrayOutputStream;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -87,12 +89,14 @@ class AccountImportServiceNotificationTest {
         when(productRepository.findById(30L)).thenReturn(Optional.of(product));
         when(userRepository.findByUsername("admin")).thenReturn(Optional.of(user));
         when(importLogRepository.save(any(AccountImportLog.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(accountRepository.existsByProductIdAndCredentialFingerprint(eq(30L), anyString())).thenReturn(false);
+        when(accountRepository.findExistingFingerprints(eq(30L), anyCollection())).thenReturn(Collections.emptyList());
 
         AccountImportLog result = accountImportService.importFromExcel(30L, file, "admin", false);
 
         assertNotNull(result);
         assertEquals(2, result.getSuccessCount());
+        verify(accountRepository, times(1)).findExistingFingerprints(eq(30L), anyCollection());
+        verify(accountRepository, never()).existsByProductIdAndCredentialFingerprint(anyLong(), anyString());
 
         ArgumentCaptor<AdminNotificationEvent> eventCaptor = ArgumentCaptor.forClass(AdminNotificationEvent.class);
         verify(eventPublisher, times(1)).publishEvent(eventCaptor.capture());
@@ -102,5 +106,34 @@ class AccountImportServiceNotificationTest {
         assertEquals("INVENTORY", event.type());
         assertEquals("30", event.referenceId());
         assertTrue(event.message().contains("Đã nạp thành công 2 tài khoản vào sản phẩm \"Canva Pro\""));
+    }
+
+    @Test
+    @DisplayName("Import Excel bỏ qua dòng đã tồn tại trong DB và đếm errorCount đúng")
+    void importFromExcel_skipsExistingDbFingerprintAndCountsError() throws Exception {
+        Product product = new Product();
+        product.setId(31L);
+        product.setName("Canva Pro");
+
+        User user = new User();
+        user.setId(1L);
+        user.setUsername("admin");
+
+        byte[] excelBytes = createMockExcel(2);
+        MockMultipartFile file = new MockMultipartFile("file", "canva_accounts.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", excelBytes);
+
+        String existingFp = AccountService.calculateFingerprint(List.of("user1@gmail.com", "pass1"));
+
+        when(productRepository.findById(31L)).thenReturn(Optional.of(product));
+        when(userRepository.findByUsername("admin")).thenReturn(Optional.of(user));
+        when(importLogRepository.save(any(AccountImportLog.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(accountRepository.findExistingFingerprints(eq(31L), anyCollection())).thenReturn(List.of(existingFp));
+
+        AccountImportLog result = accountImportService.importFromExcel(31L, file, "admin", false);
+
+        assertEquals(1, result.getSuccessCount());
+        assertEquals(1, result.getErrorCount());
+        verify(accountRepository, times(1)).findExistingFingerprints(eq(31L), anyCollection());
     }
 }

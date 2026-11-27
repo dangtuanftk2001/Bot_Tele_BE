@@ -236,10 +236,19 @@ public class DeliveryOutboxTxService {
                 }
             } else {
                 outbox.setStatus("PENDING");
-                outbox.setNextAttemptAt(LocalDateTime.now().plusSeconds(10L * outbox.getRetryCount()));
+                outbox.setNextAttemptAt(LocalDateTime.now().plusSeconds(calculateRetryDelaySeconds(outbox.getRetryCount())));
             }
             outboxRepository.save(outbox);
         }
+    }
+
+    static final long INITIAL_RETRY_DELAY_SECONDS = 10L;
+    static final long MAX_RETRY_DELAY_SECONDS = 300L;
+
+    static long calculateRetryDelaySeconds(int retryCount) {
+        int exponent = Math.max(0, Math.min(retryCount - 1, 10));
+        long delay = INITIAL_RETRY_DELAY_SECONDS * (1L << exponent);
+        return Math.min(delay, MAX_RETRY_DELAY_SECONDS);
     }
 
     @Transactional

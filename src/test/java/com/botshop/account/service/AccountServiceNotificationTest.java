@@ -89,11 +89,13 @@ class AccountServiceNotificationTest {
         request.setAccountDataList(dataList);
 
         when(productRepository.findById(20L)).thenReturn(Optional.of(product));
-        when(accountRepository.existsByProductIdAndCredentialFingerprint(eq(20L), anyString())).thenReturn(false);
+        when(accountRepository.findExistingFingerprints(eq(20L), anyCollection())).thenReturn(Collections.emptyList());
 
         int savedCount = accountService.addBulkAccounts(request);
 
         assertEquals(3, savedCount);
+        verify(accountRepository, times(1)).findExistingFingerprints(eq(20L), anyCollection());
+        verify(accountRepository, never()).existsByProductIdAndCredentialFingerprint(anyLong(), anyString());
         ArgumentCaptor<AdminNotificationEvent> eventCaptor = ArgumentCaptor.forClass(AdminNotificationEvent.class);
         verify(eventPublisher, times(1)).publishEvent(eventCaptor.capture());
 
@@ -102,6 +104,46 @@ class AccountServiceNotificationTest {
         assertEquals("INVENTORY", event.type());
         assertEquals("20", event.referenceId());
         assertTrue(event.message().contains("Đã nạp thêm 3 tài khoản vào sản phẩm \"YouTube Premium\""));
+    }
+
+    @Test
+    @DisplayName("Nạp text hàng loạt bỏ qua bản ghi đã có trong DB và trùng trong batch, chỉ query 1 lần")
+    void addBulkAccounts_skipsDbAndIntraBatchDuplicatesWithSingleLookup() {
+        Product product = new Product();
+        product.setId(21L);
+        product.setName("Netflix");
+
+        List<String> existingRow = Arrays.asList("dup_db@gmail.com", "pass1");
+        List<String> freshRow = Arrays.asList("fresh@gmail.com", "pass2");
+        List<String> duplicateInBatch = Arrays.asList(" fresh@gmail.com ", "pass2");
+        String existingFp = AccountService.calculateFingerprint(existingRow);
+
+        AccountBulkImportRequest request = new AccountBulkImportRequest();
+        request.setProductId(21L);
+        request.setAccountDataList(Arrays.asList(existingRow, freshRow, duplicateInBatch));
+
+        when(productRepository.findById(21L)).thenReturn(Optional.of(product));
+        when(accountRepository.findExistingFingerprints(eq(21L), anyCollection()))
+                .thenReturn(List.of(existingFp));
+
+        int savedCount = accountService.addBulkAccounts(request);
+
+        assertEquals(1, savedCount);
+        verify(accountRepository, times(1)).findExistingFingerprints(eq(21L), anyCollection());
+    }
+
+    @Test
+    @DisplayName("Nạp hơn 500 bản ghi chia lô truy vấn fingerprint theo batch 500")
+    void findExistingFingerprintsInChunks_splitsLargeInputIntoBatchesOf500() {
+        List<String> candidates = java.util.stream.IntStream.range(0, 501)
+                .mapToObj(i -> "fp_" + i)
+                .toList();
+        when(accountRepository.findExistingFingerprints(eq(99L), anyCollection()))
+                .thenReturn(Collections.emptyList());
+
+        AccountService.findExistingFingerprintsInChunks(accountRepository, 99L, candidates);
+
+        verify(accountRepository, times(2)).findExistingFingerprints(eq(99L), anyCollection());
     }
 
     @Test

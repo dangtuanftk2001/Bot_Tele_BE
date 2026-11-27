@@ -157,4 +157,30 @@ class DeliveryOutboxTxServiceClaimTest {
 
         assertEquals(DeliveryUncertainReason.LOCK_EXPIRED_WHILE_PROCESSING, crashed.getDeliveryUncertainReason());
     }
+
+    @Test
+    @DisplayName("completeDelivery thất bại: áp dụng exponential backoff 10s -> 20s -> 40s -> 80s (tối đa 300s)")
+    void completeDelivery_failure_shouldUseExponentialBackoff() {
+        assertEquals(10L, DeliveryOutboxTxService.calculateRetryDelaySeconds(1));
+        assertEquals(20L, DeliveryOutboxTxService.calculateRetryDelaySeconds(2));
+        assertEquals(40L, DeliveryOutboxTxService.calculateRetryDelaySeconds(3));
+        assertEquals(80L, DeliveryOutboxTxService.calculateRetryDelaySeconds(4));
+        assertEquals(160L, DeliveryOutboxTxService.calculateRetryDelaySeconds(5));
+        assertEquals(300L, DeliveryOutboxTxService.calculateRetryDelaySeconds(6));
+        assertEquals(300L, DeliveryOutboxTxService.calculateRetryDelaySeconds(50));
+
+        DeliveryOutbox retrying = outbox("PROCESSING");
+        retrying.setLockToken("worker-a");
+        retrying.setRetryCount(2); // lần lỗi thứ 3 -> delay 40s
+        when(outboxRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(retrying));
+
+        LocalDateTime before = LocalDateTime.now();
+        service.completeDelivery(10L, "worker-a", false, null, "502 Bad Gateway", false);
+
+        assertEquals("PENDING", retrying.getStatus());
+        assertEquals(3, retrying.getRetryCount());
+        long delaySeconds = java.time.Duration.between(before, retrying.getNextAttemptAt()).getSeconds();
+        assertTrue(delaySeconds >= 39 && delaySeconds <= 42,
+                "Expected ~40s backoff on 3rd retry, got " + delaySeconds + "s");
+    }
 }

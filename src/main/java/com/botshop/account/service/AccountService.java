@@ -28,6 +28,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -139,22 +141,64 @@ public class AccountService {
         return mapToDto(account, true);
     }
 
+    static final int FINGERPRINT_LOOKUP_BATCH_SIZE = 500;
+
+    static Set<String> findExistingFingerprintsInChunks(
+            AccountRepository repository,
+            Long productId,
+            Collection<String> candidateFingerprints) {
+        if (candidateFingerprints == null || candidateFingerprints.isEmpty()) {
+            return Collections.emptySet();
+        }
+        List<String> uniqueCandidates = new ArrayList<>(new LinkedHashSet<>(candidateFingerprints));
+        Set<String> existing = new HashSet<>();
+        for (int i = 0; i < uniqueCandidates.size(); i += FINGERPRINT_LOOKUP_BATCH_SIZE) {
+            int end = Math.min(i + FINGERPRINT_LOOKUP_BATCH_SIZE, uniqueCandidates.size());
+            List<String> chunk = uniqueCandidates.subList(i, end);
+            List<String> found = repository.findExistingFingerprints(productId, chunk);
+            if (found != null) {
+                existing.addAll(found);
+            }
+        }
+        return existing;
+    }
+
     @Transactional
     public int addBulkAccounts(AccountBulkImportRequest request) {
         Product product = productRepository.findById(request.getProductId())
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
 
+        List<List<String>> rawDataList = request.getAccountDataList();
+        if (rawDataList == null || rawDataList.isEmpty()) {
+            return 0;
+        }
+
+        String[] fingerprints = new String[rawDataList.size()];
+        Set<String> candidateFingerprints = new LinkedHashSet<>();
+        for (int i = 0; i < rawDataList.size(); i++) {
+            List<String> data = rawDataList.get(i);
+            if (data == null || data.isEmpty()) continue;
+            String fingerprint = calculateFingerprint(data);
+            fingerprints[i] = fingerprint;
+            if (fingerprint != null) {
+                candidateFingerprints.add(fingerprint);
+            }
+        }
+
+        Set<String> existingFingerprints = findExistingFingerprintsInChunks(
+                accountRepository, product.getId(), candidateFingerprints);
+
         Set<String> batchFingerprints = new HashSet<>();
         List<Account> accounts = new ArrayList<>();
 
-        for (List<String> data : request.getAccountDataList()) {
+        for (int i = 0; i < rawDataList.size(); i++) {
+            List<String> data = rawDataList.get(i);
             if (data == null || data.isEmpty()) continue;
-            String fingerprint = calculateFingerprint(data);
+            String fingerprint = fingerprints[i];
             if (fingerprint != null) {
-                if (batchFingerprints.contains(fingerprint) || accountRepository.existsByProductIdAndCredentialFingerprint(product.getId(), fingerprint)) {
+                if (existingFingerprints.contains(fingerprint) || !batchFingerprints.add(fingerprint)) {
                     continue; // Bỏ qua bản ghi trùng
                 }
-                batchFingerprints.add(fingerprint);
             }
             accounts.add(Account.builder()
                     .product(product)

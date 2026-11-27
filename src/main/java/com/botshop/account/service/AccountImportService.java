@@ -18,6 +18,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -78,24 +79,39 @@ public class AccountImportService {
         
         log = importLogRepository.save(log);
 
+        String[] fingerprints = new String[accountDataList.size()];
+        Set<String> candidateFingerprints = new LinkedHashSet<>();
+        for (int i = 0; i < accountDataList.size(); i++) {
+            List<String> data = accountDataList.get(i);
+            if (data == null || data.isEmpty()) continue;
+            String fingerprint = AccountService.calculateFingerprint(data);
+            fingerprints[i] = fingerprint;
+            if (fingerprint != null) {
+                candidateFingerprints.add(fingerprint);
+            }
+        }
+
+        Set<String> existingFingerprints = AccountService.findExistingFingerprintsInChunks(
+                accountRepository, product.getId(), candidateFingerprints);
+
         int successCount = 0;
         int errorCount = 0;
         Set<String> batchFingerprints = new HashSet<>();
         List<Account> accountsToSave = new ArrayList<>();
 
-        for (List<String> data : accountDataList) {
+        for (int i = 0; i < accountDataList.size(); i++) {
+            List<String> data = accountDataList.get(i);
             if (data == null || data.isEmpty()) {
                 errorCount++;
                 continue;
             }
             
-            String fingerprint = AccountService.calculateFingerprint(data);
+            String fingerprint = fingerprints[i];
             if (fingerprint != null) {
-                if (batchFingerprints.contains(fingerprint) || accountRepository.existsByProductIdAndCredentialFingerprint(product.getId(), fingerprint)) {
+                if (existingFingerprints.contains(fingerprint) || !batchFingerprints.add(fingerprint)) {
                     errorCount++;
                     continue; // Bỏ qua bản ghi trùng
                 }
-                batchFingerprints.add(fingerprint);
             }
 
             accountsToSave.add(Account.builder()

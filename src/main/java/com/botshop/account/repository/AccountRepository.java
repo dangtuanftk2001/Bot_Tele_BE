@@ -60,6 +60,17 @@ public interface AccountRepository extends JpaRepository<Account, Long>, JpaSpec
     boolean existsByProductId(Long productId);
     boolean existsByProductIdAndCredentialFingerprint(Long productId, String credentialFingerprint);
     Optional<Account> findFirstByProductIdAndCredentialFingerprint(Long productId, String credentialFingerprint);
+
+    @Query("""
+        SELECT a.credentialFingerprint
+        FROM Account a
+        WHERE a.product.id = :productId
+          AND a.credentialFingerprint IN :fingerprints
+    """)
+    List<String> findExistingFingerprints(
+            @Param("productId") Long productId,
+            @Param("fingerprints") Collection<String> fingerprints);
+
     List<Account> findTop500ByIdGreaterThanOrderByIdAsc(Long id);
 
     @Query("SELECT a FROM Account a WHERE a.orderItem.id = :orderItemId AND a.status = :status")

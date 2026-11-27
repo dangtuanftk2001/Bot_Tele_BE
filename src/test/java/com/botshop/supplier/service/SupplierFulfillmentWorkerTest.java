@@ -73,8 +73,16 @@ class SupplierFulfillmentWorkerTest {
 
         // Tuyệt đối KHÔNG gọi POST /api/buy khi giá đã tăng
         verify(apiClient, never()).buyProductVnd(any(), any(), anyInt());
-        verify(txService).autoRefundOnSupplierFailure(eq(job), anyString(), contains("vừa tăng"), isNull(), eq(remote));
-        verify(messageSender).sendMessageToUser(eq(99999L), contains("HOÀN TIỀN VÀO VÍ"));
+        verify(txService).autoRefundOnSupplierFailure(
+                eq(job),
+                eq(SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON),
+                contains("vừa tăng"),
+                isNull(),
+                eq(remote));
+        verify(messageSender).sendMessageToUser(eq(99999L), argThat(msg ->
+                msg.contains("HOÀN TIỀN VÀO VÍ")
+                        && msg.contains("• *Lý do:* Hệ thống bị lỗi, hãy liên hệ tele admin")
+                        && !msg.contains("Giá thay đổi")));
         verify(supplierSyncService).sendAdminTelegramAlert(contains("Admin alert"));
     }
 

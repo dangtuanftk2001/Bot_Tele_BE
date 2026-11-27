@@ -42,6 +42,9 @@ public class SupplierFulfillmentTxService {
 
     static final int LEASE_MINUTES = 3;
 
+    /** Lý do hiển thị chung cho khách khi đơn nguồn API / Buff Token tự động hủy & hoàn tiền (không lộ chi tiết nguồn). */
+    public static final String CUSTOMER_SUPPLIER_ERROR_REASON = "Hệ thống bị lỗi, hãy liên hệ tele admin";
+
     public record ClaimedJob(
             Long outboxId,
             Long orderId,
@@ -360,7 +363,7 @@ public class SupplierFulfillmentTxService {
         // Toàn bộ các dòng đều failed -> hoàn tiền 100% vào ví khách
         if (doneCount == 0 && failedCount > 0) {
             return refundOrderLocked(outbox, order,
-                    "Tất cả mã Buff Token đều thất bại từ hệ thống nguồn",
+                    CUSTOMER_SUPPLIER_ERROR_REASON,
                     "Buff Token batch " + statusRes.getBatchId() + " thất bại toàn bộ (" + failedCount + " dòng)",
                     rawResponse, null);
         }
@@ -515,6 +518,7 @@ public class SupplierFulfillmentTxService {
             return null;
         }
 
+        String effectiveCustomerReason = CUSTOMER_SUPPLIER_ERROR_REASON;
         Long customerTgId = resolveCustomerTelegramId(order);
         BigDecimal refundAmount = order.getTotalAmount() != null ? order.getTotalAmount() : BigDecimal.ZERO;
         WalletTransaction refundTx = null;
@@ -525,7 +529,7 @@ public class SupplierFulfillmentTxService {
                     refundAmount,
                     order,
                     "SUPPLIER_AUTO_REFUND_" + order.getId(),
-                    "Hoàn tiền tự động đơn " + order.getOrderCode() + ": " + customerReason
+                    "Hoàn tiền tự động đơn " + order.getOrderCode() + ": " + effectiveCustomerReason
             );
             decreaseCustomerSpent(customerTgId, refundAmount);
         }
@@ -566,7 +570,7 @@ public class SupplierFulfillmentTxService {
                 newBalance,
                 releasedVouchers > 0,
                 voucherCode,
-                customerReason,
+                effectiveCustomerReason,
                 adminMsg
         );
     }

@@ -38,7 +38,7 @@ public class SupplierFulfillmentWorker {
                 if (supplier == null || !Boolean.TRUE.equals(supplier.getIsActive())) {
                     SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
                             job,
-                            "Nguồn hàng tạm ngưng hoạt động",
+                            SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
                             "Cấu hình nguồn hàng #" + job.supplierId() + " đang tắt hoặc không tồn tại",
                             null, null);
                     notifyAfterRefund(refund);
@@ -63,7 +63,7 @@ public class SupplierFulfillmentWorker {
     private void handleBuyProductJob(SupplierFulfillmentTxService.ClaimedJob job, SupplierConfig supplier) {
         if (job.externalProductId() == null || job.quantity() == null || job.quantity() <= 0) {
             SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
-                    job, "Cấu hình sản phẩm nguồn không hợp lệ",
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
                     "Thiếu externalProductId hoặc quantity cho đơn " + job.orderCode(), null, null);
             notifyAfterRefund(refund);
             return;
@@ -78,7 +78,7 @@ public class SupplierFulfillmentWorker {
             }
             SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
                     job,
-                    "Không thể kết nối kiểm tra giá từ nhà cung cấp lúc này",
+                    SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
                     "Không tìm thấy sản phẩm nguồn #" + job.externalProductId() + " hoặc API nguồn không phản hồi",
                     null, null);
             notifyAfterRefund(refund);
@@ -89,7 +89,7 @@ public class SupplierFulfillmentWorker {
         if (liveStock < job.quantity()) {
             SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
                     job,
-                    "Sản phẩm bên nhà cung cấp vừa hết hàng",
+                    SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
                     String.format("Sản phẩm nguồn #%d (%s) chỉ còn %d/%d",
                             remote.getId(), remote.getName(), liveStock, job.quantity()),
                     null, remote);
@@ -111,7 +111,7 @@ public class SupplierFulfillmentWorker {
                     job.soldTotalVnd() != null ? job.soldTotalVnd().longValue() : 0L);
             SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
                     job,
-                    "Giá sản phẩm từ nhà cung cấp vừa thay đổi trước khi giao hàng",
+                    SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
                     adminDetail,
                     null, remote);
             notifyAfterRefund(refund);
@@ -149,13 +149,9 @@ public class SupplierFulfillmentWorker {
         // Các mã lỗi xác định không trừ tiền nguồn (400, 403, 404, 409 hết retry, success=false)
         String supplierError = buyRes.errorMessage() != null ? buyRes.errorMessage()
                 : (buyRes.body() != null && buyRes.body().getError() != null ? buyRes.body().getError() : "HTTP " + buyRes.statusCode());
-        String customerReason = "Nhà cung cấp không thể xuất hàng lúc này";
-        if (supplierError.toLowerCase().contains("stock")) {
-            customerReason = "Sản phẩm bên nhà cung cấp vừa hết hàng";
-        }
         SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
                 job,
-                customerReason,
+                SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
                 "API /api/buy từ chối (HTTP " + buyRes.statusCode() + "): " + supplierError,
                 buyRes.rawBody(),
                 remote);
@@ -184,7 +180,8 @@ public class SupplierFulfillmentWorker {
         // Phase 1: Chưa đặt -> gọi /api/buff/check trước để kiểm tra giá & fundable
         if (job.buffOrdersText() == null || job.buffOrdersText().isBlank()) {
             SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
-                    job, "Dữ liệu đơn Buff Token trống", "Thiếu buffOrdersText cho đơn " + job.orderCode(), null, null);
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    "Thiếu buffOrdersText cho đơn " + job.orderCode(), null, null);
             notifyAfterRefund(refund);
             return;
         }
@@ -198,7 +195,7 @@ public class SupplierFulfillmentWorker {
             }
             SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
                     job,
-                    "Hệ thống Buff Token tạm thời không phản hồi",
+                    SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
                     "Gọi /api/buff/check thất bại 3 lần: " + checkRes.errorMessage(),
                     checkRes.rawBody(), null);
             notifyAfterRefund(refund);
@@ -213,7 +210,7 @@ public class SupplierFulfillmentWorker {
                         : "Không hợp lệ");
             SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
                     job,
-                    "Dịch vụ Buff Token hiện tạm ngưng nhận đơn",
+                    SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
                     "Pre-check /api/buff/check không đạt: " + err,
                     checkRes.rawBody(), null);
             notifyAfterRefund(refund);
@@ -229,7 +226,7 @@ public class SupplierFulfillmentWorker {
                     job.soldTotalVnd() != null ? job.soldTotalVnd().longValue() : 0L);
             SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
                     job,
-                    "Giá Buff Token từ nhà cung cấp vừa thay đổi",
+                    SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
                     adminDetail,
                     checkRes.rawBody(), null);
             notifyAfterRefund(refund);
@@ -280,7 +277,7 @@ public class SupplierFulfillmentWorker {
                 : (orderRes.body() != null ? orderRes.body().getError() : "HTTP " + orderRes.statusCode());
         SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
                 job,
-                "Không thể thực hiện đơn Buff Token lúc này",
+                SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
                 "API /api/buff/order từ chối (HTTP " + orderRes.statusCode() + "): " + supplierErr,
                 orderRes.rawBody(), null);
         notifyAfterRefund(refund);
@@ -303,6 +300,8 @@ public class SupplierFulfillmentWorker {
             String voucherLine = refund.voucherReleased()
                     ? "• 🎟️ *Mã giảm giá* `" + refund.voucherCode() + "` đã được hoàn lại lượt sử dụng\n"
                     : "";
+            long refundAmountVnd = refund.refundAmount() != null ? refund.refundAmount().longValue() : 0L;
+            long walletBalanceVnd = refund.newWalletBalance() != null ? refund.newWalletBalance().longValue() : 0L;
             String msg = String.format(
                     "💰 *ĐƠN HÀNG ĐÃ HỦY & HOÀN TIỀN VÀO VÍ!*\n\n"
                             + "• *Mã đơn hàng:* `%s`\n"
@@ -313,10 +312,10 @@ public class SupplierFulfillmentWorker {
                             + "💵 *Số dư ví hiện tại:* *%,d đ*\n\n"
                             + "_Bạn có thể dùng số dư ví để đặt lại hoặc chọn sản phẩm khác trên Shop!_",
                     refund.orderCode(),
-                    refund.customerReason(),
-                    refund.refundAmount().longValue(),
+                    SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    refundAmountVnd,
                     voucherLine,
-                    refund.newWalletBalance().longValue()
+                    walletBalanceVnd
             );
             messageSender.sendMessageToUser(refund.customerTelegramId(), msg);
         }

@@ -87,9 +87,12 @@ public class MenuBuilder {
             int stock = stockResolver.applyAsInt(product);
 
             CustomInlineKeyboardButton button = new CustomInlineKeyboardButton();
-            // Tên kèm tồn kho, đồng bộ với menu danh mục. Giá vẫn chỉ hiện ở màn hình chi tiết.
+            // Hiển thị tên sản phẩm kèm giá bán và tồn kho ngay trên danh sách danh mục.
             String name = product.getName() != null ? product.getName() : "Sản phẩm";
-            button.setText(name + " (" + stock + ")");
+            String priceText = product.getPrice() != null
+                    ? String.format("%,dđ", product.getPrice().longValue())
+                    : "0đ";
+            button.setText(name + " - " + priceText + " (" + stock + ")");
             button.setCallbackData("P_" + product.getId());
             // Chỉ tô đỏ khi hết hàng; còn hàng để màu mặc định (xem chú thích ở buildCategoryMenu).
             if (stock <= 0) {

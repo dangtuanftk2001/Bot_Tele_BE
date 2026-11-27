@@ -235,7 +235,7 @@ public class ProductService {
         product.setDescription(productDto.getDescription());
         product.setPrice(productDto.getPrice());
         product.setImageUrl(productDto.getImageUrl());
-        product.setIconCustomEmojiId(productDto.getIconCustomEmojiId());
+        product.setIconCustomEmojiId(com.botshop.bot.BotEmojiUtil.normalizeStoredIcon(productDto.getIconCustomEmojiId()));
 
         if (productDto.getIsActive() != null) product.setIsActive(productDto.getIsActive());
 
@@ -382,7 +382,7 @@ public class ProductService {
                 .description(dto.getDescription())
                 .price(dto.getPrice())
                 .imageUrl(dto.getImageUrl())
-                .iconCustomEmojiId(dto.getIconCustomEmojiId())
+                .iconCustomEmojiId(com.botshop.bot.BotEmojiUtil.normalizeStoredIcon(dto.getIconCustomEmojiId()))
                 .isActive(dto.getIsActive() != null ? dto.getIsActive() : true)
                 .deliveryMode(dto.getDeliveryMode() != null ? dto.getDeliveryMode() : "AUTO")
                 .accountFormat(dto.getAccountFormat() != null ? dto.getAccountFormat() : "Tài khoản|Mật khẩu")

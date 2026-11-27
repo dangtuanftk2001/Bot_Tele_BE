@@ -95,6 +95,7 @@ public class BroadcastService {
 
         long priceVal = product.getPrice() != null ? product.getPrice().longValue() : 0L;
         String priceFormatted = String.format(java.util.Locale.US, "%,d", priceVal);
+        String productEmoji = BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
         String messageText;
 
         if (customMessage != null && !customMessage.isBlank()) {
@@ -102,6 +103,7 @@ public class BroadcastService {
                     ? product.getStockCount()
                     : newStockCount;
             messageText = customMessage
+                    .replace("{product_emoji}", productEmoji)
                     .replace("{product_name}", product.getName() != null ? product.getName() : "")
                     .replace("{price}", priceFormatted)
                     .replace("{stock_count}", String.valueOf(newStockCount))
@@ -111,7 +113,7 @@ public class BroadcastService {
             String safeName = product.getName() != null ? product.getName().replace("`", "'") : "Sản phẩm";
             StringBuilder sb = new StringBuilder();
             sb.append("🔥 *HÀNG MỚI VỀ / VỪA NẠP THÊM KHO!* 🔥\n\n");
-            sb.append("📦 *Sản phẩm:* `").append(safeName).append("`\n");
+            sb.append(productEmoji).append(" *Sản phẩm:* `").append(safeName).append("`\n");
             sb.append("💰 *Giá bán:* `").append(priceFormatted).append("đ`\n");
             sb.append("✨ *Vừa bổ sung:* `+").append(newStockCount).append("` tài khoản có sẵn trong kho!\n");
             if (product.getDescription() != null && !product.getDescription().isBlank()) {

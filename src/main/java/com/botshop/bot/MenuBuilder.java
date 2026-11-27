@@ -48,9 +48,12 @@ public class MenuBuilder {
             }
 
             String label = category.getName() + " (" + stock + ")";
-            if (category.getIconCustomEmojiId() != null && !category.getIconCustomEmojiId().isBlank()) {
+            String catIcon = BotEmojiUtil.normalizeStoredIcon(category.getIconCustomEmojiId());
+            if (BotEmojiUtil.isCustomEmojiId(catIcon)) {
                 button.setText(label);
-                button.setIconCustomEmojiId(category.getIconCustomEmojiId());
+                button.setIconCustomEmojiId(catIcon);
+            } else if (catIcon != null) {
+                button.setText(catIcon + " " + label);
             } else {
                 button.setText("📁 " + label);
             }
@@ -115,15 +118,20 @@ public class MenuBuilder {
             String priceText = product.getPrice() != null
                     ? String.format("%,dđ", product.getPrice().longValue())
                     : "0đ";
-            button.setText(name + " - " + priceText + " (" + stock + ")");
+            String baseText = name + " - " + priceText + " (" + stock + ")";
+            String prodIcon = BotEmojiUtil.normalizeStoredIcon(product.getIconCustomEmojiId());
+            if (BotEmojiUtil.isCustomEmojiId(prodIcon)) {
+                button.setText(baseText);
+                button.setIconCustomEmojiId(prodIcon);
+            } else if (prodIcon != null) {
+                button.setText(prodIcon + " " + baseText);
+            } else {
+                button.setText(baseText);
+            }
             button.setCallbackData("P_" + product.getId());
             // Chỉ tô đỏ khi hết hàng; còn hàng để màu mặc định (xem chú thích ở buildCategoryMenu).
             if (stock <= 0) {
                 button.setStyle("danger");
-            }
-
-            if (product.getIconCustomEmojiId() != null && !product.getIconCustomEmojiId().isBlank()) {
-                button.setIconCustomEmojiId(product.getIconCustomEmojiId());
             }
 
             currentRow.add(button);

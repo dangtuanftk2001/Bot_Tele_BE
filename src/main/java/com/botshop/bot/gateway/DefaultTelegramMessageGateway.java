@@ -47,7 +47,7 @@ public class DefaultTelegramMessageGateway implements TelegramMessageGateway {
             return TelegramSendResult.botNotAvailable("Active Telegram bot instance is not running");
         }
         try {
-            Message res = activeBot.execute(photo);
+            Message res = com.botshop.bot.EmojiAwareBotInstanceFactory.executePhoto(activeBot, photo);
             return TelegramSendResult.ok(res);
         } catch (TelegramApiRequestException e) {
             log.warn("Telegram API request error when sending photo: code={}, msg={}", e.getErrorCode(), e.getApiResponse());

@@ -95,6 +95,16 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
         );
     }
 
+    public static org.telegram.telegrambots.meta.api.objects.Message executePhoto(
+            BotShopTelegramBot bot,
+            org.telegram.telegrambots.meta.api.methods.send.SendPhoto sendPhoto)
+            throws TelegramApiException {
+        if (bot instanceof EmojiAwareBot emojiAwareBot) {
+            return emojiAwareBot.executePhotoWithEmoji(sendPhoto);
+        }
+        return bot.execute(sendPhoto);
+    }
+
     static class EmojiAwareBot extends BotShopTelegramBot {
 
         EmojiAwareBot(
@@ -170,6 +180,42 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
         protected <T extends Serializable, Method extends BotApiMethod<T>> T executeOnce(Method method)
                 throws TelegramApiException {
             return super.execute(method);
+        }
+
+        /**
+         * DefaultAbsSender.execute(SendPhoto) là final nên không override trực tiếp được;
+         * gọi helper này ở biên gateway để caption chứa [e:ID] cũng được render custom emoji.
+         */
+        public org.telegram.telegrambots.meta.api.objects.Message executePhotoWithEmoji(
+                org.telegram.telegrambots.meta.api.methods.send.SendPhoto sendPhoto)
+                throws TelegramApiException {
+            if (sendPhoto == null || sendPhoto.getCaption() == null) {
+                return super.execute(sendPhoto);
+            }
+            String originalCaption = sendPhoto.getCaption();
+            String originalParseMode = sendPhoto.getParseMode();
+            EmojiRenderer.RenderedText rendered = EmojiRenderer.render(originalCaption, originalParseMode);
+            if (rendered == null) {
+                return super.execute(sendPhoto);
+            }
+
+            sendPhoto.setCaption(rendered.html());
+            sendPhoto.setParseMode(ParseMode.HTML);
+            try {
+                try {
+                    return super.execute(sendPhoto);
+                } catch (TelegramApiException firstFailure) {
+                    if (!isEmojiEntityRejection(firstFailure)) {
+                        throw firstFailure;
+                    }
+                    sendPhoto.setCaption(rendered.unicodeFallback());
+                    sendPhoto.setParseMode(originalParseMode);
+                    return super.execute(sendPhoto);
+                }
+            } finally {
+                sendPhoto.setCaption(originalCaption);
+                sendPhoto.setParseMode(originalParseMode);
+            }
         }
 
         static boolean isEmojiEntityRejection(TelegramApiException failure) {

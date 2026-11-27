@@ -115,10 +115,7 @@ public class CategoryService {
     }
 
     private String normalizeEmojiId(String id) {
-        if (id == null || id.isBlank()) {
-            return null;
-        }
-        return id.trim();
+        return com.botshop.bot.BotEmojiUtil.normalizeStoredIcon(id);
     }
 
     private CategoryDto mapToDto(Category category) {

@@ -266,8 +266,9 @@ public class ProductBotHandler {
                     product = supplierSyncService.refreshProductLiveIfExternal(product, true);
                 }
                 int availableStock = productService.getAvailableStock(product);
+                String productEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
                 StringBuilder textBuilder = new StringBuilder();
-                textBuilder.append("📦 **").append(product.getName()).append("**\n\n");
+                textBuilder.append(productEmoji).append(" **").append(product.getName()).append("**\n\n");
                 textBuilder.append("💰 **Giá:** ")
                         .append(product.getPrice() != null ? String.format("%,d", product.getPrice().longValue()) : "0")
                         .append("đ\n");

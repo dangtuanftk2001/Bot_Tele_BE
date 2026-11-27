@@ -26,7 +26,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class SupplierSyncService {
 
-    private static final long LIVE_CACHE_TTL_MS = 8_000L;
+    private static final long LIVE_CACHE_TTL_MS = 30_000L;
 
     private final SupplierConfigRepository supplierConfigRepository;
     private final ProductRepository productRepository;
@@ -97,18 +97,31 @@ public class SupplierSyncService {
                 }
                 SupplierApiDtos.RemoteProduct remote = remoteById.get(product.getExternalProductId());
                 if (remote == null) {
-                    // Sản phẩm không còn trên API nguồn -> đặt tồn kho về 0
-                    product.setStockCount(0);
-                    product.setLastStockSyncedAt(now);
-                    productRepository.save(product);
+                    // Sản phẩm không còn trên API nguồn -> đặt tồn kho về 0 nếu khác 0
+                    if (product.getStockCount() == null || product.getStockCount() != 0) {
+                        product.setStockCount(0);
+                        product.setLastStockSyncedAt(now);
+                        productRepository.save(product);
+                    }
                     synced++;
                     continue;
                 }
+                int oldStock = product.getStockCount() != null ? product.getStockCount() : 0;
+                BigDecimal oldCost = product.getSupplierCostPrice();
+                BigDecimal oldSell = product.getPrice();
                 boolean updatedPrice = applyRemoteProductToLocal(product, config, remote, now);
                 if (updatedPrice) {
                     priceChanged++;
                 }
-                productRepository.save(product);
+                boolean changed = updatedPrice
+                        || !Objects.equals(oldStock, product.getStockCount())
+                        || (oldCost == null ? product.getSupplierCostPrice() != null
+                                : (product.getSupplierCostPrice() == null || oldCost.compareTo(product.getSupplierCostPrice()) != 0))
+                        || (oldSell == null ? product.getPrice() != null
+                                : (product.getPrice() == null || oldSell.compareTo(product.getPrice()) != 0));
+                if (changed) {
+                    productRepository.save(product);
+                }
                 synced++;
             }
         }
@@ -197,8 +210,14 @@ public class SupplierSyncService {
         if (remote == null) {
             return product;
         }
-        applyRemoteProductToLocal(product, config, remote, LocalDateTime.now());
-        return productRepository.save(product);
+        int oldStock = product.getStockCount() != null ? product.getStockCount() : 0;
+        BigDecimal oldCost = product.getSupplierCostPrice();
+        boolean priceChanged = applyRemoteProductToLocal(product, config, remote, LocalDateTime.now());
+        boolean changed = priceChanged
+                || !Objects.equals(oldStock, product.getStockCount())
+                || (oldCost == null ? product.getSupplierCostPrice() != null
+                        : (product.getSupplierCostPrice() == null || oldCost.compareTo(product.getSupplierCostPrice()) != 0));
+        return changed ? productRepository.save(product) : product;
     }
 
     public SupplierApiDtos.RemoteProduct fetchRemoteProduct(SupplierConfig config, Long externalProductId, boolean bypassCache) {

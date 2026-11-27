@@ -132,9 +132,6 @@ public class OrderBotHandler {
             }
 
             Product product = productRepository.findById(session.getProductId()).orElse(null);
-            if (product != null && supplierSyncService != null) {
-                product = supplierSyncService.refreshProductLiveIfExternal(product, false);
-            }
             if (product != null && "EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode()) && quantity > 100) {
                 messageSender.sendMessageToUser(sender, chatId,
                         "⚠️ Mỗi đơn hàng cho sản phẩm này chỉ hỗ trợ tối đa **100** sản phẩm. Vui lòng nhập số lượng từ **1 đến 100**.");
@@ -274,9 +271,6 @@ public class OrderBotHandler {
 
         String code = messageText.trim().toUpperCase();
         Product product = productRepository.findById(session.getProductId()).orElse(null);
-        if (product != null && supplierSyncService != null) {
-            product = supplierSyncService.refreshProductLiveIfExternal(product, true);
-        }
         if (product == null) {
             messageSender.sendMessageToUser(sender, chatId, "Sản phẩm không tồn tại hoặc đã bị xóa.");
             sessionService.clearSession(chatId);
@@ -406,7 +400,7 @@ public class OrderBotHandler {
 
         Product product = productRepository.findById(session.getProductId()).orElse(null);
         if (product != null && supplierSyncService != null) {
-            product = supplierSyncService.refreshProductLiveIfExternal(product, true);
+            product = supplierSyncService.refreshProductLiveIfExternal(product, false);
         }
         int availableStock = productService.getAvailableStock(product);
         if (product == null || availableStock < session.getQuantity()) {
@@ -520,7 +514,7 @@ public class OrderBotHandler {
 
         Product product = productRepository.findById(session.getProductId()).orElse(null);
         if (product != null && supplierSyncService != null) {
-            product = supplierSyncService.refreshProductLiveIfExternal(product, true);
+            product = supplierSyncService.refreshProductLiveIfExternal(product, false);
         }
         if (product == null) {
             messageSender.sendMessageToUser(sender, chatId,

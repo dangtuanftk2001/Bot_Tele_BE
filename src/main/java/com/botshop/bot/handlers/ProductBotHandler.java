@@ -129,12 +129,15 @@ public class ProductBotHandler {
     }
 
     public void handleProductSelection(AbsSender sender, long chatId, long messageId, String callData) {
-        if (callData.startsWith("P_")) {
-            Long productId = Long.parseLong(callData.substring(2));
+        boolean forceRefresh = callData.startsWith("PR_");
+        if (callData.startsWith("P_") || forceRefresh) {
+            Long productId = Long.parseLong(callData.substring(forceRefresh ? 3 : 2));
             Product product = productRepository.findById(productId).orElse(null);
             if (product != null) {
-                if (supplierSyncService != null) {
-                    product = supplierSyncService.refreshProductLiveIfExternal(product, false);
+                // Chỉ gọi API nguồn đồng bộ nóng khi khách bấm nút "🔄 Cập nhật tồn kho" (PR_),
+                // còn khi bấm xem sản phẩm từ menu (P_) thì đọc thẳng DB (đã có scheduler đồng bộ nền) cho phản hồi tức thì.
+                if (forceRefresh && supplierSyncService != null) {
+                    product = supplierSyncService.refreshProductLiveIfExternal(product, true);
                 }
                 int availableStock = productService.getAvailableStock(product);
                 StringBuilder textBuilder = new StringBuilder();
@@ -188,7 +191,7 @@ public class ProductBotHandler {
                 List<InlineKeyboardButton> navRow = new ArrayList<>();
                 InlineKeyboardButton refreshBtn = new InlineKeyboardButton();
                 refreshBtn.setText("🔄 Cập nhật tồn kho");
-                refreshBtn.setCallbackData("P_" + product.getId());
+                refreshBtn.setCallbackData("PR_" + product.getId());
                 navRow.add(refreshBtn);
 
                 InlineKeyboardButton backButton = new InlineKeyboardButton();
@@ -210,27 +213,23 @@ public class ProductBotHandler {
     public void handleBuyProduct(AbsSender sender, long chatId, String callData) {
         Long productId = Long.parseLong(callData.substring(4));
         Product product = productRepository.findById(productId).orElse(null);
-        if (product != null && supplierSyncService != null) {
-            product = supplierSyncService.refreshProductLiveIfExternal(product, true);
-        }
+        int availableStock = product != null ? productService.getAvailableStock(product) : 0;
 
-        if (product == null || productService.getAvailableStock(product) <= 0) {
+        if (product == null || availableStock <= 0) {
+            int reservedCount = product != null ? productService.getReservedStock(product) : 0;
+            if (product != null && reservedCount > 0) {
+                String remainingTime = productService.getPendingRemainingTimeStr(productId);
+                String msg = "⏳ **SẢN PHẨM ĐANG ĐƯỢC GIỮ CHỖ THANH TOÁN!**\n\n"
+                        + "- Hiện tại **" + reservedCount
+                        + " sản phẩm** đang được khách hàng khác đặt mua và chờ quét mã chuyển khoản.\n"
+                        + "- Thời gian giữ chỗ còn lại: **" + remainingTime + "**.\n\n"
+                        + "👉 Nếu người mua không hoàn tất chuyển khoản trong thời gian trên, sản phẩm sẽ **tự động mở bán lại**. Bạn vui lòng quay lại kiểm tra sau **"
+                        + remainingTime + "** nhé!";
+                messageSender.sendMessageToUser(sender, chatId, msg);
+                return;
+            }
             messageSender.sendMessageToUser(sender, chatId,
                     "❌ **SẢN PHẨM HIỆN ĐÃ HẾT HÀNG!**\n\nSản phẩm này trong kho đã được bán hết. Vui lòng quay lại sau khi shop nhập thêm hàng nhé!");
-            return;
-        }
-
-        int availableStock = productService.getAvailableStock(product);
-        if (availableStock <= 0) {
-            String remainingTime = productService.getPendingRemainingTimeStr(productId);
-            int reservedCount = productService.getReservedStock(product);
-            String msg = "⏳ **SẢN PHẨM ĐANG ĐƯỢC GIỮ CHỖ THANH TOÁN!**\n\n"
-                    + "- Hiện tại **" + reservedCount
-                    + " sản phẩm** đang được khách hàng khác đặt mua và chờ quét mã chuyển khoản.\n"
-                    + "- Thời gian giữ chỗ còn lại: **" + remainingTime + "**.\n\n"
-                    + "👉 Nếu người mua không hoàn tất chuyển khoản trong thời gian trên, sản phẩm sẽ **tự động mở bán lại**. Bạn vui lòng quay lại kiểm tra sau **"
-                    + remainingTime + "** nhé!";
-            messageSender.sendMessageToUser(sender, chatId, msg);
             return;
         }
 

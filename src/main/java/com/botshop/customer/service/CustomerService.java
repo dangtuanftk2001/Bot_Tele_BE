@@ -75,7 +75,16 @@ public class CustomerService {
     }
 
     private static final java.security.SecureRandom SECURE_RANDOM = new java.security.SecureRandom();
+    private static final long CUSTOMER_SEEN_CACHE_TTL_MS = 5 * 60 * 1000L; // 5 phút
+    private static final int CUSTOMER_SEEN_CACHE_MAX_SIZE = 5_000;
 
+    private record CustomerSeenSnapshot(long syncedAtMs, String username, String firstName, String lastName) {
+        boolean matchesProfile(String u, String f, String l) {
+            return Objects.equals(username, u) && Objects.equals(firstName, f) && Objects.equals(lastName, l);
+        }
+    }
+
+    private final java.util.concurrent.ConcurrentMap<Long, CustomerSeenSnapshot> recentCustomerCache = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentMap<String, OtpEntry> hardDeleteOtpCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     public CustomerService(TelegramCustomerRepository customerRepository,
@@ -107,7 +116,15 @@ public class CustomerService {
         if (telegramId == null) {
             return null;
         }
-        return customerRepository.findByTelegramId(telegramId)
+        long nowMs = System.currentTimeMillis();
+        CustomerSeenSnapshot cached = recentCustomerCache.get(telegramId);
+        if (cached != null
+                && (nowMs - cached.syncedAtMs()) < CUSTOMER_SEEN_CACHE_TTL_MS
+                && cached.matchesProfile(username, firstName, lastName)) {
+            return null;
+        }
+
+        TelegramCustomer saved = customerRepository.findByTelegramId(telegramId)
                 .map(customer -> {
                     if (username != null && !username.isEmpty()) {
                         customer.setUsername(username);
@@ -137,6 +154,15 @@ public class CustomerService {
                             .build();
                     return customerRepository.save(newCustomer);
                 });
+
+        if (recentCustomerCache.size() >= CUSTOMER_SEEN_CACHE_MAX_SIZE) {
+            recentCustomerCache.entrySet().removeIf(e -> (nowMs - e.getValue().syncedAtMs()) >= CUSTOMER_SEEN_CACHE_TTL_MS);
+            if (recentCustomerCache.size() >= CUSTOMER_SEEN_CACHE_MAX_SIZE) {
+                recentCustomerCache.clear();
+            }
+        }
+        recentCustomerCache.put(telegramId, new CustomerSeenSnapshot(nowMs, username, firstName, lastName));
+        return saved;
     }
 
     @Transactional(readOnly = true)
@@ -189,6 +215,7 @@ public class CustomerService {
         customer.setIsDeleted(true);
         customer.setDeletedAt(LocalDateTime.now());
         customerRepository.save(customer);
+        if (customer.getTelegramId() != null) recentCustomerCache.remove(customer.getTelegramId());
         log.info("Soft deleted telegram customer ID: {}, TelegramID: {}", id, customer.getTelegramId());
     }
 
@@ -202,6 +229,7 @@ public class CustomerService {
         customers.forEach(c -> {
             c.setIsDeleted(true);
             c.setDeletedAt(now);
+            if (c.getTelegramId() != null) recentCustomerCache.remove(c.getTelegramId());
         });
         customerRepository.saveAll(customers);
         log.info("Batch soft deleted {} telegram customers", customers.size());
@@ -352,6 +380,7 @@ public class CustomerService {
         customer.setIsDeleted(true);
         customer.setDeletedAt(LocalDateTime.now());
         customerRepository.save(customer);
+        if (originalTelegramId != null) recentCustomerCache.remove(originalTelegramId);
 
         log.warn("Anonymized customer ID: {}, TelegramID: {} by admin: {}", id, originalTelegramId, adminUsername);
 

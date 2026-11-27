@@ -235,7 +235,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery answer = 
                 new org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery();
             answer.setCallbackQueryId(update.getCallbackQuery().getId());
-            if (callData != null && (callData.startsWith("P_") || callData.startsWith("C_") || callData.equals("ALL_PRODUCTS") || callData.equals("MENU"))) {
+            if (callData != null && (callData.startsWith("P_") || callData.startsWith("PR_") || callData.startsWith("C_") || callData.equals("ALL_PRODUCTS") || callData.equals("MENU"))) {
                 answer.setText("🔄 Đã làm mới dữ liệu!");
             }
             this.execute(answer);
@@ -243,7 +243,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
 
         if (callData.equals("MENU") || callData.equals("ALL_PRODUCTS") || callData.startsWith("C_")) {
             productBotHandler.handleCategorySelection(this, chatId, messageId, callData);
-        } else if (callData.startsWith("P_")) {
+        } else if (callData.startsWith("P_") || callData.startsWith("PR_")) {
             productBotHandler.handleProductSelection(this, chatId, messageId, callData);
         } else if (callData.startsWith("BUY_")) {
             productBotHandler.handleBuyProduct(this, chatId, callData);

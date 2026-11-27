@@ -42,6 +42,7 @@ public class MenuBuilder {
     public static final String EMOJI_DESCRIPTION = "5197269100878907942";
     public static final String EMOJI_DELIVERY_FORMAT = "5992359000107133774";
     public static final String EMOJI_PAYMENT = "5823319287883896508";
+    public static final String EMOJI_CHOOSE_CATEGORY = "5463392464314315076";
 
     /** Custom emoji ID dùng chung cho tất cả nút "Làm mới". */
     public static final String REFRESH_ICON_CUSTOM_EMOJI_ID = "5386367538735104399";

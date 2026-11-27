@@ -171,8 +171,39 @@ class ProductBotHandlerMenuMessageTest {
     }
 
     @Test
-    @DisplayName("Chi tiết sản phẩm dùng đúng Custom Emoji cho Giá, Còn lại và Mô tả sản phẩm")
-    void handleProductSelection_usesCustomEmojiTagsForPriceStockAndDescription() {
+    @DisplayName("Bấm vào 1 danh mục mặc định hiển thị Emoji/Tên danh mục + Chính sách bảo hành NW/W/FW")
+    void handleCategoryCallback_defaultShowsCategoryInfoAndWarrantyPolicy() {
+        Category cat = new Category();
+        cat.setId(9L);
+        cat.setName("ChatGPT");
+        cat.setSlug("chatgpt");
+        cat.setIconCustomEmojiId("5368324170671202286");
+        cat.setDescription("Tài khoản AI chính hãng giá tốt");
+
+        Product product = Product.builder().id(10L).name("ChatGPT Plus").price(BigDecimal.valueOf(100000)).build();
+        when(productRepository.findByCategoryIdAndIsActiveTrue(9L)).thenReturn(List.of(product));
+        when(productService.getAvailableStock(product)).thenReturn(5);
+        when(categoryRepository.findById(9L)).thenReturn(Optional.of(cat));
+        when(botConfig.getCategoryProductsMessage()).thenReturn(null);
+
+        handler.handleCategorySelection(sender, 12345L, 150L, "C_9");
+
+        ArgumentCaptor<String> textCaptor = ArgumentCaptor.forClass(String.class);
+        verify(messageSender).editMessage(eq(sender), eq(12345L), eq(150L), textCaptor.capture(), any());
+        String text = textCaptor.getValue();
+        assertTrue(text.contains("[e:5368324170671202286] *ChatGPT*"));
+        assertTrue(text.contains("[e:5864125355551364392] *CHÍNH SÁCH BẢO HÀNH & ĐỊNH DẠNG*"));
+        assertTrue(text.contains("[e:5197269100878907942] Tài khoản AI chính hãng giá tốt"));
+        assertTrue(text.contains("[e:5296265790654264117] *Hệ thống phân loại gói cước:*"));
+        assertTrue(text.contains("[e:4956337889593000947] *NW: No Warranty*"));
+        assertTrue(text.contains("[e:5348236797606379943] *W(Số): Warranty Days*"));
+        assertTrue(text.contains("[e:5197288647275071607] *FW: Full Warranty*"));
+        assertTrue(text.contains("[e:5463392464314315076] _Chọn sản phẩm bên dưới để xem giá & mua ngay:_"));
+    }
+
+    @Test
+    @DisplayName("Chi tiết sản phẩm đơn giản gọn đúng 3 mục: Tên + emoji, Số lượng còn lại + emoji, Giá + emoji")
+    void handleProductSelection_usesCompactThreeLineProductSummary() {
         Product product = Product.builder()
                 .id(42L)
                 .name("ChatGPT Plus")
@@ -191,17 +222,10 @@ class ProductBotHandlerMenuMessageTest {
 
         String text = textCaptor.getValue();
         assertTrue(text.contains("[e:5368324170671202286] **ChatGPT Plus**"));
-        assertTrue(text.contains("[e:5864125355551364392] **CHÍNH SÁCH BẢO HÀNH & ĐỊNH DẠNG**"));
-        assertTrue(text.contains("[e:5296265790654264117] **Hệ thống phân loại gói cước:**"));
-        assertTrue(text.contains("[e:4956337889593000947] **NW: No Warranty**"));
-        assertTrue(text.contains("• _Giá siêu rẻ - Không bảo hành._"));
-        assertTrue(text.contains("[e:5348236797606379943] **W(Số): Warranty Days**"));
-        assertTrue(text.contains("[e:5197288647275071607] **FW: Full Warranty**"));
-        assertTrue(text.contains("• **BẢO HÀNH TRỌN VÒNG ĐỜI GÓI**"));
+        assertTrue(text.contains("[e:5229064374403998351] **Số lượng còn lại:** 12 sản phẩm"));
         assertTrue(text.contains("[e:5197434882321567830] **Giá:** 120,000đ"));
-        assertTrue(text.contains("[e:5229064374403998351] **Còn lại:** 12 sản phẩm"));
-        assertTrue(text.contains("[e:5197269100878907942] **Mô tả sản phẩm:**"));
-        assertTrue(text.contains("[e:5992359000107133774] **Cấu trúc tài khoản bàn giao gồm:**"));
+        assertTrue(!text.contains("CHÍNH SÁCH BẢO HÀNH"));
+        assertTrue(!text.contains("Mô tả sản phẩm:"));
     }
 
     @Test

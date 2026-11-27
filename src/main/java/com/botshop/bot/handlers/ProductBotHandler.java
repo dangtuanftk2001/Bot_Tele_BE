@@ -26,8 +26,31 @@ public class ProductBotHandler {
 
     public static final String QTY_SELECT_PREFIX = "QTY_";
     public static final String QTY_CUSTOM_PREFIX = "QTY_CUSTOM_";
-    public static final String DEFAULT_CATEGORY_MENU_TEXT = "Vui lòng chọn danh mục bạn quan tâm 👇";
-    public static final String DEFAULT_CATEGORY_PRODUCTS_TEXT = "Dưới đây là các sản phẩm thuộc danh mục này:";
+    private static final String PRODUCT_SECTION_DIVIDER = "──────────────────────";
+
+    public static final String DEFAULT_CATEGORY_MENU_TEXT =
+              "[e:6075364830854783181] *DTPREMIUM - THẾ GIỚI AI SIÊU TIẾT KIỆM*\n\n"
+            + "Chào mừng bạn đến với *DTPREMIUM* — Tận hưởng công nghệ AI đỉnh cao với giá cực hời!\n\n"
+            + "[e:5463392464314315076] _Chọn danh mục bên dưới để bắt đầu trải nghiệm ngay!_";
+
+    public static final String DEFAULT_CATEGORY_PRODUCTS_TEXT =
+              "{categoryEmoji} *{categoryName}*\n"
+            + "[e:5864125355551364392] *CHÍNH SÁCH BẢO HÀNH & ĐỊNH DẠNG*\n"
+            + PRODUCT_SECTION_DIVIDER + "\n"
+            + "{categoryDescription}\n"
+            + "[e:5296265790654264117] *Hệ thống phân loại gói cước:*\n\n"
+            + "[e:4956337889593000947] *NW: No Warranty*\n"
+            + "• _Giá siêu rẻ - Không bảo hành._\n"
+            + "• Phù hợp để test hoặc sử dụng ngắn hạn.\n\n"
+            + "[e:5348236797606379943] *W(Số): Warranty Days*\n"
+            + "• _Bảo hành theo số ngày cụ thể._\n"
+            + "• Ví dụ: W30 (30 ngày), W365 (1 năm).\n\n"
+            + "[e:5197288647275071607] *FW: Full Warranty*\n"
+            + "• *BẢO HÀNH TRỌN VÒNG ĐỜI GÓI*\n"
+            + "• Yên tâm sử dụng đến giây cuối cùng!\n\n"
+            + PRODUCT_SECTION_DIVIDER + "\n"
+            + "[e:5463392464314315076] _Chọn sản phẩm bên dưới để xem giá & mua ngay:_";
+
     private static final String EMPTY_SHOP_TEXT = "Hiện tại cửa hàng chưa có sản phẩm nào. Vui lòng quay lại sau 🙏";
     private static final String MD_UNSAFE_CHARS = "*_`[]";
 
@@ -110,14 +133,29 @@ public class ProductBotHandler {
     }
 
     private String renderCategoryProductsText(String template, Category category) {
-        if (template.contains("{categoryName}")) {
-            String rawName = category != null && category.getName() != null ? category.getName() : "";
-            return template.replace("{categoryName}", sanitizeMarkdownValue(rawName));
+        String rendered = template;
+        if (rendered.contains("{categoryEmoji}")) {
+            String emoji = category != null
+                    ? com.botshop.bot.BotEmojiUtil.toMessageToken(category.getIconCustomEmojiId(), "📁")
+                    : "📁";
+            rendered = rendered.replace("{categoryEmoji}", emoji);
         }
-        return template;
+        if (rendered.contains("{categoryName}")) {
+            String rawName = category != null && category.getName() != null ? category.getName() : "";
+            String safeName = sanitizeMarkdownValue(rawName);
+            rendered = rendered.replace("{categoryName}", safeName.isEmpty() ? "Danh mục" : safeName);
+        }
+        if (rendered.contains("{categoryDescription}")) {
+            String rawDesc = category != null && category.getDescription() != null
+                    ? sanitizeMarkdownValue(category.getDescription().trim())
+                    : "";
+            String descBlock = rawDesc.isEmpty()
+                    ? ""
+                    : "\n" + MenuBuilder.emojiTag(MenuBuilder.EMOJI_DESCRIPTION) + " " + rawDesc + "\n";
+            rendered = rendered.replace("{categoryDescription}", descBlock);
+        }
+        return rendered;
     }
-
-    private static final String PRODUCT_SECTION_DIVIDER = "──────────────────────";
 
     private static String sanitizeMarkdownValue(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -210,7 +248,10 @@ public class ProductBotHandler {
             Long categoryId = Long.parseLong(callData.substring(2));
             List<Product> products = productRepository.findByCategoryIdAndIsActiveTrue(categoryId);
             String rawTemplate = resolveRawCategoryProductsTemplate();
-            Category preloadedCategory = rawTemplate.contains("{categoryName}")
+            boolean needsCategory = rawTemplate.contains("{categoryName}")
+                    || rawTemplate.contains("{categoryEmoji}")
+                    || rawTemplate.contains("{categoryDescription}");
+            Category preloadedCategory = needsCategory
                     ? categoryRepository.findById(categoryId).orElse(null)
                     : null;
             var activeSupplier = resolveActiveBuffSupplierForCategory(categoryId, preloadedCategory);
@@ -277,70 +318,16 @@ public class ProductBotHandler {
                 String productEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
                 String safeProductName = sanitizeMarkdownValue(
                         product.getName() != null ? product.getName() : "Sản phẩm");
+                String formattedPrice = product.getPrice() != null
+                        ? String.format("%,d", product.getPrice().longValue())
+                        : "0";
+
                 StringBuilder textBuilder = new StringBuilder();
-
-                // Dòng 1: Tên sản phẩm + Tiêu đề chính sách bảo hành & định dạng
-                textBuilder.append(productEmoji).append(" **").append(safeProductName).append("**\n");
-                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_NOTIFY))
-                        .append(" **CHÍNH SÁCH BẢO HÀNH & ĐỊNH DẠNG**\n");
-                textBuilder.append(PRODUCT_SECTION_DIVIDER).append("\n\n");
-
-                // Dòng 2: Hệ thống phân loại gói cước (NW / W(Số) / FW)
-                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_WARRANTY_TIERS))
-                        .append(" **Hệ thống phân loại gói cước:**\n\n");
-
-                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_WARRANTY_NW))
-                        .append(" **NW: No Warranty**\n");
-                textBuilder.append("• _Giá siêu rẻ - Không bảo hành._\n");
-                textBuilder.append("• Phù hợp để test hoặc sử dụng ngắn hạn.\n\n");
-
-                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_WARRANTY_DAYS))
-                        .append(" **W(Số): Warranty Days**\n");
-                textBuilder.append("• _Bảo hành theo số ngày cụ thể._\n");
-                textBuilder.append("• Ví dụ: W30 (30 ngày), W365 (1 năm).\n\n");
-
-                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_WARRANTY_FULL))
-                        .append(" **FW: Full Warranty**\n");
-                textBuilder.append("• **BẢO HÀNH TRỌN VÒNG ĐỜI GÓI**\n");
-                textBuilder.append("• Yên tâm sử dụng đến giây cuối cùng!\n\n");
-                textBuilder.append(PRODUCT_SECTION_DIVIDER).append("\n\n");
-
-                // Dòng 3: Giá bán, tồn kho, mô tả & định dạng bàn giao như cũ
-                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE)).append(" **Giá:** ")
-                        .append(product.getPrice() != null ? String.format("%,d", product.getPrice().longValue()) : "0")
-                        .append("đ\n");
-                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_STOCK)).append(" **Còn lại:** ")
-                        .append(availableStock).append(" sản phẩm\n\n");
-
-                // 1. Mô tả chi tiết sản phẩm
-                if (product.getDescription() != null && !product.getDescription().isBlank()) {
-                    textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_DESCRIPTION))
-                            .append(" **Mô tả sản phẩm:**\n")
-                            .append(product.getDescription().trim())
-                            .append("\n\n");
-                }
-
-                // 2. Cấu trúc tài khoản bàn giao (accountFormat & displayType)
-                String formatStr = product.getAccountFormat();
-                if (formatStr != null && !formatStr.trim().isEmpty()) {
-                    String displayType = product.getDisplayType() != null ? product.getDisplayType() : "MULTI_LINE";
-                    if ("RAW".equalsIgnoreCase(displayType) || "SINGLE_LINE".equalsIgnoreCase(displayType)) {
-                        textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_DELIVERY_FORMAT))
-                                .append(" **Định dạng tài khoản khi nhận (1 dòng):**\n`")
-                                .append(formatStr.trim())
-                                .append("`\n\n");
-                    } else {
-                        String[] fields = formatStr.split("\\|");
-                        textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_DELIVERY_FORMAT))
-                                .append(" **Cấu trúc tài khoản bàn giao gồm:**\n");
-                        for (String field : fields) {
-                            if (!field.trim().isEmpty()) {
-                                textBuilder.append("• ").append(field.trim()).append("\n");
-                            }
-                        }
-                        textBuilder.append("\n");
-                    }
-                }
+                textBuilder.append(productEmoji).append(" **").append(safeProductName).append("**\n\n");
+                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_STOCK))
+                        .append(" **Số lượng còn lại:** ").append(availableStock).append(" sản phẩm\n");
+                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE))
+                        .append(" **Giá:** ").append(formattedPrice).append("đ");
 
                 String text = textBuilder.toString();
 

@@ -32,23 +32,33 @@ public class ProductBotHandler {
     private final BotMessageSender messageSender;
     private final BotSessionService sessionService;
     private final com.botshop.supplier.service.SupplierSyncService supplierSyncService;
+    private final com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository;
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
             ProductService productService, BotMessageSender messageSender, BotSessionService sessionService) {
-        this(categoryRepository, productRepository, productService, messageSender, sessionService, null);
+        this(categoryRepository, productRepository, productService, messageSender, sessionService, null, null);
+    }
+
+    public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
+            ProductService productService, BotMessageSender messageSender, BotSessionService sessionService,
+            com.botshop.supplier.service.SupplierSyncService supplierSyncService) {
+        this(categoryRepository, productRepository, productService, messageSender, sessionService, supplierSyncService, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
             ProductService productService, BotMessageSender messageSender, BotSessionService sessionService,
             @org.springframework.beans.factory.annotation.Autowired(required = false)
-            com.botshop.supplier.service.SupplierSyncService supplierSyncService) {
+            com.botshop.supplier.service.SupplierSyncService supplierSyncService,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository) {
         this.categoryRepository = categoryRepository;
         this.productRepository = productRepository;
         this.productService = productService;
         this.messageSender = messageSender;
         this.sessionService = sessionService;
         this.supplierSyncService = supplierSyncService;
+        this.supplierConfigRepository = supplierConfigRepository;
     }
 
     /**
@@ -116,16 +126,39 @@ public class ProductBotHandler {
         } else if (callData.startsWith("C_")) {
             Long categoryId = Long.parseLong(callData.substring(2));
             List<Product> products = productRepository.findByCategoryIdAndIsActiveTrue(categoryId);
-            if (products.isEmpty()) {
+            boolean includeBuff = shouldShowBuffTokenInCategory(categoryId);
+            InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, categoryId,
+                    productService::getAvailableStock, includeBuff);
+            if (products.isEmpty() && !includeBuff) {
                 messageSender.editMessage(sender, chatId, messageId, "Danh mục này hiện chưa có sản phẩm nào.",
-                        MenuBuilder.buildProductMenu(products, categoryId, productService::getAvailableStock));
+                        markup);
             } else {
-                InlineKeyboardMarkup markup = MenuBuilder.buildProductMenu(products, categoryId,
-                        productService::getAvailableStock);
                 messageSender.editMessage(sender, chatId, messageId, "Dưới đây là các sản phẩm thuộc danh mục này:",
                         markup);
             }
         }
+    }
+
+    private boolean shouldShowBuffTokenInCategory(Long categoryId) {
+        if (categoryId == null || supplierConfigRepository == null) {
+            return false;
+        }
+        var cfg = supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc().orElse(null);
+        if (cfg == null || !Boolean.TRUE.equals(cfg.getBuffEnabled())
+                || cfg.getApiKeyEncrypted() == null || cfg.getApiKeyEncrypted().isBlank()) {
+            return false;
+        }
+        if (cfg.getBuffCategoryId() != null) {
+            return cfg.getBuffCategoryId().equals(categoryId);
+        }
+        // Mặc định: tự nhận diện danh mục có tên hoặc slug chứa "muse" (VD: "Muse AI")
+        return categoryRepository.findById(categoryId)
+                .map(c -> {
+                    String name = c.getName() != null ? c.getName().toLowerCase(java.util.Locale.ROOT) : "";
+                    String slug = c.getSlug() != null ? c.getSlug().toLowerCase(java.util.Locale.ROOT) : "";
+                    return name.contains("muse") || slug.contains("muse");
+                })
+                .orElse(false);
     }
 
     public void handleProductSelection(AbsSender sender, long chatId, long messageId, String callData) {

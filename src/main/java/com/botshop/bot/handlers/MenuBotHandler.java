@@ -150,14 +150,6 @@ public class MenuBotHandler {
         row2.add(new KeyboardButton("ℹ️ Hướng dẫn"));
 
         KeyboardRow row3 = new KeyboardRow();
-        boolean showBuff = supplierConfigRepository != null && supplierConfigRepository
-                .findFirstByIsActiveTrueOrderByIdAsc()
-                .map(cfg -> Boolean.TRUE.equals(cfg.getBuffEnabled())
-                        && cfg.getApiKeyEncrypted() != null && !cfg.getApiKeyEncrypted().isBlank())
-                .orElse(false);
-        if (showBuff) {
-            row3.add(new KeyboardButton(BUFF_TOKEN_BUTTON));
-        }
         row3.add(new KeyboardButton("📞 Liên hệ Admin"));
 
         rows.add(row1);

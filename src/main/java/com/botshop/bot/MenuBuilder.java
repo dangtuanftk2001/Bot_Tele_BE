@@ -11,6 +11,9 @@ import java.util.function.ToIntFunction;
 
 public class MenuBuilder {
 
+    /** Callback để mở luồng Buff Token Muse AI ngay trong danh mục sản phẩm. */
+    public static final String BUFF_TOKEN_CALLBACK = "BUFF_TOKEN_START";
+
     /** Menu danh mục xếp 2 cột; danh mục lẻ cuối nằm riêng một hàng. */
     private static final int CATEGORY_COLUMNS = 2;
 
@@ -76,10 +79,22 @@ public class MenuBuilder {
 
     public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId,
             ToIntFunction<Product> stockResolver) {
+        return buildProductMenu(products, categoryId, stockResolver, false);
+    }
+
+    public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId,
+            ToIntFunction<Product> stockResolver, boolean includeBuffTokenButton) {
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
         // Giữ kiểu cha: generics trong Java là invariant nên không dùng
         // List<List<CustomInlineKeyboardButton>> (sẽ không compile khi gọi setKeyboard).
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
+
+        if (includeBuffTokenButton) {
+            InlineKeyboardButton buffButton = new InlineKeyboardButton();
+            buffButton.setText("⚡ Buff Token Muse AI");
+            buffButton.setCallbackData(BUFF_TOKEN_CALLBACK);
+            rowsInline.add(List.of(buffButton));
+        }
 
         List<InlineKeyboardButton> currentRow = new ArrayList<>();
 

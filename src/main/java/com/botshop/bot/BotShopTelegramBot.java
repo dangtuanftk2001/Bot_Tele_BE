@@ -252,6 +252,8 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         } else if (callData.startsWith(OrderBotHandler.PAY_WALLET_PREFIX)
                 || callData.startsWith(OrderBotHandler.PAY_FREE_PREFIX)) {
             orderBotHandler.processWalletPayment(this, update);
+        } else if (callData.equals(MenuBuilder.BUFF_TOKEN_CALLBACK) && buffTokenBotHandler != null) {
+            buffTokenBotHandler.handleBuffRequest(this, chatId);
         } else if (callData.startsWith(BuffTokenBotHandler.BUFF_BANK_PREFIX) && buffTokenBotHandler != null) {
             buffTokenBotHandler.processBuffBankPayment(this, update);
         } else if (callData.startsWith(BuffTokenBotHandler.BUFF_WALLET_PREFIX) && buffTokenBotHandler != null) {

@@ -96,6 +96,10 @@ public class SupplierConfig {
     @Column(name = "buff_enabled", nullable = false)
     private Boolean buffEnabled = false;
 
+    /** NULL = tự động hiển thị trong danh mục có tên/slug chứa "muse" */
+    @Column(name = "buff_category_id")
+    private Long buffCategoryId;
+
     /** PER_BILLION | FIXED_PER_ORDER | PERCENT */
     @Builder.Default
     @Column(name = "buff_pricing_mode", nullable = false, length = 30)

@@ -105,6 +105,9 @@ public class SupplierAdminService {
         }
         if (req.getBuffEnabled() != null) {
             config.setBuffEnabled(req.getBuffEnabled());
+            config.setBuffCategoryId(req.getBuffCategoryId() != null && req.getBuffCategoryId() > 0 ? req.getBuffCategoryId() : null);
+        } else if (req.getBuffCategoryId() != null) {
+            config.setBuffCategoryId(req.getBuffCategoryId() > 0 ? req.getBuffCategoryId() : null);
         }
         if (req.getBuffPricingMode() != null && !req.getBuffPricingMode().isBlank()) {
             config.setBuffPricingMode(req.getBuffPricingMode().trim().toUpperCase());
@@ -359,6 +362,7 @@ public class SupplierAdminService {
                 .lastRemoteUsername(c.getLastRemoteUsername())
                 .lastBalanceCheckedAt(c.getLastBalanceCheckedAt())
                 .buffEnabled(c.getBuffEnabled())
+                .buffCategoryId(c.getBuffCategoryId())
                 .buffPricingMode(c.getBuffPricingMode())
                 .buffMarkupValue(c.getBuffMarkupValue())
                 .buffMinProfit(c.getBuffMinProfit())

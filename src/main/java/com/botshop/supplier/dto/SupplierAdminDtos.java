@@ -37,6 +37,7 @@ public final class SupplierAdminDtos {
         private String lastRemoteUsername;
         private LocalDateTime lastBalanceCheckedAt;
         private Boolean buffEnabled;
+        private Long buffCategoryId;
         private String buffPricingMode;
         private BigDecimal buffMarkupValue;
         private BigDecimal buffMinProfit;
@@ -62,6 +63,7 @@ public final class SupplierAdminDtos {
         private Integer roundingStep;
         private BigDecimal lowBalanceThresholdVnd;
         private Boolean buffEnabled;
+        private Long buffCategoryId;
         private String buffPricingMode;
         private BigDecimal buffMarkupValue;
         private BigDecimal buffMinProfit;

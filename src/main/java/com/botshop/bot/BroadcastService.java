@@ -4,8 +4,8 @@ import com.botshop.bot.gateway.TelegramMessageGateway;
 import com.botshop.bot.gateway.TelegramSendResult;
 import com.botshop.customer.repository.TelegramCustomerRepository;
 import com.botshop.product.entity.Product;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -19,11 +19,16 @@ import java.util.List;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class BroadcastService {
 
     private final TelegramCustomerRepository customerRepository;
     private final TelegramMessageGateway telegramGateway;
+
+    public BroadcastService(TelegramCustomerRepository customerRepository,
+                            @Lazy TelegramMessageGateway telegramGateway) {
+        this.customerRepository = customerRepository;
+        this.telegramGateway = telegramGateway;
+    }
 
     @Async
     public void sendBroadcast(String messageText, String imageUrl) {

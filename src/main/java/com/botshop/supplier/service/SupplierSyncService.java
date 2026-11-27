@@ -56,7 +56,7 @@ public class SupplierSyncService {
                                NotificationService notificationService,
                                BotMessageSender messageSender,
                                BotConfig botConfig,
-                               @Autowired(required = false) BroadcastService broadcastService) {
+                               @Autowired(required = false) @org.springframework.context.annotation.Lazy BroadcastService broadcastService) {
         this.supplierConfigRepository = supplierConfigRepository;
         this.productRepository = productRepository;
         this.apiClient = apiClient;

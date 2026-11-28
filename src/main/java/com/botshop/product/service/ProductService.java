@@ -239,6 +239,8 @@ public class ProductService {
         }
         product.setImageUrl(productDto.getImageUrl());
         product.setIconCustomEmojiId(com.botshop.bot.BotEmojiUtil.normalizeStoredIcon(productDto.getIconCustomEmojiId()));
+        product.setDurationDays(productDto.getDurationDays() != null && productDto.getDurationDays() > 0
+                ? productDto.getDurationDays() : null);
 
         if (productDto.getIsActive() != null) product.setIsActive(productDto.getIsActive());
 
@@ -390,6 +392,7 @@ public class ProductService {
         dto.setSupplierDiscountThreshold(product.getSupplierDiscountThreshold());
         dto.setSupplierDiscountPrice(product.getSupplierDiscountPrice());
         dto.setLastStockSyncedAt(product.getLastStockSyncedAt());
+        dto.setDurationDays(product.getDurationDays());
         dto.setCreatedAt(product.getCreatedAt());
         return dto;
     }
@@ -410,6 +413,7 @@ public class ProductService {
                 .costPrice(dto.getCostPrice())
                 .imageUrl(dto.getImageUrl())
                 .iconCustomEmojiId(com.botshop.bot.BotEmojiUtil.normalizeStoredIcon(dto.getIconCustomEmojiId()))
+                .durationDays(dto.getDurationDays() != null && dto.getDurationDays() > 0 ? dto.getDurationDays() : null)
                 .isActive(dto.getIsActive() != null ? dto.getIsActive() : true)
                 .deliveryMode(dto.getDeliveryMode() != null ? dto.getDeliveryMode() : "AUTO")
                 .accountFormat(dto.getAccountFormat() != null ? dto.getAccountFormat() : "Tài khoản|Mật khẩu")

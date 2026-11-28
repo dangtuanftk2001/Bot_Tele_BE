@@ -48,6 +48,18 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
             @Param("statuses") java.util.Collection<String> statuses,
             org.springframework.data.domain.Pageable pageable);
 
+    @Query("SELECT oi.product.id as productId, oi.product.name as productName, SUM(oi.quantity) as quantity, SUM(oi.subtotal) as revenue, " +
+           "COALESCE(SUM(COALESCE(oi.costTotal, 0)), 0) as cost " +
+           "FROM OrderItem oi JOIN oi.order o " +
+           "WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses " +
+           "GROUP BY oi.product.id, oi.product.name " +
+           "ORDER BY SUM(oi.subtotal) DESC")
+    java.util.List<com.botshop.order.repository.projection.TopProductProjection> findProductRevenueBreakdown(
+            @Param("start") java.time.LocalDateTime start,
+            @Param("end") java.time.LocalDateTime end,
+            @Param("statuses") java.util.Collection<String> statuses,
+            org.springframework.data.domain.Pageable pageable);
+
     @Query("SELECT COALESCE(SUM(oi.quantity), 0) FROM OrderItem oi JOIN oi.order o " +
            "WHERE oi.product.id = :productId AND o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
     Long sumQuantitySoldByProductBetween(

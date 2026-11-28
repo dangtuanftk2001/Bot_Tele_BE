@@ -19,11 +19,15 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Gửi thông báo đơn hàng trực tiếp về Telegram Admin (Admin Telegram ID) sau khi DB commit.
- * Bao phủ toàn bộ loại đơn: Kho tự động (AUTO), Dropship API (TunVnMMO), Buff Token Muse AI,
- * Đơn giao thủ công (MANUAL - cả khi vừa thanh toán lẫn khi giao xong), và Cảnh báo lỗi giao hàng.
+ * Gửi thông báo đơn hàng trực tiếp về Telegram Admin (Admin Telegram ID) sau
+ * khi DB commit.
+ * Bao phủ toàn bộ loại đơn: Kho tự động (AUTO), Dropship API (TunVnMMO), Buff
+ * Token Muse AI,
+ * Đơn giao thủ công (MANUAL - cả khi vừa thanh toán lẫn khi giao xong), và Cảnh
+ * báo lỗi giao hàng.
  *
- * Luôn gửi ngoài transaction (afterCommit + async) để không bao giờ giữ DB connection pool khi gọi Telegram API.
+ * Luôn gửi ngoài transaction (afterCommit + async) để không bao giờ giữ DB
+ * connection pool khi gọi Telegram API.
  */
 @Slf4j
 @Service
@@ -38,8 +42,15 @@ public class AdminOrderTelegramNotifier {
     private final SupplierConfigRepository supplierConfigRepository;
 
     public void notifyOrderCompletedAfterCommit(OrderTable order) {
+        if (order == null) {
+            return;
+        }
         Long adminChatId = resolveAdminChatId();
-        if (adminChatId == null || order == null) {
+        Long rawRenewalGroupId = (botConfig != null && "QUANGTRUC_RENEW".equalsIgnoreCase(order.getOrderType()))
+                ? botConfig.getRenewalGroupChatId()
+                : null;
+        Long renewalGroupId = (rawRenewalGroupId != null && rawRenewalGroupId != 0L) ? rawRenewalGroupId : null;
+        if (adminChatId == null && renewalGroupId == null) {
             return;
         }
         try {
@@ -47,31 +58,38 @@ public class AdminOrderTelegramNotifier {
                     ? orderItemRepository.findByOrderIdOrderByIdAsc(order.getId())
                     : List.of();
             String message = buildOrderCompletedMessage(order, items);
-            dispatchAfterCommit(adminChatId, message);
+            if (adminChatId != null) {
+                dispatchAfterCommit(adminChatId, message);
+            }
+            if (renewalGroupId != null && !renewalGroupId.equals(adminChatId)) {
+                dispatchAfterCommit(renewalGroupId, message);
+            }
         } catch (Exception ex) {
             log.warn("Không thể tạo thông báo Telegram Admin cho đơn {}: {}", order.getOrderCode(), ex.getMessage());
         }
     }
 
     public void notifyManualOrderPaidAfterCommit(OrderTable order, List<OrderItem> preloadedItems) {
-        Long adminChatId = resolveAdminChatId();
-        if (adminChatId == null || order == null) {
+        Long targetChatId = resolveOrderActionChatId();
+        if (targetChatId == null || order == null) {
             return;
         }
         try {
             List<OrderItem> items = (preloadedItems != null && !preloadedItems.isEmpty())
                     ? preloadedItems
-                    : (order.getId() != null ? orderItemRepository.findByOrderIdOrderByIdAsc(order.getId()) : List.of());
+                    : (order.getId() != null ? orderItemRepository.findByOrderIdOrderByIdAsc(order.getId())
+                            : List.of());
             String message = buildManualOrderPaidMessage(order, items);
-            dispatchAfterCommit(adminChatId, message);
+            dispatchAfterCommit(targetChatId, message);
         } catch (Exception ex) {
-            log.warn("Không thể tạo thông báo Telegram Admin cho đơn thủ công {}: {}", order.getOrderCode(), ex.getMessage());
+            log.warn("Không thể tạo thông báo Telegram Admin cho đơn thủ công {}: {}", order.getOrderCode(),
+                    ex.getMessage());
         }
     }
 
     public void notifyOrderIssueAfterCommit(OrderTable order, String title, String detail) {
-        Long adminChatId = resolveAdminChatId();
-        if (adminChatId == null || order == null) {
+        Long targetChatId = resolveOrderActionChatId();
+        if (targetChatId == null || order == null) {
             return;
         }
         try {
@@ -85,20 +103,57 @@ public class AdminOrderTelegramNotifier {
             if (detail != null && !detail.isBlank()) {
                 sb.append("• *Chi tiết:* ").append(sanitize(truncate(detail.trim(), 500))).append("\n");
             }
-            dispatchAfterCommit(adminChatId, sb.toString());
+            dispatchAfterCommit(targetChatId, sb.toString());
         } catch (Exception ex) {
             log.warn("Không thể tạo cảnh báo Telegram Admin cho đơn {}: {}", order.getOrderCode(), ex.getMessage());
         }
     }
 
+    /**
+     * Group 1 — Cảnh báo giao dịch chuyển khoản ngân hàng cần Admin đối soát (thiếu/sai mã đơn, thừa/thiếu tiền, duyệt tay trùng...).
+     */
+    public void notifyPaymentReviewAfterCommit(BigDecimal amount, String providerTxId, String rawContent,
+                                               String reason, String actionHint) {
+        Long targetChatId = resolveOrderActionChatId();
+        if (targetChatId == null) {
+            return;
+        }
+        try {
+            StringBuilder sb = new StringBuilder();
+            sb.append("🏦 *GIAO DỊCH NGÂN HÀNG CẦN ĐỐI SOÁT*\n\n");
+            if (amount != null) {
+                sb.append("• *Số tiền:* *").append(formatVnd(amount)).append("*\n");
+            }
+            if (providerTxId != null && !providerTxId.isBlank()) {
+                sb.append("• *Mã GD NH:* `").append(sanitizeCodeBlock(providerTxId.trim())).append("`\n");
+            }
+            if (reason != null && !reason.isBlank()) {
+                sb.append("• *Lý do:* ").append(sanitize(truncate(reason.trim(), 250))).append("\n");
+            }
+            if (rawContent != null && !rawContent.isBlank()) {
+                sb.append("• *Nội dung CK:* `").append(sanitizeCodeBlock(truncate(rawContent.trim(), 160))).append("`\n");
+            }
+            if (actionHint != null && !actionHint.isBlank()) {
+                sb.append("\n👉 _").append(sanitize(truncate(actionHint.trim(), 220))).append("_");
+            }
+            dispatchAfterCommit(targetChatId, sb.toString().trim());
+        } catch (Exception ex) {
+            log.warn("Không thể tạo cảnh báo đối soát thanh toán Telegram: {}", ex.getMessage());
+        }
+    }
+
     String buildOrderCompletedMessage(OrderTable order, List<OrderItem> items) {
         boolean isBuffToken = "BUFF_TOKEN".equalsIgnoreCase(order.getOrderType());
-        boolean isExternalApi = isBuffToken || "EXTERNAL_API".equalsIgnoreCase(order.getDeliveryMode());
+        boolean isQuangTrucRenew = "QUANGTRUC_RENEW".equalsIgnoreCase(order.getOrderType());
+        boolean isExternalApi = isBuffToken || isQuangTrucRenew
+                || "EXTERNAL_API".equalsIgnoreCase(order.getDeliveryMode());
         boolean isManual = "MANUAL".equalsIgnoreCase(order.getDeliveryMode());
 
         StringBuilder sb = new StringBuilder();
         if (isBuffToken) {
             sb.append("⚡ *ĐƠN BUFF TOKEN MUSE AI HOÀN TẤT*\n\n");
+        } else if (isQuangTrucRenew) {
+            sb.append("🔄 *ĐƠN GIA HẠN CHATGPT HOÀN TẤT*\n\n");
         } else if (isExternalApi) {
             sb.append("✅ *ĐƠN DROPSHIP API HOÀN TẤT*\n\n");
         } else if (isManual) {
@@ -110,7 +165,8 @@ public class AdminOrderTelegramNotifier {
         sb.append("• *Mã đơn shop:* `").append(sanitizeCodeBlock(order.getOrderCode())).append("`\n");
         if (isExternalApi && order.getExternalOrderRef() != null && !order.getExternalOrderRef().isBlank()) {
             String refLabel = isBuffToken ? "Mã batch nguồn" : "Mã đơn nguồn";
-            sb.append("• *").append(refLabel).append(":* `").append(sanitizeCodeBlock(order.getExternalOrderRef())).append("`\n");
+            sb.append("• *").append(refLabel).append(":* `").append(sanitizeCodeBlock(order.getExternalOrderRef()))
+                    .append("`\n");
         }
         sb.append("• *Khách hàng:* ").append(formatCustomer(order)).append("\n");
 
@@ -122,6 +178,12 @@ public class AdminOrderTelegramNotifier {
                         .append(sanitizeCodeBlock(truncate(order.getBuffOrdersText().trim(), 400)))
                         .append("`\n");
             }
+        } else if (isQuangTrucRenew) {
+            sb.append("• *Email gia hạn:* `")
+                    .append(sanitizeCodeBlock(order.getInviteEmails() != null ? order.getInviteEmails() : "—"))
+                    .append("`\n");
+            sb.append("• *Gói gia hạn:* *+").append(order.getRenewMonths() != null ? order.getRenewMonths() : 1)
+                    .append(" tháng*\n");
         } else if (items != null && !items.isEmpty()) {
             sb.append("• *Sản phẩm:*\n");
             for (OrderItem item : items) {
@@ -129,6 +191,11 @@ public class AdminOrderTelegramNotifier {
                         ? sanitize(item.getProduct().getName())
                         : "Sản phẩm";
                 sb.append("  - ").append(productName).append(" × *").append(item.getQuantity()).append("*\n");
+            }
+            if (order.getInviteEmails() != null && !order.getInviteEmails().isBlank()) {
+                sb.append("• *Email mời:* `")
+                        .append(sanitizeCodeBlock(truncate(order.getInviteEmails().replace("\n", ", "), 300)))
+                        .append("`\n");
             }
         }
 
@@ -215,6 +282,21 @@ public class AdminOrderTelegramNotifier {
         return botConfig.getAdminChatId();
     }
 
+    /**
+     * Group 1 (Đơn cần xử lý: thủ công + lỗi), tự động fallback về adminChatId nếu
+     * chưa cấu hình riêng.
+     */
+    private Long resolveOrderActionChatId() {
+        if (botConfig == null || messageSender == null) {
+            return null;
+        }
+        Long groupId = botConfig.getOrderActionGroupChatId();
+        if (groupId != null && groupId != 0L) {
+            return groupId;
+        }
+        return botConfig.getAdminChatId();
+    }
+
     private void dispatchAfterCommit(Long adminChatId, String markdownMessage) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -232,7 +314,8 @@ public class AdminOrderTelegramNotifier {
         try {
             messageSender.sendMessageToUser(adminChatId, markdownMessage);
         } catch (Exception ex) {
-            log.warn("Không thể gửi thông báo đơn hàng Telegram cho Admin (chatId={}): {}", adminChatId, ex.getMessage());
+            log.warn("Không thể gửi thông báo đơn hàng Telegram cho Admin (chatId={}): {}", adminChatId,
+                    ex.getMessage());
         }
     }
 
@@ -299,7 +382,8 @@ public class AdminOrderTelegramNotifier {
     }
 
     private String sanitizeCodeBlock(String raw) {
-        if (raw == null) return "";
+        if (raw == null)
+            return "";
         return raw.replace("`", "'");
     }
 

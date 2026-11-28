@@ -401,6 +401,34 @@ public class BotRuntimeManager {
         }
     }
 
+    public BotConfigEntity updateNotificationGroups(
+            Long orderActionGroupChatId,
+            Long supplierStockGroupChatId,
+            Long walletGroupChatId,
+            Long renewalGroupChatId) {
+        transitionLock.lock();
+        try {
+            BotConfigEntity active = repository.findFirstByIsActiveTrue()
+                    .orElseThrow(() -> new BusinessException("Chưa có cấu hình Telegram Bot đang hoạt động"));
+
+            active.setOrderActionGroupChatId(orderActionGroupChatId);
+            active.setSupplierStockGroupChatId(supplierStockGroupChatId);
+            active.setWalletGroupChatId(walletGroupChatId);
+            active.setRenewalGroupChatId(renewalGroupChatId);
+            active = repository.save(active);
+
+            String plainSecret = active.getWebhookSecretEncrypted() != null
+                    ? cryptoService.decrypt(active.getWebhookSecretEncrypted())
+                    : null;
+            botConfig.updateSnapshot(buildSnapshot(active, plainSecret));
+            log.info("Updated notification groups for @{} (orderAction={}, supplierStock={}, wallet={}, renewal={})",
+                    active.getBotUsername(), orderActionGroupChatId, supplierStockGroupChatId, walletGroupChatId, renewalGroupChatId);
+            return active;
+        } finally {
+            transitionLock.unlock();
+        }
+    }
+
     private ActiveBotConfigSnapshot buildSnapshot(BotConfigEntity entity, String plainSecret) {
         return new ActiveBotConfigSnapshot(
                 entity.getBotUsername(),
@@ -411,7 +439,11 @@ public class BotRuntimeManager {
                 entity.getContactPhone(),
                 entity.getWelcomeMessage(),
                 entity.getCategoryMenuMessage(),
-                entity.getCategoryProductsMessage()
+                entity.getCategoryProductsMessage(),
+                entity.getOrderActionGroupChatId(),
+                entity.getSupplierStockGroupChatId(),
+                entity.getWalletGroupChatId(),
+                entity.getRenewalGroupChatId()
         );
     }
 

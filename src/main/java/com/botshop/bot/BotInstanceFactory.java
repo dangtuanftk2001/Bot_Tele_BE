@@ -1,5 +1,6 @@
 package com.botshop.bot;
 
+import com.botshop.bot.handlers.AdminGroupCommandHandler;
 import com.botshop.bot.handlers.BuffTokenBotHandler;
 import com.botshop.bot.handlers.MenuBotHandler;
 import com.botshop.bot.handlers.OrderBotHandler;
@@ -37,13 +38,14 @@ public class BotInstanceFactory {
     private final CustomerService customerService;
     private final BuffTokenBotHandler buffTokenBotHandler;
     private final QuangTrucRenewalBotHandler quangTrucRenewalBotHandler;
+    private final AdminGroupCommandHandler adminGroupCommandHandler;
 
     public BotInstanceFactory(BotConfig botConfig, BotSessionService sessionService,
                               MenuBotHandler menuBotHandler, ProductBotHandler productBotHandler,
                               OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
                               OrderHistoryBotHandler orderHistoryBotHandler, CustomerService customerService) {
         this(botConfig, sessionService, menuBotHandler, productBotHandler, orderBotHandler,
-                walletBotHandler, orderHistoryBotHandler, customerService, null, null);
+                walletBotHandler, orderHistoryBotHandler, customerService, null, null, null);
     }
 
     public BotInstanceFactory(BotConfig botConfig, BotSessionService sessionService,
@@ -52,7 +54,18 @@ public class BotInstanceFactory {
                               OrderHistoryBotHandler orderHistoryBotHandler, CustomerService customerService,
                               BuffTokenBotHandler buffTokenBotHandler) {
         this(botConfig, sessionService, menuBotHandler, productBotHandler, orderBotHandler,
-                walletBotHandler, orderHistoryBotHandler, customerService, buffTokenBotHandler, null);
+                walletBotHandler, orderHistoryBotHandler, customerService, buffTokenBotHandler, null, null);
+    }
+
+    public BotInstanceFactory(BotConfig botConfig, BotSessionService sessionService,
+                              MenuBotHandler menuBotHandler, ProductBotHandler productBotHandler,
+                              OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
+                              OrderHistoryBotHandler orderHistoryBotHandler, CustomerService customerService,
+                              BuffTokenBotHandler buffTokenBotHandler,
+                              QuangTrucRenewalBotHandler quangTrucRenewalBotHandler) {
+        this(botConfig, sessionService, menuBotHandler, productBotHandler, orderBotHandler,
+                walletBotHandler, orderHistoryBotHandler, customerService, buffTokenBotHandler,
+                quangTrucRenewalBotHandler, null);
     }
 
     @Autowired
@@ -61,7 +74,8 @@ public class BotInstanceFactory {
                               OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
                               OrderHistoryBotHandler orderHistoryBotHandler, CustomerService customerService,
                               @Autowired(required = false) BuffTokenBotHandler buffTokenBotHandler,
-                              @Autowired(required = false) QuangTrucRenewalBotHandler quangTrucRenewalBotHandler) {
+                              @Autowired(required = false) QuangTrucRenewalBotHandler quangTrucRenewalBotHandler,
+                              @Autowired(required = false) AdminGroupCommandHandler adminGroupCommandHandler) {
         this.botConfig = botConfig;
         this.sessionService = sessionService;
         this.menuBotHandler = menuBotHandler;
@@ -72,6 +86,7 @@ public class BotInstanceFactory {
         this.customerService = customerService;
         this.buffTokenBotHandler = buffTokenBotHandler;
         this.quangTrucRenewalBotHandler = quangTrucRenewalBotHandler;
+        this.adminGroupCommandHandler = adminGroupCommandHandler;
     }
 
     static DefaultBotOptions botOptions() {
@@ -98,7 +113,8 @@ public class BotInstanceFactory {
                 orderHistoryBotHandler,
                 customerService,
                 buffTokenBotHandler,
-                quangTrucRenewalBotHandler
+                quangTrucRenewalBotHandler,
+                adminGroupCommandHandler
         );
     }
 }

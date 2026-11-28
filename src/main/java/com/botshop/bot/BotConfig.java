@@ -51,6 +51,64 @@ public class BotConfig {
                 .orElse(null);
     }
 
+    /** Group 1: Đơn cần xử lý (đơn thủ công + đơn bị lỗi). Fallback về adminChatId nếu chưa cấu hình riêng. */
+    public Long getOrderActionGroupChatId() {
+        ActiveBotConfigSnapshot snap = snapshotRef.get();
+        if (snap != null) {
+            return snap.getOrderActionGroupChatId();
+        }
+        return botConfigRepository.findFirstByIsActiveTrue()
+                .map(BotConfigEntity::getOrderActionGroupChatId)
+                .orElse(null);
+    }
+
+    public Long resolveOrderActionChatId() {
+        Long groupId = getOrderActionGroupChatId();
+        return groupId != null ? groupId : getAdminChatId();
+    }
+
+    /** Group 2: Sản phẩm có hàng mới / về thêm ở các nguồn API (kể cả SP chưa bán). */
+    public Long getSupplierStockGroupChatId() {
+        ActiveBotConfigSnapshot snap = snapshotRef.get();
+        if (snap != null) {
+            return snap.getSupplierStockGroupChatId();
+        }
+        return botConfigRepository.findFirstByIsActiveTrue()
+                .map(BotConfigEntity::getSupplierStockGroupChatId)
+                .orElse(null);
+    }
+
+    /** Group 3: Biến động tiền / Ví (nạp tiền, trừ tiền, hoàn tiền, điều chỉnh). */
+    public Long getWalletGroupChatId() {
+        ActiveBotConfigSnapshot snap = snapshotRef.get();
+        if (snap != null) {
+            return snap.getWalletGroupChatId();
+        }
+        return botConfigRepository.findFirstByIsActiveTrue()
+                .map(BotConfigEntity::getWalletGroupChatId)
+                .orElse(null);
+    }
+
+    /** Group 4: Đơn hàng cần gia hạn / sắp hết hạn. */
+    public Long getRenewalGroupChatId() {
+        ActiveBotConfigSnapshot snap = snapshotRef.get();
+        if (snap != null) {
+            return snap.getRenewalGroupChatId();
+        }
+        return botConfigRepository.findFirstByIsActiveTrue()
+                .map(BotConfigEntity::getRenewalGroupChatId)
+                .orElse(null);
+    }
+
+    public boolean isConfiguredAdminGroup(Long chatId) {
+        if (chatId == null) return false;
+        return java.util.Objects.equals(getAdminChatId(), chatId)
+                || java.util.Objects.equals(getOrderActionGroupChatId(), chatId)
+                || java.util.Objects.equals(getSupplierStockGroupChatId(), chatId)
+                || java.util.Objects.equals(getWalletGroupChatId(), chatId)
+                || java.util.Objects.equals(getRenewalGroupChatId(), chatId);
+    }
+
     public String getContactTelegram() {
         ActiveBotConfigSnapshot snap = snapshotRef.get();
         if (snap != null && snap.getContactTelegram() != null) {

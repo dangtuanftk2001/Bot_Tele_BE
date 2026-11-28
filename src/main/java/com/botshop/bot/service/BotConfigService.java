@@ -182,6 +182,10 @@ public class BotConfigService {
                 .webhookUrl(webhookUrl)
                 .webhookSecretEncrypted(encryptedSecret)
                 .adminChatId(adminChatId)
+                .orderActionGroupChatId(active.getOrderActionGroupChatId())
+                .supplierStockGroupChatId(active.getSupplierStockGroupChatId())
+                .walletGroupChatId(active.getWalletGroupChatId())
+                .renewalGroupChatId(active.getRenewalGroupChatId())
                 .contactTelegram(contactTelegram)
                 .contactPhone(contactPhone)
                 .welcomeMessage(active.getWelcomeMessage())
@@ -245,6 +249,40 @@ public class BotConfigService {
                 this, updated.getId(), "UPDATE_MENU_MESSAGES", currentUsername,
                 "Updated category menu & products messages"));
         return BotConfigDto.fromEntity(updated);
+    }
+
+    public BotConfigDto updateNotificationGroups(
+            com.botshop.bot.dto.NotificationGroupsRequest request, String currentUsername) {
+        BotConfigEntity updated = runtimeManager.updateNotificationGroups(
+                request.getOrderActionGroupChatId(),
+                request.getSupplierStockGroupChatId(),
+                request.getWalletGroupChatId(),
+                request.getRenewalGroupChatId());
+        eventPublisher.publishEvent(new BotConfigChangedEvent(
+                this, updated.getId(), "UPDATE_NOTIFICATION_GROUPS", currentUsername,
+                "Updated 4 Telegram notification groups"));
+        return BotConfigDto.fromEntity(updated);
+    }
+
+    public void sendTestNotificationToGroup(Long chatId, String groupName) {
+        if (chatId == null) {
+            throw new BusinessException("Vui lòng nhập Chat ID nhóm cần kiểm tra");
+        }
+        String safeName = (groupName != null && !groupName.isBlank())
+                ? groupName.replace("*", "").replace("_", " ").trim()
+                : "Thông báo Admin";
+        SendMessage msg = new SendMessage();
+        msg.setChatId(String.valueOf(chatId));
+        msg.setText("✅ *KẾT NỐI GROUP THÔNG BÁO THÀNH CÔNG!*\n\n"
+                + "• *Kênh:* " + safeName + "\n"
+                + "• *Chat ID:* `" + chatId + "`\n\n"
+                + "_Bot đã sẵn sàng gửi thông báo tự động vào nhóm này!_");
+        msg.setParseMode("Markdown");
+        TelegramSendResult res = telegramGateway.sendMessage(msg);
+        if (!res.isSuccess()) {
+            throw new BusinessException("Không gửi được vào Chat ID " + chatId
+                    + ": " + (res.getErrorMessage() != null ? res.getErrorMessage() : "Hãy chắc chắn đã thêm Bot vào Group và cấp quyền gửi tin nhắn!"));
+        }
     }
 
     /**

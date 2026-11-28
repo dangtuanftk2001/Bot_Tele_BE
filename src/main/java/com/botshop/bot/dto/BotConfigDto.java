@@ -21,6 +21,10 @@ public class BotConfigDto {
     private BotMode mode;
     private String webhookUrl;
     private Long adminChatId;
+    private Long orderActionGroupChatId;
+    private Long supplierStockGroupChatId;
+    private Long walletGroupChatId;
+    private Long renewalGroupChatId;
     private String contactTelegram;
     private String contactPhone;
     private String welcomeMessage;
@@ -40,6 +44,10 @@ public class BotConfigDto {
                 .mode(entity.getMode())
                 .webhookUrl(entity.getWebhookUrl())
                 .adminChatId(entity.getAdminChatId())
+                .orderActionGroupChatId(entity.getOrderActionGroupChatId())
+                .supplierStockGroupChatId(entity.getSupplierStockGroupChatId())
+                .walletGroupChatId(entity.getWalletGroupChatId())
+                .renewalGroupChatId(entity.getRenewalGroupChatId())
                 .contactTelegram(entity.getContactTelegram())
                 .contactPhone(entity.getContactPhone())
                 .welcomeMessage(entity.getWelcomeMessage())

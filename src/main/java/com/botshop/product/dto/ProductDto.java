@@ -74,6 +74,10 @@ public class ProductDto {
     private BigDecimal supplierDiscountPrice;
     private LocalDateTime lastStockSyncedAt;
 
+    /** Thời hạn sử dụng gói (tính theo ngày) dùng để nhắc gia hạn. Để trống để tự nhận diện theo tên SP. */
+    @Positive(message = "Thời hạn gói phải lớn hơn 0 ngày")
+    private Integer durationDays;
+
     private LocalDateTime createdAt;
 }
 

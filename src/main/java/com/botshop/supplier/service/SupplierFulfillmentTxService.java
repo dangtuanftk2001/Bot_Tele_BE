@@ -544,6 +544,7 @@ public class SupplierFulfillmentTxService {
                 seat.setEmail(email);
                 seat.setStatus("active");
                 seat.setExpiresAt(d.getExpiresAt());
+                seat.setLastExpiryNotifiedStage(null);
                 supplierSeatRepository.save(seat);
             }
             if (product != null && item != null) {
@@ -589,6 +590,31 @@ public class SupplierFulfillmentTxService {
                         "SUPPLIER",
                         order.getOrderCode()
                 );
+                if (supplierSyncService != null) {
+                    final String partialAlert = String.format(
+                            "⚠️ *ĐƠN QUANGTRUC GIAO MỘT PHẦN*\n\n"
+                                    + "• *Mã đơn:* `%s`\n"
+                                    + "• *Mã nguồn:* `%s`\n"
+                                    + "• *Kết quả:* %d thành công, *%d thất bại*\n"
+                                    + "• *Tự hoàn ví khách:* *%,dđ*",
+                            order.getOrderCode(),
+                            orderData.getOrderId() != null ? orderData.getOrderId() : "—",
+                            deliveredCount,
+                            failedCount,
+                            partialRefund.longValue());
+                    if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                                new org.springframework.transaction.support.TransactionSynchronization() {
+                                    @Override
+                                    public void afterCommit() {
+                                        java.util.concurrent.CompletableFuture.runAsync(
+                                                () -> supplierSyncService.sendAdminTelegramAlert(partialAlert));
+                                    }
+                                });
+                    } else {
+                        supplierSyncService.sendAdminTelegramAlert(partialAlert);
+                    }
+                }
             }
         }
 
@@ -713,6 +739,7 @@ public class SupplierFulfillmentTxService {
             seat.setRemoteOrderId(newRemoteId);
             seat.setStatus("active");
             seat.setExpiresAt(renewRes.getExpiresAt());
+            seat.setLastExpiryNotifiedStage(null);
             supplierSeatRepository.save(seat);
         }
 

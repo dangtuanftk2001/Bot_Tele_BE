@@ -47,6 +47,22 @@ public class BotConfigEntity {
     @Column(name = "admin_chat_id")
     private Long adminChatId;
 
+    /** Group 1: Đơn cần xử lý (đơn thủ công mới + đơn bị lỗi cần can thiệp). */
+    @Column(name = "order_action_group_chat_id")
+    private Long orderActionGroupChatId;
+
+    /** Group 2: Sản phẩm có hàng mới / về thêm hàng ở tất cả nguồn API (kể cả SP chưa bán). */
+    @Column(name = "supplier_stock_group_chat_id")
+    private Long supplierStockGroupChatId;
+
+    /** Group 3: Biến động tiền / Ví (nạp tiền, trừ tiền, hoàn tiền, điều chỉnh). */
+    @Column(name = "wallet_group_chat_id")
+    private Long walletGroupChatId;
+
+    /** Group 4: Đơn hàng cần gia hạn / sắp hết hạn (ChatGPT Plus/Business & SP có thời hạn). */
+    @Column(name = "renewal_group_chat_id")
+    private Long renewalGroupChatId;
+
     @Column(name = "contact_telegram", length = 100)
     private String contactTelegram;
 

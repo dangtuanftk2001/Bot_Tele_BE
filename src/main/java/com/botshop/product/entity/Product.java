@@ -109,6 +109,10 @@ public class Product {
     @Column(name = "last_restock_notified_at")
     private LocalDateTime lastRestockNotifiedAt;
 
+    /** Thời hạn sử dụng gói (tính theo ngày) dùng cho Group 4 nhắc gia hạn. Null = tự nhận diện từ tên SP. */
+    @Column(name = "duration_days")
+    private Integer durationDays;
+
     @Column(name = "account_format")
     private String accountFormat = "Tài khoản|Mật khẩu";
 

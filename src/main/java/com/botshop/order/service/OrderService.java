@@ -67,6 +67,7 @@ public class OrderService {
     private final com.botshop.supplier.repository.SupplierFulfillmentOutboxRepository supplierFulfillmentOutboxRepository;
     private final com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository;
     private final AdminOrderTelegramNotifier adminOrderTelegramNotifier;
+    private final com.botshop.wallet.service.WalletTelegramNotifier walletTelegramNotifier;
 
     public OrderService(OrderRepository orderRepository,
                         OrderItemRepository orderItemRepository,
@@ -83,7 +84,7 @@ public class OrderService {
                         com.botshop.common.security.StepUpAuthService stepUpAuthService) {
         this(orderRepository, orderItemRepository, accountRepository, productRepository, deliveryOutboxRepository,
                 walletService, notificationService, messageSender, accountReservationService, customerRepository,
-                voucherService, deliveryContentBuilder, stepUpAuthService, null, null, null);
+                voucherService, deliveryContentBuilder, stepUpAuthService, null, null, null, null);
     }
 
     public OrderService(OrderRepository orderRepository,
@@ -104,7 +105,29 @@ public class OrderService {
         this(orderRepository, orderItemRepository, accountRepository, productRepository, deliveryOutboxRepository,
                 walletService, notificationService, messageSender, accountReservationService, customerRepository,
                 voucherService, deliveryContentBuilder, stepUpAuthService, supplierFulfillmentOutboxRepository,
-                supplierConfigRepository, null);
+                supplierConfigRepository, null, null);
+    }
+
+    public OrderService(OrderRepository orderRepository,
+                        OrderItemRepository orderItemRepository,
+                        AccountRepository accountRepository,
+                        ProductRepository productRepository,
+                        DeliveryOutboxRepository deliveryOutboxRepository,
+                        WalletService walletService,
+                        NotificationService notificationService,
+                        BotMessageSender messageSender,
+                        com.botshop.account.service.AccountReservationService accountReservationService,
+                        TelegramCustomerRepository customerRepository,
+                        com.botshop.voucher.service.VoucherService voucherService,
+                        DeliveryContentBuilder deliveryContentBuilder,
+                        com.botshop.common.security.StepUpAuthService stepUpAuthService,
+                        com.botshop.supplier.repository.SupplierFulfillmentOutboxRepository supplierFulfillmentOutboxRepository,
+                        com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository,
+                        AdminOrderTelegramNotifier adminOrderTelegramNotifier) {
+        this(orderRepository, orderItemRepository, accountRepository, productRepository, deliveryOutboxRepository,
+                walletService, notificationService, messageSender, accountReservationService, customerRepository,
+                voucherService, deliveryContentBuilder, stepUpAuthService, supplierFulfillmentOutboxRepository,
+                supplierConfigRepository, adminOrderTelegramNotifier, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -126,7 +149,9 @@ public class OrderService {
                         @org.springframework.beans.factory.annotation.Autowired(required = false)
                         com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository,
                         @org.springframework.beans.factory.annotation.Autowired(required = false)
-                        AdminOrderTelegramNotifier adminOrderTelegramNotifier) {
+                        AdminOrderTelegramNotifier adminOrderTelegramNotifier,
+                        @org.springframework.beans.factory.annotation.Autowired(required = false)
+                        com.botshop.wallet.service.WalletTelegramNotifier walletTelegramNotifier) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.accountRepository = accountRepository;
@@ -143,6 +168,7 @@ public class OrderService {
         this.supplierFulfillmentOutboxRepository = supplierFulfillmentOutboxRepository;
         this.supplierConfigRepository = supplierConfigRepository;
         this.adminOrderTelegramNotifier = adminOrderTelegramNotifier;
+        this.walletTelegramNotifier = walletTelegramNotifier;
     }
 
     @Transactional(readOnly = true)
@@ -477,6 +503,10 @@ public class OrderService {
         String existing = order.getAdminNote();
         order.setAdminNote(existing == null || existing.isBlank() ? note : existing + "\n\n" + note);
         orderRepository.save(order);
+
+        if (walletTelegramNotifier != null) {
+            walletTelegramNotifier.notifyBankOrderPaymentAfterCommit(order, order.getTotalAmount(), normalizedRef, true);
+        }
 
         stepUpAuthService.audit(adminUsername, "CONFIRM_ORDER_PAYMENT", orderCode,
                 String.format("Tổng %,dđ. Mã GD: %s. Kết quả: %s. Lý do: %s",

@@ -16,9 +16,12 @@ import java.util.concurrent.ConcurrentHashMap;
 @RequiredArgsConstructor
 public class SupplierSyncScheduler {
 
+    private static final long ROBOTICVN_FULL_CATALOG_SCAN_INTERVAL_SEC = 300L; // 5 phút/lần cho Group 2
+
     private final SupplierConfigRepository supplierConfigRepository;
     private final SupplierSyncService supplierSyncService;
     private final ConcurrentHashMap<Long, Instant> lastRunBySupplier = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Instant> lastRoboticvnFullScanBySupplier = new ConcurrentHashMap<>();
 
     @Scheduled(fixedDelay = 30000)
     public void scheduledSync() {
@@ -32,14 +35,25 @@ public class SupplierSyncScheduler {
                     ? supplier.getSyncIntervalSeconds()
                     : 60;
             Instant lastRun = lastRunBySupplier.get(supplier.getId());
-            if (lastRun != null && now.getEpochSecond() - lastRun.getEpochSecond() < interval) {
-                continue;
+            if (lastRun == null || now.getEpochSecond() - lastRun.getEpochSecond() >= interval) {
+                lastRunBySupplier.put(supplier.getId(), now);
+                try {
+                    supplierSyncService.syncSupplier(supplier.getId());
+                } catch (Exception e) {
+                    log.warn("Scheduled supplier sync failed for supplier #{}: {}", supplier.getId(), e.getMessage());
+                }
             }
-            lastRunBySupplier.put(supplier.getId(), now);
-            try {
-                supplierSyncService.syncSupplier(supplier.getId());
-            } catch (Exception e) {
-                log.warn("Scheduled supplier sync failed for supplier #{}: {}", supplier.getId(), e.getMessage());
+
+            if (SupplierSyncService.isRoboticvn(supplier)) {
+                Instant lastFullScan = lastRoboticvnFullScanBySupplier.get(supplier.getId());
+                if (lastFullScan == null || now.getEpochSecond() - lastFullScan.getEpochSecond() >= ROBOTICVN_FULL_CATALOG_SCAN_INTERVAL_SEC) {
+                    lastRoboticvnFullScanBySupplier.put(supplier.getId(), now);
+                    try {
+                        supplierSyncService.scanRoboticvnFullCatalogForStockAlerts(supplier.getId());
+                    } catch (Exception e) {
+                        log.warn("Roboticvn full catalog alert scan failed for supplier #{}: {}", supplier.getId(), e.getMessage());
+                    }
+                }
             }
         }
     }

@@ -37,6 +37,11 @@ public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpe
     List<OrderTable> findByStatus(String status);
     List<OrderTable> findByStatusAndCreatedAtBefore(String status, LocalDateTime cutoffTime);
     List<OrderTable> findByCustomerTelegramIdOrderByCreatedAtDesc(Long telegramId);
+    List<OrderTable> findTop15ByStatusInOrderByCreatedAtDesc(Collection<String> statuses);
+
+    @Query("SELECT DISTINCT o FROM OrderTable o LEFT JOIN FETCH o.items i LEFT JOIN FETCH i.product p LEFT JOIN FETCH o.customer c " +
+           "WHERE o.status = 'COMPLETED' AND o.createdAt >= :since")
+    List<OrderTable> findCompletedOrdersCreatedSince(@Param("since") LocalDateTime since);
 
     @Query(value = "SELECT o FROM OrderTable o LEFT JOIN o.customer c " +
                    "WHERE (o.customerTelegramId = :telegramId OR c.telegramId = :telegramId) AND o.status NOT IN :excludedStatuses " +

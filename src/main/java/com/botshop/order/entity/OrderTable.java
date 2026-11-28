@@ -128,6 +128,10 @@ public class OrderTable {
     @Column(name = "external_order_ref", length = 100)
     private String externalOrderRef;
 
+    /** Mốc cảnh báo sắp hết hạn đã gửi tới Group 4 (3D, 1D, EXPIRED). */
+    @Column(name = "renewal_notified_stage", length = 32)
+    private String renewalNotifiedStage;
+
     @CreationTimestamp
     @Column(updatable = false)
     private LocalDateTime createdAt;

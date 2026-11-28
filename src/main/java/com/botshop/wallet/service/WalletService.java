@@ -29,15 +29,27 @@ public class WalletService {
     private final WalletTransactionRepository transactionRepository;
     private final TelegramCustomerRepository customerRepository;
     private final NotificationService notificationService;
+    private final WalletTelegramNotifier walletTelegramNotifier;
 
     public WalletService(WalletRepository walletRepository,
                          WalletTransactionRepository transactionRepository,
                          TelegramCustomerRepository customerRepository,
                          NotificationService notificationService) {
+        this(walletRepository, transactionRepository, customerRepository, notificationService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public WalletService(WalletRepository walletRepository,
+                         WalletTransactionRepository transactionRepository,
+                         TelegramCustomerRepository customerRepository,
+                         NotificationService notificationService,
+                         @org.springframework.beans.factory.annotation.Autowired(required = false)
+                         WalletTelegramNotifier walletTelegramNotifier) {
         this.walletRepository = walletRepository;
         this.transactionRepository = transactionRepository;
         this.customerRepository = customerRepository;
         this.notificationService = notificationService;
+        this.walletTelegramNotifier = walletTelegramNotifier;
     }
 
     @Transactional
@@ -127,7 +139,9 @@ public class WalletService {
                 .idempotencyKey(normalizedKey)
                 .description("Nạp tiền vào ví: " + referenceCode)
                 .build();
-        return transactionRepository.save(transaction);
+        WalletTransaction saved = transactionRepository.save(transaction);
+        notifyWalletGroup(saved);
+        return saved;
     }
 
     @Transactional
@@ -171,7 +185,9 @@ public class WalletService {
                 .order(order)
                 .description(reason != null && !reason.trim().isEmpty() ? reason : ("Hoàn tiền đơn hàng: " + (order != null ? order.getOrderCode() : "")))
                 .build();
-        return transactionRepository.save(transaction);
+        WalletTransaction saved = transactionRepository.save(transaction);
+        notifyWalletGroup(saved);
+        return saved;
     }
 
     @Transactional
@@ -198,7 +214,8 @@ public class WalletService {
         transaction.setBalanceAfter(balanceAfter);
         transaction.setOrder(order);
         transaction.setDescription("Thanh toán đơn hàng: " + order.getOrderCode());
-        transactionRepository.save(transaction);
+        WalletTransaction saved = transactionRepository.save(transaction);
+        notifyWalletGroup(saved);
 
         return true;
     }
@@ -264,7 +281,15 @@ public class WalletService {
                 .idempotencyKey(normalizedRequestId)
                 .description(reason)
                 .build();
-        return transactionRepository.saveAndFlush(tx);
+        WalletTransaction saved = transactionRepository.saveAndFlush(tx);
+        notifyWalletGroup(saved);
+        return saved;
+    }
+
+    private void notifyWalletGroup(WalletTransaction tx) {
+        if (walletTelegramNotifier != null && tx != null) {
+            walletTelegramNotifier.notifyTransactionAfterCommit(tx);
+        }
     }
 
     private void validateExistingAdminAdjustment(WalletTransaction existing,

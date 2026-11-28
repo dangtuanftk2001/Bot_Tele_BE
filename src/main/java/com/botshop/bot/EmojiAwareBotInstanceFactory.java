@@ -1,10 +1,12 @@
 package com.botshop.bot;
 
+import com.botshop.bot.handlers.AdminGroupCommandHandler;
 import com.botshop.bot.handlers.BuffTokenBotHandler;
 import com.botshop.bot.handlers.MenuBotHandler;
 import com.botshop.bot.handlers.OrderBotHandler;
 import com.botshop.bot.handlers.OrderHistoryBotHandler;
 import com.botshop.bot.handlers.ProductBotHandler;
+import com.botshop.bot.handlers.QuangTrucRenewalBotHandler;
 import com.botshop.bot.handlers.WalletBotHandler;
 import com.botshop.customer.service.CustomerService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +49,8 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
     private final OrderHistoryBotHandler orderHistoryBotHandler;
     private final CustomerService customerService;
     private final BuffTokenBotHandler buffTokenBotHandler;
+    private final QuangTrucRenewalBotHandler quangTrucRenewalBotHandler;
+    private final AdminGroupCommandHandler adminGroupCommandHandler;
 
     public EmojiAwareBotInstanceFactory(
             BotConfig botConfig,
@@ -58,7 +62,21 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
             OrderHistoryBotHandler orderHistoryBotHandler,
             CustomerService customerService) {
         this(botConfig, sessionService, menuBotHandler, productBotHandler, orderBotHandler,
-                walletBotHandler, orderHistoryBotHandler, customerService, null);
+                walletBotHandler, orderHistoryBotHandler, customerService, null, null, null);
+    }
+
+    public EmojiAwareBotInstanceFactory(
+            BotConfig botConfig,
+            BotSessionService sessionService,
+            MenuBotHandler menuBotHandler,
+            ProductBotHandler productBotHandler,
+            OrderBotHandler orderBotHandler,
+            WalletBotHandler walletBotHandler,
+            OrderHistoryBotHandler orderHistoryBotHandler,
+            CustomerService customerService,
+            BuffTokenBotHandler buffTokenBotHandler) {
+        this(botConfig, sessionService, menuBotHandler, productBotHandler, orderBotHandler,
+                walletBotHandler, orderHistoryBotHandler, customerService, buffTokenBotHandler, null, null);
     }
 
     @Autowired
@@ -71,9 +89,12 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
             WalletBotHandler walletBotHandler,
             OrderHistoryBotHandler orderHistoryBotHandler,
             CustomerService customerService,
-            @Autowired(required = false) BuffTokenBotHandler buffTokenBotHandler) {
+            @Autowired(required = false) BuffTokenBotHandler buffTokenBotHandler,
+            @Autowired(required = false) QuangTrucRenewalBotHandler quangTrucRenewalBotHandler,
+            @Autowired(required = false) AdminGroupCommandHandler adminGroupCommandHandler) {
         super(botConfig, sessionService, menuBotHandler, productBotHandler, orderBotHandler,
-                walletBotHandler, orderHistoryBotHandler, customerService, buffTokenBotHandler);
+                walletBotHandler, orderHistoryBotHandler, customerService, buffTokenBotHandler,
+                quangTrucRenewalBotHandler, adminGroupCommandHandler);
         this.botConfig = botConfig;
         this.sessionService = sessionService;
         this.menuBotHandler = menuBotHandler;
@@ -83,6 +104,8 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
         this.orderHistoryBotHandler = orderHistoryBotHandler;
         this.customerService = customerService;
         this.buffTokenBotHandler = buffTokenBotHandler;
+        this.quangTrucRenewalBotHandler = quangTrucRenewalBotHandler;
+        this.adminGroupCommandHandler = adminGroupCommandHandler;
     }
 
     @Override
@@ -99,7 +122,9 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
                 walletBotHandler,
                 orderHistoryBotHandler,
                 customerService,
-                buffTokenBotHandler
+                buffTokenBotHandler,
+                quangTrucRenewalBotHandler,
+                adminGroupCommandHandler
         );
     }
 
@@ -129,7 +154,7 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
                 CustomerService customerService) {
             this(options, botToken, botUsername, botConfig, sessionService, menuBotHandler,
                     productBotHandler, orderBotHandler, walletBotHandler, orderHistoryBotHandler,
-                    customerService, null);
+                    customerService, null, null, null);
         }
 
         EmojiAwareBot(
@@ -144,10 +169,12 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
                 WalletBotHandler walletBotHandler,
                 OrderHistoryBotHandler orderHistoryBotHandler,
                 CustomerService customerService,
-                BuffTokenBotHandler buffTokenBotHandler) {
+                BuffTokenBotHandler buffTokenBotHandler,
+                QuangTrucRenewalBotHandler quangTrucRenewalBotHandler,
+                AdminGroupCommandHandler adminGroupCommandHandler) {
             super(options, botToken, botUsername, botConfig, sessionService, menuBotHandler,
                     productBotHandler, orderBotHandler, walletBotHandler, orderHistoryBotHandler,
-                    customerService, buffTokenBotHandler);
+                    customerService, buffTokenBotHandler, quangTrucRenewalBotHandler, adminGroupCommandHandler);
         }
 
         @Override

@@ -49,6 +49,10 @@ public class SupplierSeat {
     @Column(name = "expires_at", length = 64)
     private String expiresAt;
 
+    /** Mốc cảnh báo sắp hết hạn đã gửi tới Group 4 (3D, 1D, EXPIRED). */
+    @Column(name = "last_expiry_notified_stage", length = 32)
+    private String lastExpiryNotifiedStage;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

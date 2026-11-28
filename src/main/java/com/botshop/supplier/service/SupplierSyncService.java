@@ -30,7 +30,8 @@ import java.util.stream.Collectors;
 public class SupplierSyncService {
 
     private static final long LIVE_CACHE_TTL_MS = 30_000L;
-    private static final long ROBOTICVN_LIVE_CACHE_TTL_MS = 60_000L; // Giảm tải giới hạn 120 req/phút khi khách bấm xem SP
+    private static final long ROBOTICVN_LIVE_CACHE_TTL_MS = 60_000L; // Giảm tải giới hạn 120 req/phút khi khách bấm xem
+                                                                     // SP
 
     private final SupplierConfigRepository supplierConfigRepository;
     private final ProductRepository productRepository;
@@ -42,54 +43,71 @@ public class SupplierSyncService {
     private final BroadcastService broadcastService;
     private final RoboticvnApiClient roboticvnApiClient;
     private final QuangTrucApiClient quangTrucApiClient;
+    private final SupplierCatalogStockAlertService catalogStockAlertService;
 
     public SupplierSyncService(SupplierConfigRepository supplierConfigRepository,
-                               ProductRepository productRepository,
-                               SupplierApiClient apiClient,
-                               SupplierPricingService pricingService,
-                               NotificationService notificationService,
-                               BotMessageSender messageSender,
-                               BotConfig botConfig) {
+            ProductRepository productRepository,
+            SupplierApiClient apiClient,
+            SupplierPricingService pricingService,
+            NotificationService notificationService,
+            BotMessageSender messageSender,
+            BotConfig botConfig) {
         this(supplierConfigRepository, productRepository, apiClient, pricingService,
-                notificationService, messageSender, botConfig, null, null, null);
+                notificationService, messageSender, botConfig, null, null, null, null);
     }
 
     public SupplierSyncService(SupplierConfigRepository supplierConfigRepository,
-                               ProductRepository productRepository,
-                               SupplierApiClient apiClient,
-                               SupplierPricingService pricingService,
-                               NotificationService notificationService,
-                               BotMessageSender messageSender,
-                               BotConfig botConfig,
-                               BroadcastService broadcastService) {
+            ProductRepository productRepository,
+            SupplierApiClient apiClient,
+            SupplierPricingService pricingService,
+            NotificationService notificationService,
+            BotMessageSender messageSender,
+            BotConfig botConfig,
+            BroadcastService broadcastService) {
         this(supplierConfigRepository, productRepository, apiClient, pricingService,
-                notificationService, messageSender, botConfig, broadcastService, null, null);
+                notificationService, messageSender, botConfig, broadcastService, null, null, null);
     }
 
     public SupplierSyncService(SupplierConfigRepository supplierConfigRepository,
-                               ProductRepository productRepository,
-                               SupplierApiClient apiClient,
-                               SupplierPricingService pricingService,
-                               NotificationService notificationService,
-                               BotMessageSender messageSender,
-                               BotConfig botConfig,
-                               BroadcastService broadcastService,
-                               RoboticvnApiClient roboticvnApiClient) {
+            ProductRepository productRepository,
+            SupplierApiClient apiClient,
+            SupplierPricingService pricingService,
+            NotificationService notificationService,
+            BotMessageSender messageSender,
+            BotConfig botConfig,
+            BroadcastService broadcastService,
+            RoboticvnApiClient roboticvnApiClient) {
         this(supplierConfigRepository, productRepository, apiClient, pricingService,
-                notificationService, messageSender, botConfig, broadcastService, roboticvnApiClient, null);
+                notificationService, messageSender, botConfig, broadcastService, roboticvnApiClient, null, null);
+    }
+
+    public SupplierSyncService(SupplierConfigRepository supplierConfigRepository,
+            ProductRepository productRepository,
+            SupplierApiClient apiClient,
+            SupplierPricingService pricingService,
+            NotificationService notificationService,
+            BotMessageSender messageSender,
+            BotConfig botConfig,
+            BroadcastService broadcastService,
+            RoboticvnApiClient roboticvnApiClient,
+            QuangTrucApiClient quangTrucApiClient) {
+        this(supplierConfigRepository, productRepository, apiClient, pricingService,
+                notificationService, messageSender, botConfig, broadcastService, roboticvnApiClient, quangTrucApiClient,
+                null);
     }
 
     @Autowired
     public SupplierSyncService(SupplierConfigRepository supplierConfigRepository,
-                               ProductRepository productRepository,
-                               SupplierApiClient apiClient,
-                               SupplierPricingService pricingService,
-                               NotificationService notificationService,
-                               BotMessageSender messageSender,
-                               BotConfig botConfig,
-                               @Autowired(required = false) @org.springframework.context.annotation.Lazy BroadcastService broadcastService,
-                               @Autowired(required = false) RoboticvnApiClient roboticvnApiClient,
-                               @Autowired(required = false) QuangTrucApiClient quangTrucApiClient) {
+            ProductRepository productRepository,
+            SupplierApiClient apiClient,
+            SupplierPricingService pricingService,
+            NotificationService notificationService,
+            BotMessageSender messageSender,
+            BotConfig botConfig,
+            @Autowired(required = false) @org.springframework.context.annotation.Lazy BroadcastService broadcastService,
+            @Autowired(required = false) RoboticvnApiClient roboticvnApiClient,
+            @Autowired(required = false) QuangTrucApiClient quangTrucApiClient,
+            @Autowired(required = false) SupplierCatalogStockAlertService catalogStockAlertService) {
         this.supplierConfigRepository = supplierConfigRepository;
         this.productRepository = productRepository;
         this.apiClient = apiClient;
@@ -100,14 +118,20 @@ public class SupplierSyncService {
         this.broadcastService = broadcastService;
         this.roboticvnApiClient = roboticvnApiClient;
         this.quangTrucApiClient = quangTrucApiClient;
+        this.catalogStockAlertService = catalogStockAlertService;
     }
 
-    private record CachedProducts(Instant fetchedAt, Map<String, SupplierApiDtos.RemoteProduct> byKey) {}
-    private record RestockBroadcastTask(Product product, int addedStock, String customTemplate) {}
+    private record CachedProducts(Instant fetchedAt, Map<String, SupplierApiDtos.RemoteProduct> byKey) {
+    }
+
+    private record RestockBroadcastTask(Product product, int addedStock, String customTemplate) {
+    }
+
     private final ConcurrentHashMap<Long, CachedProducts> liveProductCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CachedProducts> roboticvnProductCache = new ConcurrentHashMap<>();
 
-    public record SyncSummary(int syncedProducts, int updatedPrices, BigDecimal balanceVnd, String error) {}
+    public record SyncSummary(int syncedProducts, int updatedPrices, BigDecimal balanceVnd, String error) {
+    }
 
     public static boolean isRoboticvn(SupplierConfig config) {
         return config != null && RoboticvnApiClient.PROVIDER_TYPE.equalsIgnoreCase(config.getProviderType());
@@ -118,7 +142,8 @@ public class SupplierSyncService {
     }
 
     public static String lookupKeyOf(Product product, SupplierConfig config) {
-        if (product == null) return null;
+        if (product == null)
+            return null;
         if (isRoboticvn(config)) {
             return product.getExternalVariantKey() != null && !product.getExternalVariantKey().isBlank()
                     ? product.getExternalVariantKey().trim()
@@ -135,7 +160,8 @@ public class SupplierSyncService {
 
     /**
      * Đồng bộ tồn kho, giá nguồn và số dư ví cho 1 nhà cung cấp.
-     * Chạy gọi HTTP ngoài DB transaction rồi mới cập nhật DB để không giữ connection.
+     * Chạy gọi HTTP ngoài DB transaction rồi mới cập nhật DB để không giữ
+     * connection.
      */
     public SyncSummary syncSupplier(Long supplierId) {
         SupplierConfig config = supplierConfigRepository.findById(supplierId).orElse(null);
@@ -160,25 +186,27 @@ public class SupplierSyncService {
                     .filter(Objects::nonNull)
                     .collect(Collectors.toCollection(LinkedHashSet::new));
 
-            SupplierApiClient.HttpCallResult<SupplierApiDtos.BalanceResponse> balRes =
-                    (config.getLastRemoteUsername() != null && !config.getLastRemoteUsername().isBlank())
+            SupplierApiClient.HttpCallResult<SupplierApiDtos.BalanceResponse> balRes = (config
+                    .getLastRemoteUsername() != null && !config.getLastRemoteUsername().isBlank())
                             ? roboticvnApiClient.getWalletBalanceOnly(config)
                             : roboticvnApiClient.getBalance(config);
             if (balRes.is2xx() && balRes.body() != null && balRes.body().isSuccess()) {
                 balanceBody = balRes.body();
             } else {
-                error = "Lỗi kiểm tra số dư Roboticvn: " + (balRes.errorMessage() != null ? balRes.errorMessage() : "Không rõ");
+                error = "Lỗi kiểm tra số dư Roboticvn: "
+                        + (balRes.errorMessage() != null ? balRes.errorMessage() : "Không rõ");
             }
 
             if (!linkedProductKeys.isEmpty()) {
-                RoboticvnApiClient.BatchFetchResult batch =
-                        roboticvnApiClient.getProductsByKeysDetailed(config, linkedProductKeys);
+                RoboticvnApiClient.BatchFetchResult batch = roboticvnApiClient.getProductsByKeysDetailed(config,
+                        linkedProductKeys);
                 resolvedRoboticvnProductKeys = batch.resolvedProductKeys();
                 if (!batch.resolvedProductKeys().isEmpty()) {
                     Instant nowInstant = Instant.now();
                     remoteByKey = batch.products().stream()
                             .filter(p -> p.resolveRemoteKey() != null)
-                            .collect(Collectors.toMap(SupplierApiDtos.RemoteProduct::resolveRemoteKey, p -> p, (a, b) -> a));
+                            .collect(Collectors.toMap(SupplierApiDtos.RemoteProduct::resolveRemoteKey, p -> p,
+                                    (a, b) -> a));
                     liveProductCache.put(supplierId, new CachedProducts(nowInstant, remoteByKey));
                     cacheRoboticvnVariantsByProduct(supplierId, batch.products(), nowInstant);
                     productsFetchedOk = true;
@@ -192,36 +220,43 @@ public class SupplierSyncService {
             if (quangTrucApiClient == null) {
                 return new SyncSummary(0, 0, null, "Chưa kích hoạt QuangTrucApiClient");
             }
-            SupplierApiClient.HttpCallResult<SupplierApiDtos.BalanceResponse> balRes = quangTrucApiClient.getBalance(config);
+            SupplierApiClient.HttpCallResult<SupplierApiDtos.BalanceResponse> balRes = quangTrucApiClient
+                    .getBalance(config);
             if (balRes.is2xx() && balRes.body() != null && balRes.body().isSuccess()) {
                 balanceBody = balRes.body();
             } else {
-                error = "Lỗi kiểm tra ví QuangTruc: " + (balRes.errorMessage() != null ? balRes.errorMessage() : "Không rõ");
+                error = "Lỗi kiểm tra ví QuangTruc: "
+                        + (balRes.errorMessage() != null ? balRes.errorMessage() : "Không rõ");
             }
-            SupplierApiClient.HttpCallResult<List<SupplierApiDtos.RemoteProduct>> prodRes =
-                    quangTrucApiClient.getProductsNormalized(config);
+            SupplierApiClient.HttpCallResult<List<SupplierApiDtos.RemoteProduct>> prodRes = quangTrucApiClient
+                    .getProductsNormalized(config);
             if (prodRes.is2xx() && prodRes.body() != null) {
                 remoteByKey = prodRes.body().stream()
                         .filter(p -> p.resolveRemoteKey() != null)
-                        .collect(Collectors.toMap(SupplierApiDtos.RemoteProduct::resolveRemoteKey, p -> p, (a, b) -> a));
+                        .collect(
+                                Collectors.toMap(SupplierApiDtos.RemoteProduct::resolveRemoteKey, p -> p, (a, b) -> a));
                 liveProductCache.put(supplierId, new CachedProducts(Instant.now(), remoteByKey));
                 productsFetchedOk = true;
             } else {
-                error = "Lỗi đồng bộ sản phẩm QuangTruc: " + (prodRes.errorMessage() != null ? prodRes.errorMessage() : "Không rõ");
+                error = "Lỗi đồng bộ sản phẩm QuangTruc: "
+                        + (prodRes.errorMessage() != null ? prodRes.errorMessage() : "Không rõ");
                 log.warn("QuangTruc supplier #{} product sync failed: {}", supplierId, error);
             }
         } else {
             SupplierApiClient.HttpCallResult<SupplierApiDtos.ProductsResponse> prodRes = apiClient.getProducts(config);
             SupplierApiClient.HttpCallResult<SupplierApiDtos.BalanceResponse> balRes = apiClient.getBalance(config);
 
-            if (prodRes.is2xx() && prodRes.body() != null && prodRes.body().isSuccess() && prodRes.body().getProducts() != null) {
+            if (prodRes.is2xx() && prodRes.body() != null && prodRes.body().isSuccess()
+                    && prodRes.body().getProducts() != null) {
                 remoteByKey = prodRes.body().getProducts().stream()
                         .filter(p -> p.resolveRemoteKey() != null)
-                        .collect(Collectors.toMap(SupplierApiDtos.RemoteProduct::resolveRemoteKey, p -> p, (a, b) -> a));
+                        .collect(
+                                Collectors.toMap(SupplierApiDtos.RemoteProduct::resolveRemoteKey, p -> p, (a, b) -> a));
                 liveProductCache.put(supplierId, new CachedProducts(Instant.now(), remoteByKey));
                 productsFetchedOk = true;
             } else {
-                error = "Lỗi đồng bộ sản phẩm: " + (prodRes.errorMessage() != null ? prodRes.errorMessage() : "Không rõ");
+                error = "Lỗi đồng bộ sản phẩm: "
+                        + (prodRes.errorMessage() != null ? prodRes.errorMessage() : "Không rõ");
                 log.warn("Supplier #{} product sync failed: {}", supplierId, error);
             }
 
@@ -237,13 +272,49 @@ public class SupplierSyncService {
 
         List<RestockBroadcastTask> restockTasks = new ArrayList<>();
         SyncSummary summary = applySyncResults(
-                supplierId, remoteByKey, resolvedRoboticvnProductKeys, productsFetchedOk, balanceBody, buffUnitCostVnd, error, restockTasks);
+                supplierId, remoteByKey, resolvedRoboticvnProductKeys, productsFetchedOk, balanceBody, buffUnitCostVnd,
+                error, restockTasks);
         triggerRestockBroadcasts(restockTasks);
+        // Với Roboticvn, sync định kỳ 60s chỉ tải SP đã liên kết -> để scanRoboticvnFullCatalogForStockAlerts quét trọn bộ
+        // tránh khởi tạo baseline thiếu rồi báo nhầm cả trăm SP cũ ở lần quét full đầu tiên.
+        if (productsFetchedOk && !isRoboticvn(config) && catalogStockAlertService != null && !remoteByKey.isEmpty()) {
+            try {
+                catalogStockAlertService.evaluateAndNotify(config, remoteByKey);
+            } catch (Exception ex) {
+                log.warn("Lỗi kiểm tra cảnh báo hàng mới nguồn #{}: {}", supplierId, ex.getMessage());
+            }
+        }
         return summary;
     }
 
     /**
-     * Truy vấn đơn giá gốc Buff Token Muse AI cho 1B (VNĐ) qua /api/buff/check (chỉ báo giá, không trừ tiền).
+     * Quét toàn bộ catalog Roboticvn (kể cả sản phẩm chưa import bán) với tần suất
+     * thưa (~5 phút/lần)
+     * để báo hàng mới về Group 2 mà vẫn tôn trọng tuyệt đối giới hạn 120 req/phút.
+     */
+    public void scanRoboticvnFullCatalogForStockAlerts(Long supplierId) {
+        if (catalogStockAlertService == null || roboticvnApiClient == null
+                || botConfig == null || botConfig.getSupplierStockGroupChatId() == null) {
+            return;
+        }
+        SupplierConfig config = supplierConfigRepository.findById(supplierId).orElse(null);
+        if (config == null || !Boolean.TRUE.equals(config.getIsActive()) || !isRoboticvn(config)
+                || config.getApiKeyEncrypted() == null || config.getApiKeyEncrypted().isBlank()) {
+            return;
+        }
+        SupplierApiClient.HttpCallResult<List<SupplierApiDtos.RemoteProduct>> allRes = roboticvnApiClient
+                .getAllProductsFlattened(config);
+        if (allRes.is2xx() && allRes.body() != null && !allRes.body().isEmpty()) {
+            Map<String, SupplierApiDtos.RemoteProduct> allByKey = allRes.body().stream()
+                    .filter(p -> p.resolveRemoteKey() != null)
+                    .collect(Collectors.toMap(SupplierApiDtos.RemoteProduct::resolveRemoteKey, p -> p, (a, b) -> a));
+            catalogStockAlertService.evaluateAndNotify(config, allByKey);
+        }
+    }
+
+    /**
+     * Truy vấn đơn giá gốc Buff Token Muse AI cho 1B (VNĐ) qua /api/buff/check (chỉ
+     * báo giá, không trừ tiền).
      * Nếu 1B không hợp lệ sẽ tự thử 10B rồi chia đều.
      */
     public BigDecimal probeBuffUnitCostVnd(SupplierConfig config) {
@@ -259,8 +330,8 @@ public class SupplierSyncService {
 
     private BigDecimal probeBuffWithOrderText(SupplierConfig config, String ordersText, int fallbackQty) {
         try {
-            SupplierApiClient.HttpCallResult<SupplierApiDtos.BuffCheckResponse> res =
-                    apiClient.checkBuffOrder(config, ordersText);
+            SupplierApiClient.HttpCallResult<SupplierApiDtos.BuffCheckResponse> res = apiClient.checkBuffOrder(config,
+                    ordersText);
             if (!res.is2xx() || res.body() == null || !res.body().isSuccess()) {
                 return null;
             }
@@ -271,7 +342,8 @@ public class SupplierSyncService {
             int totalB = 0;
             if (res.body().getOrdersBreakdown() != null) {
                 for (SupplierApiDtos.BuffBreakdownItem item : res.body().getOrdersBreakdown()) {
-                    if (Boolean.TRUE.equals(item.getValid()) && item.getQuantityB() != null && item.getQuantityB() > 0) {
+                    if (Boolean.TRUE.equals(item.getValid()) && item.getQuantityB() != null
+                            && item.getQuantityB() > 0) {
                         totalB += item.getQuantityB();
                     }
                 }
@@ -285,7 +357,8 @@ public class SupplierSyncService {
     }
 
     /**
-     * Đồng bộ nhanh giá gốc Buff Token 1B ngoài DB transaction và lưu cache vào supplier_config.
+     * Đồng bộ nhanh giá gốc Buff Token 1B ngoài DB transaction và lưu cache vào
+     * supplier_config.
      */
     public BigDecimal syncBuffUnitCostOnly(Long supplierId) {
         SupplierConfig config = supplierConfigRepository.findById(supplierId).orElse(null);
@@ -311,13 +384,13 @@ public class SupplierSyncService {
 
     @Transactional
     protected SyncSummary applySyncResults(Long supplierId,
-                                           Map<String, SupplierApiDtos.RemoteProduct> remoteByKey,
-                                           Set<String> resolvedRoboticvnProductKeys,
-                                           boolean productsFetchedOk,
-                                           SupplierApiDtos.BalanceResponse balanceBody,
-                                           BigDecimal buffUnitCostVnd,
-                                           String initialError,
-                                           List<RestockBroadcastTask> restockTasks) {
+            Map<String, SupplierApiDtos.RemoteProduct> remoteByKey,
+            Set<String> resolvedRoboticvnProductKeys,
+            boolean productsFetchedOk,
+            SupplierApiDtos.BalanceResponse balanceBody,
+            BigDecimal buffUnitCostVnd,
+            String initialError,
+            List<RestockBroadcastTask> restockTasks) {
         SupplierConfig config = supplierConfigRepository.findById(supplierId).orElse(null);
         if (config == null) {
             return new SyncSummary(0, 0, null, "Không tìm thấy cấu hình nguồn hàng");
@@ -336,7 +409,8 @@ public class SupplierSyncService {
                 }
                 SupplierApiDtos.RemoteProduct remote = remoteByKey.get(lookupKey);
                 if (remote == null) {
-                    // Với Roboticvn, chỉ đặt stock = 0 khi sản phẩm cha đã thực sự trả về 2xx/404 (tránh reset nhầm khi bị 429/timeout)
+                    // Với Roboticvn, chỉ đặt stock = 0 khi sản phẩm cha đã thực sự trả về 2xx/404
+                    // (tránh reset nhầm khi bị 429/timeout)
                     if (isRoboticvn(config) && resolvedRoboticvnProductKeys != null) {
                         String parentKey = product.resolveExternalProductKey();
                         if (parentKey == null || !resolvedRoboticvnProductKeys.contains(parentKey)) {
@@ -365,7 +439,8 @@ public class SupplierSyncService {
                         || restockQueued
                         || !Objects.equals(oldStock, product.getStockCount())
                         || (oldCost == null ? product.getSupplierCostPrice() != null
-                                : (product.getSupplierCostPrice() == null || oldCost.compareTo(product.getSupplierCostPrice()) != 0))
+                                : (product.getSupplierCostPrice() == null
+                                        || oldCost.compareTo(product.getSupplierCostPrice()) != 0))
                         || (oldSell == null ? product.getPrice() != null
                                 : (product.getPrice() == null || oldSell.compareTo(product.getPrice()) != 0));
                 if (changed) {
@@ -414,7 +489,8 @@ public class SupplierSyncService {
             String msg = String.format(
                     "Số dư ví nguồn \"%s\" hiện chỉ còn %,dđ (dưới ngưỡng cảnh báo %,dđ). Vui lòng nạp thêm để tránh đơn hàng bị hoàn tiền tự động!",
                     config.getName(), balanceVnd.longValue(), config.getLowBalanceThresholdVnd().longValue());
-            notificationService.createNotification("Cảnh báo số dư ví nguồn thấp", msg, "SUPPLIER", String.valueOf(config.getId()));
+            notificationService.createNotification("Cảnh báo số dư ví nguồn thấp", msg, "SUPPLIER",
+                    String.valueOf(config.getId()));
             sendAdminTelegramAlert("⚠️ *CẢNH BÁO SỐ DƯ VÍ NGUỒN THẤP*\n\n" + msg);
         }
 
@@ -426,7 +502,7 @@ public class SupplierSyncService {
      * Trả true nếu giá bán (product.price) thay đổi.
      */
     public boolean applyRemoteProductToLocal(Product product, SupplierConfig config,
-                                             SupplierApiDtos.RemoteProduct remote, LocalDateTime now) {
+            SupplierApiDtos.RemoteProduct remote, LocalDateTime now) {
         int newStock = remote.getStock() != null ? Math.max(0, remote.getStock()) : 0;
         product.setStockCount(newStock);
         product.setSupplierCostPrice(remote.getPriceVnd());
@@ -451,7 +527,8 @@ public class SupplierSyncService {
     }
 
     /**
-     * Làm mới tồn kho & giá nóng cho 1 sản phẩm EXTERNAL_API (dùng cache 30 giây để bấm xem trên bot mượt).
+     * Làm mới tồn kho & giá nóng cho 1 sản phẩm EXTERNAL_API (dùng cache 30 giây để
+     * bấm xem trên bot mượt).
      */
     public Product refreshProductLiveIfExternal(Product product, boolean bypassCache) {
         if (product == null || !"EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())
@@ -466,7 +543,8 @@ public class SupplierSyncService {
 
         SupplierApiDtos.RemoteProduct remote;
         if (isRoboticvn(config)) {
-            remote = fetchRoboticvnRemoteProduct(config, product.resolveExternalProductKey(), product.getExternalVariantKey(), bypassCache);
+            remote = fetchRoboticvnRemoteProduct(config, product.resolveExternalProductKey(),
+                    product.getExternalVariantKey(), bypassCache);
         } else if (isQuangTruc(config)) {
             remote = fetchQuangTrucRemoteProduct(config, product.resolveExternalProductKey(), bypassCache);
         } else {
@@ -489,18 +567,19 @@ public class SupplierSyncService {
                 || restockQueued
                 || !Objects.equals(oldStock, product.getStockCount())
                 || (oldCost == null ? product.getSupplierCostPrice() != null
-                        : (product.getSupplierCostPrice() == null || oldCost.compareTo(product.getSupplierCostPrice()) != 0));
+                        : (product.getSupplierCostPrice() == null
+                                || oldCost.compareTo(product.getSupplierCostPrice()) != 0));
         Product result = changed ? productRepository.save(product) : product;
         triggerRestockBroadcasts(restockTasks);
         return result;
     }
 
     private boolean queueRestockIfEligible(SupplierConfig config,
-                                           Product product,
-                                           int oldStock,
-                                           int newStock,
-                                           LocalDateTime now,
-                                           List<RestockBroadcastTask> restockTasks) {
+            Product product,
+            int oldStock,
+            int newStock,
+            LocalDateTime now,
+            List<RestockBroadcastTask> restockTasks) {
         if (broadcastService == null || restockTasks == null || config == null || product == null) {
             return false;
         }
@@ -516,7 +595,8 @@ public class SupplierSyncService {
                     return false;
                 }
             } catch (Exception ignored) {
-                // Tránh LazyInitializationException nếu product được truyền từ luồng ngoài session Hibernate
+                // Tránh LazyInitializationException nếu product được truyền từ luồng ngoài
+                // session Hibernate
             }
         }
         if (product.getPrice() == null || product.getPrice().signum() <= 0) {
@@ -567,18 +647,21 @@ public class SupplierSyncService {
             CachedProducts perProduct = roboticvnProductCache.get(cacheKey);
             if (perProduct != null && nowMs - perProduct.fetchedAt().toEpochMilli() < ROBOTICVN_LIVE_CACHE_TTL_MS) {
                 SupplierApiDtos.RemoteProduct hit = perProduct.byKey().get(variantKey);
-                if (hit != null) return hit;
+                if (hit != null)
+                    return hit;
             }
             CachedProducts cached = liveProductCache.get(config.getId());
             if (cached != null && nowMs - cached.fetchedAt().toEpochMilli() < ROBOTICVN_LIVE_CACHE_TTL_MS) {
                 SupplierApiDtos.RemoteProduct hit = cached.byKey().get(variantKey);
-                if (hit != null) return hit;
+                if (hit != null)
+                    return hit;
             }
         }
-        SupplierApiClient.HttpCallResult<RoboticvnApiDtos.ProductDetailResponse> res =
-                roboticvnApiClient.getProductDetail(config, productKey);
+        SupplierApiClient.HttpCallResult<RoboticvnApiDtos.ProductDetailResponse> res = roboticvnApiClient
+                .getProductDetail(config, productKey);
         if (res.is2xx() && res.body() != null && res.body().getData() != null) {
-            List<SupplierApiDtos.RemoteProduct> variants = RoboticvnApiClient.flattenProductDetail(res.body().getData());
+            List<SupplierApiDtos.RemoteProduct> variants = RoboticvnApiClient
+                    .flattenProductDetail(res.body().getData());
             cacheRoboticvnVariantsByProduct(config.getId(), variants, Instant.now());
             for (SupplierApiDtos.RemoteProduct rp : variants) {
                 if (variantKey.equals(rp.getExternalVariantKey())) {
@@ -589,11 +672,14 @@ public class SupplierSyncService {
         return null;
     }
 
-    private void cacheRoboticvnVariantsByProduct(Long supplierId, List<SupplierApiDtos.RemoteProduct> variants, Instant fetchedAt) {
-        if (supplierId == null || variants == null || variants.isEmpty()) return;
+    private void cacheRoboticvnVariantsByProduct(Long supplierId, List<SupplierApiDtos.RemoteProduct> variants,
+            Instant fetchedAt) {
+        if (supplierId == null || variants == null || variants.isEmpty())
+            return;
         Map<String, Map<String, SupplierApiDtos.RemoteProduct>> grouped = new HashMap<>();
         for (SupplierApiDtos.RemoteProduct rp : variants) {
-            if (rp.getExternalProductKey() == null || rp.getExternalVariantKey() == null) continue;
+            if (rp.getExternalProductKey() == null || rp.getExternalVariantKey() == null)
+                continue;
             grouped.computeIfAbsent(rp.getExternalProductKey().trim(), k -> new HashMap<>())
                     .put(rp.getExternalVariantKey().trim(), rp);
         }
@@ -610,12 +696,13 @@ public class SupplierSyncService {
         String key = serviceId.trim();
         if (!bypassCache) {
             CachedProducts cached = liveProductCache.get(config.getId());
-            if (cached != null && Instant.now().toEpochMilli() - cached.fetchedAt().toEpochMilli() < LIVE_CACHE_TTL_MS) {
+            if (cached != null
+                    && Instant.now().toEpochMilli() - cached.fetchedAt().toEpochMilli() < LIVE_CACHE_TTL_MS) {
                 return cached.byKey().get(key);
             }
         }
-        SupplierApiClient.HttpCallResult<List<SupplierApiDtos.RemoteProduct>> res =
-                quangTrucApiClient.getProductsNormalized(config);
+        SupplierApiClient.HttpCallResult<List<SupplierApiDtos.RemoteProduct>> res = quangTrucApiClient
+                .getProductsNormalized(config);
         if (res.is2xx() && res.body() != null) {
             Map<String, SupplierApiDtos.RemoteProduct> byKey = res.body().stream()
                     .filter(p -> p.resolveRemoteKey() != null)
@@ -626,14 +713,16 @@ public class SupplierSyncService {
         return null;
     }
 
-    public SupplierApiDtos.RemoteProduct fetchRemoteProduct(SupplierConfig config, Long externalProductId, boolean bypassCache) {
+    public SupplierApiDtos.RemoteProduct fetchRemoteProduct(SupplierConfig config, Long externalProductId,
+            boolean bypassCache) {
         if (config == null || externalProductId == null) {
             return null;
         }
         String key = String.valueOf(externalProductId);
         if (!bypassCache) {
             CachedProducts cached = liveProductCache.get(config.getId());
-            if (cached != null && Instant.now().toEpochMilli() - cached.fetchedAt().toEpochMilli() < LIVE_CACHE_TTL_MS) {
+            if (cached != null
+                    && Instant.now().toEpochMilli() - cached.fetchedAt().toEpochMilli() < LIVE_CACHE_TTL_MS) {
                 return cached.byKey().get(key);
             }
         }
@@ -649,7 +738,8 @@ public class SupplierSyncService {
     }
 
     public void updateCachedBalance(Long supplierId, BigDecimal newBalanceVnd) {
-        if (supplierId == null || newBalanceVnd == null) return;
+        if (supplierId == null || newBalanceVnd == null)
+            return;
         supplierConfigRepository.findById(supplierId).ifPresent(cfg -> {
             cfg.setLastBalanceVnd(newBalanceVnd);
             cfg.setLastBalanceCheckedAt(LocalDateTime.now());
@@ -658,12 +748,15 @@ public class SupplierSyncService {
     }
 
     public void sendAdminTelegramAlert(String markdownMessage) {
-        Long adminChatId = botConfig != null ? botConfig.getAdminChatId() : null;
-        if (adminChatId != null && messageSender != null) {
+        if (botConfig == null || messageSender == null)
+            return;
+        Long groupId = botConfig.getOrderActionGroupChatId();
+        Long targetChatId = (groupId != null && groupId != 0L) ? groupId : botConfig.getAdminChatId();
+        if (targetChatId != null && targetChatId != 0L) {
             try {
-                messageSender.sendMessageToUser(adminChatId, markdownMessage);
+                messageSender.sendMessageToUser(targetChatId, markdownMessage);
             } catch (Exception e) {
-                log.warn("Không thể gửi cảnh báo Telegram cho Admin: {}", e.getMessage());
+                log.warn("Không thể gửi cảnh báo Telegram cho Admin (chatId={}): {}", targetChatId, e.getMessage());
             }
         }
     }

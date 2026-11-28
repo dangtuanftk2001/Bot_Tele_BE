@@ -3,6 +3,7 @@ package com.botshop.payment.service;
 import com.botshop.bot.BotMessageSender;
 import com.botshop.order.entity.OrderTable;
 import com.botshop.order.repository.OrderRepository;
+import com.botshop.order.service.AdminOrderTelegramNotifier;
 import com.botshop.order.service.OrderCancellationService;
 import com.botshop.order.service.OrderService;
 import com.botshop.order.util.OrderStatusLabels;
@@ -11,7 +12,9 @@ import com.botshop.payment.repository.PaymentWebhookEventRepository;
 import com.botshop.wallet.entity.WalletTransaction;
 import com.botshop.wallet.repository.WalletTransactionRepository;
 import com.botshop.wallet.service.WalletService;
+import com.botshop.wallet.service.WalletTelegramNotifier;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -35,6 +38,8 @@ public class PaymentWebhookProcessor {
     private final OrderCancellationService cancellationService;
     private final BotMessageSender messageSender;
     private final com.botshop.notification.service.NotificationService notificationService;
+    private final AdminOrderTelegramNotifier adminOrderTelegramNotifier;
+    private final WalletTelegramNotifier walletTelegramNotifier;
 
     // Chấp nhận khách/app ngân hàng thay "_" bằng dấu cách, gạch ngang, dấu chấm hoặc bỏ hẳn (ORD 1A2B3C4D, ORD-1A2B3C4D)
     // Mã nạp mới 12 hex, mã nạp cũ và mã đơn 8 hex: thử 12 trước để không cắt cụt mã nạp mới
@@ -51,6 +56,21 @@ public class PaymentWebhookProcessor {
             OrderCancellationService cancellationService,
             BotMessageSender messageSender,
             com.botshop.notification.service.NotificationService notificationService) {
+        this(webhookEventRepository, walletService, walletTransactionRepository, orderService, orderRepository,
+                cancellationService, messageSender, notificationService, null, null);
+    }
+
+    @Autowired
+    public PaymentWebhookProcessor(PaymentWebhookEventRepository webhookEventRepository,
+            WalletService walletService,
+            WalletTransactionRepository walletTransactionRepository,
+            OrderService orderService,
+            OrderRepository orderRepository,
+            OrderCancellationService cancellationService,
+            BotMessageSender messageSender,
+            com.botshop.notification.service.NotificationService notificationService,
+            @Autowired(required = false) AdminOrderTelegramNotifier adminOrderTelegramNotifier,
+            @Autowired(required = false) WalletTelegramNotifier walletTelegramNotifier) {
         this.webhookEventRepository = webhookEventRepository;
         this.walletService = walletService;
         this.walletTransactionRepository = walletTransactionRepository;
@@ -59,6 +79,8 @@ public class PaymentWebhookProcessor {
         this.cancellationService = cancellationService;
         this.messageSender = messageSender;
         this.notificationService = notificationService;
+        this.adminOrderTelegramNotifier = adminOrderTelegramNotifier;
+        this.walletTelegramNotifier = walletTelegramNotifier;
     }
 
     @Transactional
@@ -235,7 +257,12 @@ public class PaymentWebhookProcessor {
                 }
                 event.setReferenceCode(matchedCode);
                 switch (confirmResult) {
-                    case DELIVERY_PENDING, SUPPLIER_PENDING, MANUAL_PENDING -> event.setStatus("PAYMENT_APPLIED");
+                    case DELIVERY_PENDING, SUPPLIER_PENDING, MANUAL_PENDING -> {
+                        event.setStatus("PAYMENT_APPLIED");
+                        if (walletTelegramNotifier != null) {
+                            walletTelegramNotifier.notifyBankOrderPaymentAfterCommit(order, totalAmount, cleanTxId, false);
+                        }
+                    }
                     case REVIEW_REQUIRED -> {
                         // Tiền ĐÃ áp vào đơn (PAID_REVIEW_REQUIRED / DELIVERY_REVIEW_REQUIRED). Không để event ở trạng thái
                         // resolvable: Cộng ví từ event + Hoàn tiền đơn = trả 2 lần. Đồng bộ với PaymentEventResolutionService.linkOrder.
@@ -387,6 +414,15 @@ public class PaymentWebhookProcessor {
                         actionHint),
                 "PAYMENT_REVIEW",
                 event.getProviderTransactionId());
+        if (adminOrderTelegramNotifier != null) {
+            adminOrderTelegramNotifier.notifyPaymentReviewAfterCommit(
+                    event.getAmount(),
+                    event.getProviderTransactionId(),
+                    rawContent,
+                    reason,
+                    actionHint
+            );
+        }
     }
 
     // Gọi Telegram sau khi commit: không giữ lock đơn + connection (pool Hikari chỉ 5) trong lúc chờ mạng,

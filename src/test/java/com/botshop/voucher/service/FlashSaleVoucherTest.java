@@ -282,8 +282,10 @@ class FlashSaleVoucherTest {
         VoucherService.FlashSaleBroadcastPlan plan = service.buildFlashSaleBroadcastPlan(10L, null);
         String msg = plan.defaultMessage();
 
-        assertTrue(msg.contains("[e:5224607267797606837] *Flash Sale* [e:5368324170671202286] *ChatGPT Business 1M* (2 giờ"));
-        assertTrue(msg.contains("[e:6089193719309801680] *Ưu đãi* *20%* _(tối đa 50,000đ)_"));
+        assertTrue(msg.contains("[e:5456140674028019486] *Flash Sale -20%*\n"));
+        assertTrue(msg.contains("[e:5368324170671202286] *ChatGPT Business 1M* (2 giờ"));
+        assertTrue(msg.contains("[e:6089193719309801680] *Ưu đãi:* Giảm *30,000đ* • Giá gốc: ~~150,000đ~~"));
+        assertTrue(msg.contains("[e:5197434882321567830] *Giá ưu đãi (1sp):* *120,000đ* _(tiết kiệm 30,000đ)_"));
         assertTrue(msg.contains("\n\n[e:6181684276661066306] *Nhấn nút Mua Ngay*"));
         assertEquals(88L, plan.buyProductId());
     }

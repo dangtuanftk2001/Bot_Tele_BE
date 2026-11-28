@@ -651,7 +651,9 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
                 if (delimiter != null) {
                     int close = findMarkdownClose(source, cursor + delimiter.length(), end, delimiter);
                     if (close >= 0) {
-                        String htmlTag = "_".equals(delimiter) ? "i" : "b";
+                        String htmlTag = "_".equals(delimiter) ? "i"
+                                : ("~".equals(delimiter) || "~~".equals(delimiter)) ? "s"
+                                : "b";
                         output.text.append('<').append(htmlTag).append('>');
                         renderMarkdownRange(source, cursor + delimiter.length(), close, output);
                         output.text.append("</").append(htmlTag).append('>');
@@ -691,9 +693,15 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
             if (source.startsWith("**", index) && index + 2 <= end) {
                 return "**";
             }
+            if (source.startsWith("~~", index) && index + 2 <= end) {
+                return "~~";
+            }
             char current = source.charAt(index);
             if (current == '*') {
                 return "*";
+            }
+            if (current == '~') {
+                return "~";
             }
             if (current == '_' && !isIntrawordUnderscore(source, index)) {
                 return "_";
@@ -704,9 +712,10 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
         private static int findMarkdownClose(String source, int from, int end, String delimiter) {
             int candidate = source.indexOf(delimiter, from);
             while (candidate >= 0 && candidate < end) {
-                if ("*".equals(delimiter)) {
-                    boolean belongsToDouble = (candidate > 0 && source.charAt(candidate - 1) == '*')
-                            || (candidate + 1 < source.length() && source.charAt(candidate + 1) == '*');
+                if ("*".equals(delimiter) || "~".equals(delimiter)) {
+                    char ch = delimiter.charAt(0);
+                    boolean belongsToDouble = (candidate > 0 && source.charAt(candidate - 1) == ch)
+                            || (candidate + 1 < source.length() && source.charAt(candidate + 1) == ch);
                     if (belongsToDouble) {
                         candidate = source.indexOf(delimiter, candidate + 1);
                         continue;

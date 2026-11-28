@@ -66,7 +66,7 @@ class EmojiAwareBotInstanceFactoryTest {
     void legacyMarkdownKeepsFormattingAndProtectsCodeSpans() throws Exception {
         RecordingBot bot = new RecordingBot();
         String source = "**Sale [e:" + EMOJI_ID + "]** _now_ `key [e:"
-                + SECOND_EMOJI_ID + "]` and *bold*";
+                + SECOND_EMOJI_ID + "]` ~~150,000đ~~ and *bold*";
         SendMessage request = message(source, "Markdown");
 
         bot.execute(request);
@@ -74,7 +74,7 @@ class EmojiAwareBotInstanceFactoryTest {
         assertThat(bot.attempts()).containsExactly(new Attempt(
                 SendMessage.class,
                 "<b>Sale " + EMOJI_HTML + "</b> <i>now</i> <code>key [e:"
-                        + SECOND_EMOJI_ID + "]</code> and <b>bold</b>",
+                        + SECOND_EMOJI_ID + "]</code> <s>150,000đ</s> and <b>bold</b>",
                 ParseMode.HTML));
         assertThat(request.getText()).isEqualTo(source);
         assertThat(request.getParseMode()).isEqualTo("Markdown");

@@ -647,19 +647,12 @@ public class VoucherService {
                 refPrice.subtract(sampleDiscount).max(BigDecimal.ZERO), v.getEndDate(), v.getTotalQuantity(), true);
 
         String timeText = formatSaleTimeWindow(v.getStartDate(), v.getEndDate(), preview.formatRemainingTime());
-        String discountText;
-        if ("PERCENT".equals(v.getDiscountType())) {
-            String pct = v.getDiscountValue() != null ? v.getDiscountValue().stripTrailingZeros().toPlainString() + "%" : "";
-            discountText = "*" + pct + "*"
-                    + (v.getMaxDiscountAmount() != null && v.getMaxDiscountAmount().signum() > 0
-                            ? " _(tối đa " + String.format("%,d", v.getMaxDiscountAmount().longValue()) + "đ)_"
-                            : "");
-        } else {
-            discountText = "*" + String.format("%,d", v.getDiscountValue() != null ? v.getDiscountValue().longValue() : 0L) + "đ*";
-        }
+        String headlineBadge = "PERCENT".equals(v.getDiscountType()) && v.getDiscountValue() != null
+                ? "-" + v.getDiscountValue().stripTrailingZeros().toPlainString() + "%"
+                : "-" + String.format("%,d", v.getDiscountValue() != null ? v.getDiscountValue().longValue() : 0L) + "đ";
 
         StringBuilder msg = new StringBuilder();
-        msg.append("[e:5224607267797606837] *Flash Sale* ");
+        msg.append("[e:5456140674028019486] *Flash Sale ").append(headlineBadge).append("*\n");
         if (linkedProduct != null) {
             String prodEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(linkedProduct, "📦");
             String safeProdName = linkedProduct.getName() != null
@@ -667,13 +660,24 @@ public class VoucherService {
                     : "Sản phẩm";
             msg.append(prodEmoji).append(" *").append(safeProdName).append("*");
         } else {
-            msg.append("*Toàn bộ sản phẩm*");
+            msg.append("🛍️ *Toàn bộ sản phẩm*");
         }
         if (timeText != null && !timeText.isBlank()) {
             msg.append(" ").append(timeText);
         }
         msg.append("\n");
-        msg.append("[e:6089193719309801680] *Ưu đãi* ").append(discountText).append("\n");
+
+        if (linkedProduct != null && refPrice.signum() > 0 && sampleDiscount.signum() > 0) {
+            String savedStr = String.format("%,d", sampleDiscount.longValue()) + "đ";
+            String origStr = String.format("%,d", refPrice.longValue()) + "đ";
+            String finalStr = String.format("%,d", preview.finalTotal().longValue()) + "đ";
+            msg.append("[e:6089193719309801680] *Ưu đãi:* Giảm *").append(savedStr)
+                    .append("* • Giá gốc: ~~").append(origStr).append("~~\n");
+            msg.append("[e:").append(com.botshop.bot.MenuBuilder.EMOJI_PRICE).append("] *Giá ưu đãi (1sp):* *")
+                    .append(finalStr).append("* _(tiết kiệm ").append(savedStr).append(")_\n");
+        } else {
+            msg.append("[e:6089193719309801680] *Ưu đãi:* ").append(preview.formatDiscountSummary()).append("\n");
+        }
         if (!Boolean.TRUE.equals(v.getAutoApply())) {
             msg.append("🎫 Mã: `").append(v.getCode()).append("`\n");
         }

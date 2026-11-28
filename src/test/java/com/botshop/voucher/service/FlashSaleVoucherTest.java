@@ -245,4 +245,46 @@ class FlashSaleVoucherTest {
         assertEquals("BUY_88", btn.getCallbackData());
         assertEquals("success", btn.getStyle());
     }
+
+    @Test
+    @DisplayName("Mẫu phát sóng Flash Sale dựng đúng 3 emoji tùy chỉnh + emoji sản phẩm + thời gian sale + % ưu đãi")
+    void buildFlashSaleBroadcastPlan_usesExactCustomEmojiTemplate() {
+        VoucherService service = new VoucherService(
+                voucherRepository, voucherUsageRepository, productRepository, customerRepository, orderRepository);
+
+        LocalDateTime start = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        LocalDateTime end = start.plusHours(2);
+        Product chatGpt = Product.builder()
+                .id(88L)
+                .name("ChatGPT Business 1M")
+                .price(new BigDecimal("150000"))
+                .iconCustomEmojiId("5368324170671202286")
+                .isActive(true)
+                .build();
+        Voucher voucher = Voucher.builder()
+                .id(10L)
+                .code("FLASH20")
+                .discountType("PERCENT")
+                .discountValue(new BigDecimal("20"))
+                .maxDiscountAmount(new BigDecimal("50000"))
+                .scope("PRODUCTS")
+                .target("PUBLIC")
+                .startDate(start)
+                .endDate(end)
+                .isActive(true)
+                .isDeleted(false)
+                .autoApply(true)
+                .applicableProducts(Set.of(chatGpt))
+                .build();
+
+        when(voucherRepository.findByIdAndIsDeletedFalse(10L)).thenReturn(Optional.of(voucher));
+
+        VoucherService.FlashSaleBroadcastPlan plan = service.buildFlashSaleBroadcastPlan(10L, null);
+        String msg = plan.defaultMessage();
+
+        assertTrue(msg.contains("[e:5224607267797606837] *Flash Sale* [e:5368324170671202286] *ChatGPT Business 1M* (2 giờ"));
+        assertTrue(msg.contains("[e:6089193719309801680] *Ưu đãi* *20%* _(tối đa 50,000đ)_"));
+        assertTrue(msg.contains("\n\n[e:6181684276661066306] *Nhấn nút Mua Ngay*"));
+        assertEquals(88L, plan.buyProductId());
+    }
 }

@@ -646,32 +646,38 @@ public class VoucherService {
                 v.getMaxDiscountAmount(), v.getMinOrderAmount(), sampleDiscount,
                 refPrice.subtract(sampleDiscount).max(BigDecimal.ZERO), v.getEndDate(), v.getTotalQuantity(), true);
 
-        StringBuilder msg = new StringBuilder();
-        msg.append("🔥 *FLASH SALE CÓ GIỚI HẠN!*\n\n");
-        if (linkedProduct != null) {
-            msg.append("📦 Sản phẩm: *").append(linkedProduct.getName().replace("*", "").replace("_", " ")).append("*\n");
-        }
-        msg.append("🎁 Ưu đãi: *").append(preview.formatDiscountSummary()).append("*\n");
-        if (linkedProduct != null && refPrice.signum() > 0 && sampleDiscount.signum() > 0) {
-            msg.append("💰 Giá chỉ còn: *")
-                    .append(String.format("%,d", preview.finalTotal().longValue()))
-                    .append("đ* _(gốc ")
-                    .append(String.format("%,d", refPrice.longValue()))
-                    .append("đ)_\n");
-        }
-        String remaining = preview.formatRemainingTime();
-        if (remaining != null) {
-            msg.append("⏳ Thời gian còn lại: *").append(remaining).append("*\n");
-        }
-        if (v.getTotalQuantity() != null) {
-            int rem = Math.max(0, v.getTotalQuantity() - (v.getUsedCount() != null ? v.getUsedCount() : 0));
-            msg.append("⚡ Số lượng có hạn: *").append(rem).append(" suất*\n");
-        }
-        if (Boolean.TRUE.equals(v.getAutoApply())) {
-            msg.append("\n👉 Bấm *Mua ngay* bên dưới — ưu đãi sẽ *tự động áp dụng*, không cần nhập mã!");
+        String timeText = formatSaleTimeWindow(v.getStartDate(), v.getEndDate(), preview.formatRemainingTime());
+        String discountText;
+        if ("PERCENT".equals(v.getDiscountType())) {
+            String pct = v.getDiscountValue() != null ? v.getDiscountValue().stripTrailingZeros().toPlainString() + "%" : "";
+            discountText = "*" + pct + "*"
+                    + (v.getMaxDiscountAmount() != null && v.getMaxDiscountAmount().signum() > 0
+                            ? " _(tối đa " + String.format("%,d", v.getMaxDiscountAmount().longValue()) + "đ)_"
+                            : "");
         } else {
-            msg.append("\n🎫 Mã ưu đãi: `").append(v.getCode()).append("`\n👉 Bấm *Mua ngay* bên dưới và nhập mã để được giảm giá!");
+            discountText = "*" + String.format("%,d", v.getDiscountValue() != null ? v.getDiscountValue().longValue() : 0L) + "đ*";
         }
+
+        StringBuilder msg = new StringBuilder();
+        msg.append("[e:5224607267797606837] *Flash Sale* ");
+        if (linkedProduct != null) {
+            String prodEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(linkedProduct, "📦");
+            String safeProdName = linkedProduct.getName() != null
+                    ? linkedProduct.getName().replace("*", "").replace("_", " ").trim()
+                    : "Sản phẩm";
+            msg.append(prodEmoji).append(" *").append(safeProdName).append("*");
+        } else {
+            msg.append("*Toàn bộ sản phẩm*");
+        }
+        if (timeText != null && !timeText.isBlank()) {
+            msg.append(" ").append(timeText);
+        }
+        msg.append("\n");
+        msg.append("[e:6089193719309801680] *Ưu đãi* ").append(discountText).append("\n");
+        if (!Boolean.TRUE.equals(v.getAutoApply())) {
+            msg.append("🎫 Mã: `").append(v.getCode()).append("`\n");
+        }
+        msg.append("\n[e:6181684276661066306] *Nhấn nút Mua Ngay*");
 
         String defaultBtn = linkedProduct != null
                 ? "Mua ngay (" + preview.formatShortBadge() + ")"
@@ -685,5 +691,31 @@ public class VoucherService {
                 defaultBtn,
                 targetTgIds
         );
+    }
+
+    private String formatSaleTimeWindow(LocalDateTime startDate, LocalDateTime endDate, String remainingLabel) {
+        if (endDate == null) {
+            return null;
+        }
+        java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM");
+        String endStr = endDate.format(fmt);
+        if (startDate != null && startDate.isBefore(endDate)) {
+            long totalMins = java.time.Duration.between(startDate, endDate).toMinutes();
+            String durationStr;
+            if (totalMins >= 24 * 60 && totalMins % (24 * 60) == 0) {
+                durationStr = (totalMins / (24 * 60)) + " ngày";
+            } else if (totalMins >= 60 && totalMins % 60 == 0) {
+                durationStr = (totalMins / 60) + " giờ";
+            } else if (totalMins >= 60) {
+                durationStr = (totalMins / 60) + " giờ " + (totalMins % 60) + " phút";
+            } else {
+                durationStr = Math.max(1, totalMins) + " phút";
+            }
+            return "(" + durationStr + " • đến " + endStr + ")";
+        }
+        if (remainingLabel != null && !remainingLabel.isBlank()) {
+            return "(còn " + remainingLabel + " • đến " + endStr + ")";
+        }
+        return "(đến " + endStr + ")";
     }
 }

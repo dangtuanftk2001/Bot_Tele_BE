@@ -56,8 +56,14 @@ public class BuffTokenBotHandler {
     private final NotificationService notificationService;
     private final BotMessageSender messageSender;
 
+    private SupplierConfig findActiveBuffSupplier() {
+        return supplierConfigRepository.findFirstByIsActiveTrueAndBuffEnabledTrueOrderByIdAsc()
+                .or(() -> supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc())
+                .orElse(null);
+    }
+
     public void handleBuffRequest(AbsSender sender, long chatId) {
-        SupplierConfig supplier = supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc().orElse(null);
+        SupplierConfig supplier = findActiveBuffSupplier();
         if (supplier == null || !Boolean.TRUE.equals(supplier.getBuffEnabled())
                 || supplier.getApiKeyEncrypted() == null || supplier.getApiKeyEncrypted().isBlank()) {
             messageSender.sendMessageToUser(sender, chatId,
@@ -102,7 +108,7 @@ public class BuffTokenBotHandler {
     }
 
     public void handleBuffTextInput(AbsSender sender, long chatId, String messageText, UserSession session) {
-        SupplierConfig supplier = supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc().orElse(null);
+        SupplierConfig supplier = findActiveBuffSupplier();
         if (supplier == null || !Boolean.TRUE.equals(supplier.getBuffEnabled())) {
             sessionService.clearSession(chatId);
             messageSender.sendMessageToUser(sender, chatId, "⚠️ Dịch vụ *Buff Token Muse AI* hiện đang tạm ngưng.");

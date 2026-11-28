@@ -70,6 +70,19 @@ public class Product {
     @Column(name = "external_product_id")
     private Long externalProductId;
 
+    @Column(name = "external_product_key", length = 128)
+    private String externalProductKey;
+
+    @Column(name = "external_variant_key", length = 128)
+    private String externalVariantKey;
+
+    public String resolveExternalProductKey() {
+        if (externalProductKey != null && !externalProductKey.isBlank()) {
+            return externalProductKey.trim();
+        }
+        return externalProductId != null ? String.valueOf(externalProductId) : null;
+    }
+
     /** INHERIT_SUPPLIER | FIXED | MARKUP_FIXED | MARKUP_PERCENT */
     @Builder.Default
     @Column(name = "pricing_mode", nullable = false, length = 30)

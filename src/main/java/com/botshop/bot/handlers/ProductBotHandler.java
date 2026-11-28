@@ -345,7 +345,9 @@ public class ProductBotHandler {
         if (categoryId == null || supplierConfigRepository == null) {
             return null;
         }
-        var cfg = supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc().orElse(null);
+        var cfg = supplierConfigRepository.findFirstByIsActiveTrueAndBuffEnabledTrueOrderByIdAsc()
+                .or(() -> supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc())
+                .orElse(null);
         if (cfg == null || !Boolean.TRUE.equals(cfg.getBuffEnabled())
                 || cfg.getApiKeyEncrypted() == null || cfg.getApiKeyEncrypted().isBlank()) {
             return null;

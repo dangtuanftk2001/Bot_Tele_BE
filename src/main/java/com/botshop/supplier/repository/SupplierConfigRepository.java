@@ -11,5 +11,7 @@ import java.util.Optional;
 public interface SupplierConfigRepository extends JpaRepository<SupplierConfig, Long> {
     Optional<SupplierConfig> findFirstByOrderByIdAsc();
     Optional<SupplierConfig> findFirstByIsActiveTrueOrderByIdAsc();
+    Optional<SupplierConfig> findFirstByIsActiveTrueAndBuffEnabledTrueOrderByIdAsc();
+    List<SupplierConfig> findAllByOrderByIdAsc();
     List<SupplierConfig> findByIsActiveTrue();
 }

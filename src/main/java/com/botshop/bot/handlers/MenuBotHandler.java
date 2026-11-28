@@ -304,7 +304,8 @@ public class MenuBotHandler {
         if (supplierConfigRepository == null) {
             return false;
         }
-        return supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc()
+        return supplierConfigRepository.findFirstByIsActiveTrueAndBuffEnabledTrueOrderByIdAsc()
+                .or(() -> supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc())
                 .map(s -> Boolean.TRUE.equals(s.getBuffEnabled())
                         && s.getApiKeyEncrypted() != null
                         && !s.getApiKeyEncrypted().isBlank())

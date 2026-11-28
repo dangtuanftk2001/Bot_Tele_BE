@@ -168,10 +168,38 @@ public class DashboardService {
         BigDecimal supplierBalanceVnd = null;
         BigDecimal supplierLowBalanceThresholdVnd = null;
         if (supplierConfigRepository != null) {
-            SupplierConfig activeSupplier = supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc().orElse(null);
-            if (activeSupplier != null) {
-                supplierBalanceVnd = activeSupplier.getLastBalanceVnd();
-                supplierLowBalanceThresholdVnd = activeSupplier.getLowBalanceThresholdVnd();
+            List<SupplierConfig> activeSuppliers = supplierConfigRepository.findByIsActiveTrue();
+            if (activeSuppliers != null && !activeSuppliers.isEmpty()) {
+                BigDecimal totalSupBalance = BigDecimal.ZERO;
+                boolean hasAnyBalance = false;
+                BigDecimal lowestAlertBalance = null;
+                BigDecimal lowestAlertThreshold = null;
+                for (SupplierConfig s : activeSuppliers) {
+                    if (s.getLastBalanceVnd() != null) {
+                        totalSupBalance = totalSupBalance.add(s.getLastBalanceVnd());
+                        hasAnyBalance = true;
+                        BigDecimal th = s.getLowBalanceThresholdVnd();
+                        if (th != null && s.getLastBalanceVnd().compareTo(th) <= 0) {
+                            if (lowestAlertBalance == null || s.getLastBalanceVnd().compareTo(lowestAlertBalance) < 0) {
+                                lowestAlertBalance = s.getLastBalanceVnd();
+                                lowestAlertThreshold = th;
+                            }
+                        }
+                    }
+                }
+                if (lowestAlertBalance != null) {
+                    supplierBalanceVnd = lowestAlertBalance;
+                    supplierLowBalanceThresholdVnd = lowestAlertThreshold;
+                } else if (hasAnyBalance) {
+                    supplierBalanceVnd = totalSupBalance;
+                    supplierLowBalanceThresholdVnd = activeSuppliers.get(0).getLowBalanceThresholdVnd();
+                }
+            } else {
+                SupplierConfig activeSupplier = supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc().orElse(null);
+                if (activeSupplier != null) {
+                    supplierBalanceVnd = activeSupplier.getLastBalanceVnd();
+                    supplierLowBalanceThresholdVnd = activeSupplier.getLowBalanceThresholdVnd();
+                }
             }
         }
 

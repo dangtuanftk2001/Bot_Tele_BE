@@ -42,6 +42,8 @@ public final class SupplierApiDtos {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class RemoteProduct {
         private Long id;
+        private String externalProductKey;
+        private String externalVariantKey;
         private String name;
         @JsonProperty("price_vnd")
         private BigDecimal priceVnd;
@@ -57,6 +59,20 @@ public final class SupplierApiDtos {
         private BigDecimal discountPriceUsdt;
         private Integer stock;
         private String description;
+        private String thumbnail;
+        private String deliveryInstructions;
+        private String resellerNotes;
+        private boolean manualUpgrade;
+
+        public String resolveRemoteKey() {
+            if (externalVariantKey != null && !externalVariantKey.isBlank()) {
+                return externalVariantKey.trim();
+            }
+            if (externalProductKey != null && !externalProductKey.isBlank()) {
+                return externalProductKey.trim();
+            }
+            return id != null ? String.valueOf(id) : null;
+        }
     }
 
     @Data

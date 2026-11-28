@@ -36,6 +36,15 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 
     @EntityGraph(attributePaths = {"category"})
     Optional<Product> findBySupplierIdAndExternalProductId(Long supplierId, Long externalProductId);
+
+    @EntityGraph(attributePaths = {"category"})
+    Optional<Product> findBySupplierIdAndExternalVariantKey(Long supplierId, String externalVariantKey);
+
+    @EntityGraph(attributePaths = {"category"})
+    Optional<Product> findBySupplierIdAndExternalProductKey(Long supplierId, String externalProductKey);
+
+    long countBySupplierId(Long supplierId);
+    long countBySupplierIdAndDeliveryModeIgnoreCase(Long supplierId, String deliveryMode);
     List<Product> findByDeliveryModeIgnoreCase(String deliveryMode);
 
     long countByCategoryId(Long categoryId);

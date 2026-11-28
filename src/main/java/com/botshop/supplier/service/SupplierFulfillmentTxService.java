@@ -63,8 +63,37 @@ public class SupplierFulfillmentTxService {
             Integer quantity,
             String buffOrdersText,
             Integer buffTotalBillions,
-            Long customerTelegramId
-    ) {}
+            Long customerTelegramId,
+            String externalProductKey,
+            String externalVariantKey,
+            BigDecimal actualCostVnd
+    ) {
+        public ClaimedJob(
+                Long outboxId,
+                Long orderId,
+                String orderCode,
+                Long supplierId,
+                String fulfillmentType,
+                String previousStatus,
+                String lockToken,
+                BigDecimal expectedMaxCostVnd,
+                BigDecimal soldTotalVnd,
+                String externalOrderRef,
+                int attemptCount,
+                Long orderItemId,
+                Long productId,
+                Long externalProductId,
+                Integer quantity,
+                String buffOrdersText,
+                Integer buffTotalBillions,
+                Long customerTelegramId
+        ) {
+            this(outboxId, orderId, orderCode, supplierId, fulfillmentType, previousStatus, lockToken,
+                    expectedMaxCostVnd, soldTotalVnd, externalOrderRef, attemptCount, orderItemId,
+                    productId, externalProductId, quantity, buffOrdersText, buffTotalBillions,
+                    customerTelegramId, null, null, null);
+        }
+    }
 
     public record RefundOutcome(
             boolean refunded,
@@ -137,6 +166,8 @@ public class SupplierFulfillmentTxService {
             Long orderItemId = null;
             Long productId = null;
             Long externalProductId = null;
+            String externalProductKey = null;
+            String externalVariantKey = null;
             Integer quantity = null;
             if ("BUY_PRODUCT".equals(outbox.getFulfillmentType())) {
                 List<OrderItem> items = orderItemRepository.findByOrderIdOrderByIdAsc(order.getId());
@@ -146,6 +177,8 @@ public class SupplierFulfillmentTxService {
                     if (first.getProduct() != null) {
                         productId = first.getProduct().getId();
                         externalProductId = first.getProduct().getExternalProductId();
+                        externalProductKey = first.getProduct().resolveExternalProductKey();
+                        externalVariantKey = first.getProduct().getExternalVariantKey();
                     }
                     quantity = first.getQuantity();
                 }
@@ -178,7 +211,10 @@ public class SupplierFulfillmentTxService {
                     quantity,
                     order.getBuffOrdersText(),
                     order.getBuffTotalBillions(),
-                    customerTgId
+                    customerTgId,
+                    externalProductKey,
+                    externalVariantKey,
+                    outbox.getActualCostVnd()
             ));
         }
         return jobs;
@@ -268,6 +304,58 @@ public class SupplierFulfillmentTxService {
         if (buyResponse.getNewBalance() != null) {
             supplierSyncService.updateCachedBalance(job.supplierId(), buyResponse.getNewBalance());
         }
+    }
+
+    @Transactional
+    public void transitionProductDeliveryToPolling(ClaimedJob job, String externalOrderRef, BigDecimal actualCostVnd, String rawResponse) {
+        SupplierFulfillmentOutbox outbox = lockOwnedOutbox(job.outboxId(), job.lockToken());
+        if (outbox == null) return;
+
+        OrderTable order = orderRepository.findByIdForUpdate(job.orderId()).orElse(null);
+        if (order != null) {
+            order.setExternalOrderRef(externalOrderRef);
+            if (actualCostVnd != null) {
+                order.setSupplierCostTotal(actualCostVnd);
+                order.setCostTotal(actualCostVnd);
+            }
+            orderRepository.save(order);
+        }
+
+        outbox.setStatus("POLLING");
+        outbox.setExternalOrderRef(externalOrderRef);
+        if (actualCostVnd != null) {
+            outbox.setActualCostVnd(actualCostVnd);
+        }
+        outbox.setRawResponse(truncate(rawResponse, 8000));
+        outbox.setAttemptCount(0);
+        outbox.setNextAttemptAt(LocalDateTime.now().plusSeconds(4));
+        outbox.setLockToken(null);
+        outbox.setLockedUntil(null);
+        fulfillmentRepository.save(outbox);
+    }
+
+    @Transactional
+    public void rescheduleProductDeliveryPolling(ClaimedJob job, String errorNote) {
+        SupplierFulfillmentOutbox outbox = lockOwnedOutbox(job.outboxId(), job.lockToken());
+        if (outbox == null) return;
+
+        int nextCount = (outbox.getAttemptCount() != null ? outbox.getAttemptCount() : 0) + 1;
+        if (nextCount >= 30) { // ~2-3 phút
+            markReviewRequiredLocked(outbox, job.orderId(),
+                    "Đã tạo đơn nguồn (" + outbox.getExternalOrderRef()
+                            + ") nhưng chưa nhận được tài khoản bàn giao sau 30 lần kiểm tra. Vui lòng kiểm tra đơn trên nguồn hàng!",
+                    null);
+            return;
+        }
+        outbox.setStatus("POLLING");
+        outbox.setAttemptCount(nextCount);
+        if (errorNote != null) {
+            outbox.setLastError(truncate(errorNote, 2000));
+        }
+        outbox.setNextAttemptAt(LocalDateTime.now().plusSeconds(5));
+        outbox.setLockToken(null);
+        outbox.setLockedUntil(null);
+        fulfillmentRepository.save(outbox);
     }
 
     @Transactional

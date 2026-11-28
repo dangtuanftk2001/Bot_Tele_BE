@@ -298,7 +298,21 @@ public class ProductService {
 
         if ("EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())) {
             if (productDto.getSupplierId() != null) product.setSupplierId(productDto.getSupplierId());
-            if (productDto.getExternalProductId() != null) product.setExternalProductId(productDto.getExternalProductId());
+            if (productDto.getExternalProductId() != null) {
+                product.setExternalProductId(productDto.getExternalProductId());
+                if (productDto.getExternalProductKey() == null
+                        && (product.getExternalVariantKey() == null || product.getExternalVariantKey().isBlank())) {
+                    product.setExternalProductKey(String.valueOf(productDto.getExternalProductId()));
+                }
+            }
+            if (productDto.getExternalProductKey() != null) {
+                String k = productDto.getExternalProductKey().trim();
+                product.setExternalProductKey(k.isEmpty() ? null : k);
+            }
+            if (productDto.getExternalVariantKey() != null) {
+                String v = productDto.getExternalVariantKey().trim();
+                product.setExternalVariantKey(v.isEmpty() ? null : v);
+            }
             if (productDto.getPricingMode() != null) product.setPricingMode(productDto.getPricingMode());
             product.setMarkupValue(productDto.getMarkupValue());
             product.setMinProfit(productDto.getMinProfit());
@@ -367,6 +381,8 @@ public class ProductService {
         dto.setAttributes(product.getAttributes());
         dto.setSupplierId(product.getSupplierId());
         dto.setExternalProductId(product.getExternalProductId());
+        dto.setExternalProductKey(product.getExternalProductKey());
+        dto.setExternalVariantKey(product.getExternalVariantKey());
         dto.setPricingMode(product.getPricingMode());
         dto.setMarkupValue(product.getMarkupValue());
         dto.setMinProfit(product.getMinProfit());
@@ -379,6 +395,12 @@ public class ProductService {
     }
 
     private Product mapToEntity(ProductDto dto, Category category) {
+        String normalizedExtKey = dto.getExternalProductKey() != null && !dto.getExternalProductKey().isBlank()
+                ? dto.getExternalProductKey().trim()
+                : (dto.getExternalProductId() != null ? String.valueOf(dto.getExternalProductId()) : null);
+        String normalizedVarKey = dto.getExternalVariantKey() != null && !dto.getExternalVariantKey().isBlank()
+                ? dto.getExternalVariantKey().trim()
+                : null;
         return Product.builder()
                 .category(category)
                 .name(dto.getName())
@@ -395,6 +417,8 @@ public class ProductService {
                 .attributes(dto.getAttributes() != null ? dto.getAttributes() : new java.util.HashMap<>())
                 .supplierId(dto.getSupplierId())
                 .externalProductId(dto.getExternalProductId())
+                .externalProductKey(normalizedExtKey)
+                .externalVariantKey(normalizedVarKey)
                 .pricingMode(dto.getPricingMode() != null ? dto.getPricingMode() : "INHERIT_SUPPLIER")
                 .markupValue(dto.getMarkupValue())
                 .minProfit(dto.getMinProfit())

@@ -64,6 +64,8 @@ public class ProductDto {
 
     private Long supplierId;
     private Long externalProductId;
+    private String externalProductKey;
+    private String externalVariantKey;
     private String pricingMode = "INHERIT_SUPPLIER";
     private BigDecimal markupValue;
     private BigDecimal minProfit;

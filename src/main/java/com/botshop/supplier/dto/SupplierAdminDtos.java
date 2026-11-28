@@ -85,9 +85,21 @@ public final class SupplierAdminDtos {
     @Data
     @NoArgsConstructor
     @AllArgsConstructor
+    public static class CreateSupplierRequest {
+        private String name;
+        private String providerType;
+        private String baseUrl;
+        private String apiKey;
+        private Boolean isActive;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class TestConnectionRequest {
         private String baseUrl;
         private String apiKey;
+        private String providerType;
     }
 
     @Data
@@ -108,7 +120,10 @@ public final class SupplierAdminDtos {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class RemoteProductView {
+        private String itemKey;
         private Long externalProductId;
+        private String externalProductKey;
+        private String externalVariantKey;
         private String name;
         private BigDecimal priceVnd;
         private BigDecimal priceUsdt;
@@ -116,6 +131,10 @@ public final class SupplierAdminDtos {
         private BigDecimal discountPriceVnd;
         private Integer stock;
         private String description;
+        private String thumbnail;
+        private String deliveryInstructions;
+        private String resellerNotes;
+        private boolean manualUpgrade;
         private BigDecimal suggestedSellPriceVnd;
         private Long linkedProductId;
         private String linkedProductName;
@@ -128,6 +147,7 @@ public final class SupplierAdminDtos {
     public static class ImportRemoteProductsRequest {
         private Long categoryId;
         private List<Long> externalProductIds;
+        private List<String> externalKeys;
         private String pricingMode;
         private BigDecimal markupValue;
         private BigDecimal minProfit;

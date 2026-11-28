@@ -274,7 +274,10 @@ public class OrderService {
                 supplierId = items.get(0).getProduct().getSupplierId();
             }
             if (supplierId == null) {
-                supplierId = supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc()
+                supplierId = (isBuffToken
+                        ? supplierConfigRepository.findFirstByIsActiveTrueAndBuffEnabledTrueOrderByIdAsc()
+                                .or(() -> supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc())
+                        : supplierConfigRepository.findFirstByIsActiveTrueOrderByIdAsc())
                         .or(() -> supplierConfigRepository.findFirstByOrderByIdAsc())
                         .map(com.botshop.supplier.entity.SupplierConfig::getId)
                         .orElse(null);

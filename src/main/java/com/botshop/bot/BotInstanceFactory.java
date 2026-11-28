@@ -5,6 +5,7 @@ import com.botshop.bot.handlers.MenuBotHandler;
 import com.botshop.bot.handlers.OrderBotHandler;
 import com.botshop.bot.handlers.OrderHistoryBotHandler;
 import com.botshop.bot.handlers.ProductBotHandler;
+import com.botshop.bot.handlers.QuangTrucRenewalBotHandler;
 import com.botshop.bot.handlers.WalletBotHandler;
 import com.botshop.customer.service.CustomerService;
 import org.apache.http.client.config.RequestConfig;
@@ -35,13 +36,23 @@ public class BotInstanceFactory {
     private final OrderHistoryBotHandler orderHistoryBotHandler;
     private final CustomerService customerService;
     private final BuffTokenBotHandler buffTokenBotHandler;
+    private final QuangTrucRenewalBotHandler quangTrucRenewalBotHandler;
 
     public BotInstanceFactory(BotConfig botConfig, BotSessionService sessionService,
                               MenuBotHandler menuBotHandler, ProductBotHandler productBotHandler,
                               OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
                               OrderHistoryBotHandler orderHistoryBotHandler, CustomerService customerService) {
         this(botConfig, sessionService, menuBotHandler, productBotHandler, orderBotHandler,
-                walletBotHandler, orderHistoryBotHandler, customerService, null);
+                walletBotHandler, orderHistoryBotHandler, customerService, null, null);
+    }
+
+    public BotInstanceFactory(BotConfig botConfig, BotSessionService sessionService,
+                              MenuBotHandler menuBotHandler, ProductBotHandler productBotHandler,
+                              OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
+                              OrderHistoryBotHandler orderHistoryBotHandler, CustomerService customerService,
+                              BuffTokenBotHandler buffTokenBotHandler) {
+        this(botConfig, sessionService, menuBotHandler, productBotHandler, orderBotHandler,
+                walletBotHandler, orderHistoryBotHandler, customerService, buffTokenBotHandler, null);
     }
 
     @Autowired
@@ -49,7 +60,8 @@ public class BotInstanceFactory {
                               MenuBotHandler menuBotHandler, ProductBotHandler productBotHandler,
                               OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
                               OrderHistoryBotHandler orderHistoryBotHandler, CustomerService customerService,
-                              @Autowired(required = false) BuffTokenBotHandler buffTokenBotHandler) {
+                              @Autowired(required = false) BuffTokenBotHandler buffTokenBotHandler,
+                              @Autowired(required = false) QuangTrucRenewalBotHandler quangTrucRenewalBotHandler) {
         this.botConfig = botConfig;
         this.sessionService = sessionService;
         this.menuBotHandler = menuBotHandler;
@@ -59,6 +71,7 @@ public class BotInstanceFactory {
         this.orderHistoryBotHandler = orderHistoryBotHandler;
         this.customerService = customerService;
         this.buffTokenBotHandler = buffTokenBotHandler;
+        this.quangTrucRenewalBotHandler = quangTrucRenewalBotHandler;
     }
 
     static DefaultBotOptions botOptions() {
@@ -84,7 +97,8 @@ public class BotInstanceFactory {
                 walletBotHandler,
                 orderHistoryBotHandler,
                 customerService,
-                buffTokenBotHandler
+                buffTokenBotHandler,
+                quangTrucRenewalBotHandler
         );
     }
 }

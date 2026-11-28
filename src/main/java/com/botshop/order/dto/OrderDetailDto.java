@@ -29,6 +29,9 @@ public class OrderDetailDto {
     private String orderType;
     private String buffOrdersText;
     private Integer buffTotalBillions;
+    private String inviteEmails;
+    private String renewTargetOrderRef;
+    private Integer renewMonths;
     private BigDecimal expectedSupplierCost;
     private BigDecimal supplierCostTotal;
     private String externalOrderRef;
@@ -76,6 +79,9 @@ public class OrderDetailDto {
                 .orderType(entity.getOrderType())
                 .buffOrdersText(entity.getBuffOrdersText())
                 .buffTotalBillions(entity.getBuffTotalBillions())
+                .inviteEmails(entity.getInviteEmails())
+                .renewTargetOrderRef(entity.getRenewTargetOrderRef())
+                .renewMonths(entity.getRenewMonths())
                 .expectedSupplierCost(entity.getExpectedSupplierCost())
                 .supplierCostTotal(entity.getSupplierCostTotal())
                 .externalOrderRef(entity.getExternalOrderRef())

@@ -65,6 +65,7 @@ public class OrderBotHandler {
     private final OrderCancellationService cancellationService;
     private final com.botshop.voucher.service.VoucherService voucherService;
     private final com.botshop.supplier.service.SupplierSyncService supplierSyncService;
+    private final com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository;
 
     public OrderBotHandler(ProductRepository productRepository,
             ProductService productService,
@@ -84,7 +85,29 @@ public class OrderBotHandler {
         this(productRepository, productService, sessionService, walletService, customerRepository,
                 orderRepository, orderItemRepository, orderService, paymentConfigRepository,
                 notificationService, messageSender, botConfig, checkoutFacade, cancellationService,
-                voucherService, null);
+                voucherService, null, null);
+    }
+
+    public OrderBotHandler(ProductRepository productRepository,
+            ProductService productService,
+            BotSessionService sessionService,
+            WalletService walletService,
+            TelegramCustomerRepository customerRepository,
+            OrderRepository orderRepository,
+            OrderItemRepository orderItemRepository,
+            @Lazy OrderService orderService,
+            PaymentConfigRepository paymentConfigRepository,
+            NotificationService notificationService,
+            BotMessageSender messageSender,
+            BotConfig botConfig,
+            CheckoutFacade checkoutFacade,
+            OrderCancellationService cancellationService,
+            com.botshop.voucher.service.VoucherService voucherService,
+            com.botshop.supplier.service.SupplierSyncService supplierSyncService) {
+        this(productRepository, productService, sessionService, walletService, customerRepository,
+                orderRepository, orderItemRepository, orderService, paymentConfigRepository,
+                notificationService, messageSender, botConfig, checkoutFacade, cancellationService,
+                voucherService, supplierSyncService, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -104,7 +127,9 @@ public class OrderBotHandler {
             OrderCancellationService cancellationService,
             com.botshop.voucher.service.VoucherService voucherService,
             @org.springframework.beans.factory.annotation.Autowired(required = false)
-            com.botshop.supplier.service.SupplierSyncService supplierSyncService) {
+            com.botshop.supplier.service.SupplierSyncService supplierSyncService,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository) {
         this.productRepository = productRepository;
         this.productService = productService;
         this.sessionService = sessionService;
@@ -121,6 +146,7 @@ public class OrderBotHandler {
         this.cancellationService = cancellationService;
         this.voucherService = voucherService;
         this.supplierSyncService = supplierSyncService;
+        this.supplierConfigRepository = supplierConfigRepository;
     }
 
     public void handleQuantityInput(AbsSender sender, long chatId, String messageText, UserSession session,
@@ -138,9 +164,12 @@ public class OrderBotHandler {
             }
 
             Product product = productRepository.findById(session.getProductId()).orElse(null);
-            if (product != null && "EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode()) && quantity > 100) {
+            boolean isQuangTruc = isQuangTrucProduct(product);
+            int maxApiQty = isQuangTruc ? com.botshop.supplier.client.QuangTrucApiClient.MAX_EMAILS_PER_ORDER : 100;
+            if (product != null && "EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode()) && quantity > maxApiQty) {
                 messageSender.sendMessageToUser(sender, chatId,
-                        "⚠️ Mỗi đơn hàng cho sản phẩm này chỉ hỗ trợ tối đa **100** sản phẩm. Vui lòng nhập số lượng từ **1 đến 100**.");
+                        "⚠️ Mỗi đơn hàng cho sản phẩm này chỉ hỗ trợ tối đa **" + maxApiQty
+                                + "** sản phẩm. Vui lòng nhập số lượng từ **1 đến " + maxApiQty + "**.");
                 return;
             }
             if (product == null || productService.getAvailableStock(product) <= 0) {
@@ -172,59 +201,151 @@ public class OrderBotHandler {
                 return;
             }
 
-            BigDecimal totalAmount = product.getPrice().multiply(BigDecimal.valueOf(quantity));
             session.setQuantity(quantity);
             session.setVoucherCode(null);
-            session.setState(SessionState.IDLE);
-            String nonce = issueCheckoutNonce(session);
-            sessionService.updateSession(chatId, session);
+            session.setInviteEmails(null);
 
-            BigDecimal walletBalance = walletService.getBalance(chatId);
-            if (walletBalance == null) {
-                walletBalance = BigDecimal.ZERO;
-            }
-            String formattedTotal = String.format("%,d", totalAmount.longValue());
-            String formattedBalance = String.format("%,d", walletBalance.longValue());
-            String productEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
-            String safeProductName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : "Sản phẩm");
-            String walletNotice = walletBalance.compareTo(totalAmount) < 0
-                    ? " ⚠️ _(không đủ để thanh toán bằng ví)_"
-                    : "";
+            // Nguồn QuangTruc (mời email ChatGPT Business): bắt buộc hỏi email khách trước khi chọn phương thức thanh toán
+            if (isQuangTruc) {
+                session.setState(SessionState.AWAITING_INVITE_EMAILS);
+                session.setCheckoutNonce(null);
+                sessionService.updateSession(chatId, session);
 
-            String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_PAYMENT) + " **Chọn phương thức thanh toán:**\n\n"
-                    + productEmoji + " Sản phẩm: **" + safeProductName + "**\n"
-                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_STOCK) + " Số lượng: **" + quantity + "**\n"
-                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tổng tiền: **" + formattedTotal + "đ**\n\n"
-                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " Số dư ví: **" + formattedBalance + "đ**" + walletNotice;
+                String safeName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : "ChatGPT Business");
+                String promptText = quantity == 1
+                        ? "📧 **NHẬP EMAIL NHẬN LỜI MỜI**\n\n"
+                                + "Sản phẩm **" + safeName + "** sẽ gửi lời mời trực tiếp vào Email của bạn.\n"
+                                + "👉 Vui lòng nhắn **1 địa chỉ Email** *(VD: `tenban@gmail.com`)*:"
+                        : "📧 **NHẬP DANH SÁCH " + quantity + " EMAIL NHẬN LỜI MỜI**\n\n"
+                                + "Sản phẩm **" + safeName + "** cần **đúng " + quantity + " địa chỉ Email** không trùng nhau (mỗi email 1 ghế).\n"
+                                + "👉 Gửi mỗi dòng 1 email hoặc ngăn cách bằng dấu phẩy:";
 
-            InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
-            List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
+                InlineKeyboardMarkup cancelMarkup = new InlineKeyboardMarkup();
+                cancelMarkup.setKeyboard(List.of(List.of(
+                        MenuBuilder.emojiButton("Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL))));
 
-            rowsInline.add(List.of(MenuBuilder.emojiButton(
-                    "Thanh toán bằng số dư ví", PAY_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET)));
-            rowsInline.add(List.of(MenuBuilder.emojiButton(
-                    "Chuyển khoản ngân hàng", PAY_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER)));
-            rowsInline.add(List.of(MenuBuilder.emojiButton(
-                    "Áp dụng Voucher", VOUCHER_INPUT_PREFIX + nonce, MenuBuilder.EMOJI_VOUCHER)));
-            rowsInline.add(List.of(MenuBuilder.emojiButton(
-                    "Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
-            markupInline.setKeyboard(rowsInline);
-
-            if (editMessageId != null) {
-                messageSender.editMessage(sender, chatId, editMessageId, text, markupInline);
-                sessionService.trackBrowseMessage(chatId, editMessageId.intValue());
-            } else {
-                Integer previousMsgId = sessionService.consumeBrowseMessage(chatId);
-                if (previousMsgId != null) {
-                    messageSender.deleteMessage(sender, chatId, previousMsgId);
+                if (editMessageId != null) {
+                    messageSender.editMessage(sender, chatId, editMessageId, promptText, cancelMarkup);
+                    sessionService.trackBrowseMessage(chatId, editMessageId.intValue());
+                } else {
+                    Integer previousMsgId = sessionService.consumeBrowseMessage(chatId);
+                    if (previousMsgId != null) {
+                        messageSender.deleteMessage(sender, chatId, previousMsgId);
+                    }
+                    Integer sentMsgId = messageSender.sendMessageWithMarkup(sender, chatId, promptText, cancelMarkup);
+                    sessionService.trackBrowseMessage(chatId, sentMsgId);
                 }
-                Integer sentMsgId = messageSender.sendMessageWithMarkup(sender, chatId, text, markupInline);
-                sessionService.trackBrowseMessage(chatId, sentMsgId);
+                return;
             }
+
+            showPaymentMethodSelection(sender, chatId, product, quantity, session, editMessageId);
 
         } catch (NumberFormatException e) {
             messageSender.sendMessageToUser(sender, chatId, "Vui lòng chỉ nhập số (VD: 2).");
         }
+    }
+
+    public void handleInviteEmailsInput(AbsSender sender, long chatId, String messageText, UserSession session) {
+        if (session.getProductId() == null || session.getQuantity() == null) {
+            sessionService.clearSession(chatId);
+            messageSender.sendMessageToUser(sender, chatId, STALE_CHECKOUT_MESSAGE);
+            return;
+        }
+        Product product = productRepository.findById(session.getProductId()).orElse(null);
+        if (product == null) {
+            sessionService.clearSession(chatId);
+            messageSender.sendMessageToUser(sender, chatId, "❌ Sản phẩm không tồn tại.");
+            return;
+        }
+
+        com.botshop.supplier.client.QuangTrucApiClient.ParsedEmails parsed =
+                com.botshop.supplier.client.QuangTrucApiClient.parseEmails(messageText);
+        if (!parsed.invalidTokens().isEmpty()) {
+            String badSample = String.join(", ", parsed.invalidTokens().subList(0, Math.min(3, parsed.invalidTokens().size())));
+            messageSender.sendMessageToUser(sender, chatId,
+                    "❌ Địa chỉ email không hợp lệ: `" + badSample.replace("`", "")
+                            + "`\n👉 Vui lòng nhập đúng định dạng email *(VD: `tenban@gmail.com`)* và gửi lại:");
+            return;
+        }
+        int expectedQty = session.getQuantity();
+        if (parsed.validEmails().size() != expectedQty) {
+            messageSender.sendMessageToUser(sender, chatId,
+                    "⚠️ Bạn đang chọn mua **" + expectedQty + "** slot nhưng đã gửi **"
+                            + parsed.validEmails().size() + "** email không trùng nhau.\n"
+                            + "👉 Vui lòng gửi **đủ " + expectedQty + " địa chỉ email** khác nhau nhé!");
+            return;
+        }
+
+        session.setInviteEmails(String.join("\n", parsed.validEmails()));
+        showPaymentMethodSelection(sender, chatId, product, expectedQty, session, null);
+    }
+
+    private void showPaymentMethodSelection(AbsSender sender, long chatId, Product product,
+                                            int quantity, UserSession session, Long editMessageId) {
+        BigDecimal totalAmount = product.getPrice().multiply(BigDecimal.valueOf(quantity));
+        session.setState(SessionState.IDLE);
+        String nonce = issueCheckoutNonce(session);
+        sessionService.updateSession(chatId, session);
+
+        BigDecimal walletBalance = walletService.getBalance(chatId);
+        if (walletBalance == null) {
+            walletBalance = BigDecimal.ZERO;
+        }
+        String formattedTotal = String.format("%,d", totalAmount.longValue());
+        String formattedBalance = String.format("%,d", walletBalance.longValue());
+        String productEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
+        String safeProductName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : "Sản phẩm");
+        String walletNotice = walletBalance.compareTo(totalAmount) < 0
+                ? " ⚠️ _(không đủ để thanh toán bằng ví)_"
+                : "";
+
+        String emailBlock = "";
+        if (session.getInviteEmails() != null && !session.getInviteEmails().isBlank()) {
+            String formattedEmails = session.getInviteEmails().replace("\n", ", ").replace("`", "");
+            emailBlock = "📧 Email nhận lời mời: `" + formattedEmails + "`\n";
+        }
+
+        String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_PAYMENT) + " **Chọn phương thức thanh toán:**\n\n"
+                + productEmoji + " Sản phẩm: **" + safeProductName + "**\n"
+                + MenuBuilder.emojiTag(MenuBuilder.EMOJI_STOCK) + " Số lượng: **" + quantity + "**\n"
+                + emailBlock
+                + MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tổng tiền: **" + formattedTotal + "đ**\n\n"
+                + MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " Số dư ví: **" + formattedBalance + "đ**" + walletNotice;
+
+        InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
+        List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
+
+        rowsInline.add(List.of(MenuBuilder.emojiButton(
+                "Thanh toán bằng số dư ví", PAY_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET)));
+        rowsInline.add(List.of(MenuBuilder.emojiButton(
+                "Chuyển khoản ngân hàng", PAY_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER)));
+        rowsInline.add(List.of(MenuBuilder.emojiButton(
+                "Áp dụng Voucher", VOUCHER_INPUT_PREFIX + nonce, MenuBuilder.EMOJI_VOUCHER)));
+        rowsInline.add(List.of(MenuBuilder.emojiButton(
+                "Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
+        markupInline.setKeyboard(rowsInline);
+
+        if (editMessageId != null) {
+            messageSender.editMessage(sender, chatId, editMessageId, text, markupInline);
+            sessionService.trackBrowseMessage(chatId, editMessageId.intValue());
+        } else {
+            Integer previousMsgId = sessionService.consumeBrowseMessage(chatId);
+            if (previousMsgId != null) {
+                messageSender.deleteMessage(sender, chatId, previousMsgId);
+            }
+            Integer sentMsgId = messageSender.sendMessageWithMarkup(sender, chatId, text, markupInline);
+            sessionService.trackBrowseMessage(chatId, sentMsgId);
+        }
+    }
+
+    private boolean isQuangTrucProduct(Product product) {
+        if (product == null || !"EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())
+                || product.getSupplierId() == null || supplierConfigRepository == null) {
+            return false;
+        }
+        return supplierConfigRepository.findById(product.getSupplierId())
+                .map(cfg -> com.botshop.supplier.client.QuangTrucApiClient.PROVIDER_TYPE.equalsIgnoreCase(cfg.getProviderType()))
+                .orElse(false);
     }
 
     public void handleVoucherRequest(AbsSender sender, long chatId, String callData) {
@@ -315,8 +436,15 @@ public class OrderBotHandler {
                     ? " ⚠️ _(không đủ để thanh toán bằng ví)_"
                     : "";
 
+            String emailBlock = "";
+            if (session.getInviteEmails() != null && !session.getInviteEmails().isBlank()) {
+                String formattedEmails = session.getInviteEmails().replace("\n", ", ").replace("`", "");
+                emailBlock = "📧 Email nhận lời mời: `" + formattedEmails + "`\n";
+            }
+
             String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_VOUCHER) + " **ÁP DỤNG VOUCHER THÀNH CÔNG!**\n\n"
                     + productEmoji + " Sản phẩm: **" + safeProductName + "**\n"
+                    + emailBlock
                     + MenuBuilder.emojiTag(MenuBuilder.EMOJI_VOUCHER) + " Mã giảm giá: `" + code + "`\n"
                     + MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tiền hàng: " + formattedSubtotal + "đ • Giảm: **-" + formattedDiscount + "đ**\n"
                     + MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tổng thanh toán: **" + formattedTotal + "đ**\n\n"
@@ -393,11 +521,21 @@ public class OrderBotHandler {
             return customerRepository.save(newCustomer);
         });
 
+        if (isQuangTrucProduct(product) && (session.getInviteEmails() == null || session.getInviteEmails().isBlank())) {
+            messageSender.sendMessageToUser(sender, chatId, "❌ Thiếu địa chỉ email nhận lời mời. Vui lòng đặt lại đơn hàng.");
+            return;
+        }
+
         OrderTable order;
         try {
-            CheckoutFacade.CheckoutResult result = checkoutFacade.checkoutOnce(chatId, product.getId(),
-                    session.getQuantity(), "BANK_TRANSFER", checkoutRequestId(chatId, callData),
-                    session.getVoucherCode());
+            String inviteEmails = session.getInviteEmails();
+            CheckoutFacade.CheckoutResult result = (inviteEmails == null || inviteEmails.isBlank())
+                    ? checkoutFacade.checkoutOnce(chatId, product.getId(),
+                            session.getQuantity(), "BANK_TRANSFER", checkoutRequestId(chatId, callData),
+                            session.getVoucherCode())
+                    : checkoutFacade.checkoutOnce(chatId, product.getId(),
+                            session.getQuantity(), "BANK_TRANSFER", checkoutRequestId(chatId, callData),
+                            session.getVoucherCode(), inviteEmails);
             if (result.duplicate()) {
                 return; // Lượt bấm trước đã tạo đơn và gửi QR
             }
@@ -518,10 +656,21 @@ public class OrderBotHandler {
             return customerRepository.save(newCustomer);
         });
 
+        if (isQuangTrucProduct(product) && (session.getInviteEmails() == null || session.getInviteEmails().isBlank())) {
+            messageSender.sendMessageToUser(sender, chatId, "❌ Thiếu địa chỉ email nhận lời mời. Vui lòng đặt lại đơn hàng.");
+            return;
+        }
+
         OrderTable order;
         try {
-            CheckoutFacade.CheckoutResult result = checkoutFacade.checkoutOnce(chatId, product.getId(),
-                    session.getQuantity(), "WALLET", checkoutRequestId(chatId, callData), session.getVoucherCode());
+            String inviteEmails = session.getInviteEmails();
+            CheckoutFacade.CheckoutResult result = (inviteEmails == null || inviteEmails.isBlank())
+                    ? checkoutFacade.checkoutOnce(chatId, product.getId(),
+                            session.getQuantity(), "WALLET", checkoutRequestId(chatId, callData),
+                            session.getVoucherCode())
+                    : checkoutFacade.checkoutOnce(chatId, product.getId(),
+                            session.getQuantity(), "WALLET", checkoutRequestId(chatId, callData),
+                            session.getVoucherCode(), inviteEmails);
             if (result.duplicate()) {
                 return; // Lượt bấm trước đã trừ ví và báo khách
             }

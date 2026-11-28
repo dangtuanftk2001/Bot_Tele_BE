@@ -1,5 +1,6 @@
 package com.botshop.supplier.controller;
 
+import com.botshop.supplier.dto.QuangTrucApiDtos;
 import com.botshop.supplier.dto.SupplierAdminDtos;
 import com.botshop.supplier.service.SupplierAdminService;
 import lombok.RequiredArgsConstructor;
@@ -120,6 +121,15 @@ public class SupplierAdminController {
     @PostMapping("/{id}/sync-now")
     public ResponseEntity<SupplierAdminDtos.SyncNowResponse> syncNow(@PathVariable Long id) {
         return ResponseEntity.ok(supplierAdminService.syncNow(id));
+    }
+
+    @GetMapping("/{id}/customers")
+    public ResponseEntity<QuangTrucApiDtos.CustomersResponse> getSupplierCustomers(
+            @PathVariable Long id,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "100") int limit) {
+        return ResponseEntity.ok(supplierAdminService.getQuangTrucCustomers(id, status, page, limit));
     }
 
     private SupplierAdminDtos.SupplierConfigResponse refreshBuffIfNeeded(

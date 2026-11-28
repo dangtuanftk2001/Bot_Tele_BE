@@ -48,14 +48,19 @@ public class CheckoutProcessor {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public OrderTable processCheckoutInTransaction(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId) {
-        return processCheckoutInTransaction(telegramId, productId, quantity, paymentMethod, checkoutRequestId, null);
+        return processCheckoutInTransaction(telegramId, productId, quantity, paymentMethod, checkoutRequestId, null, null);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public OrderTable processCheckoutInTransaction(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId, String voucherCode) {
+        return processCheckoutInTransaction(telegramId, productId, quantity, paymentMethod, checkoutRequestId, voucherCode, null);
     }
 
     // READ_COMMITTED: các câu đếm lượt dùng voucher / đơn PENDING phải thấy dữ liệu đã commit SAU khi giữ lock
     // customer + voucher. Ở REPEATABLE READ chúng đọc snapshot cũ -> 2 request đồng thời cùng vượt giới hạn.
     // TiDB cần tidb_txn_mode = 'pessimistic' (optimistic sẽ lặng lẽ bỏ qua RC).
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public OrderTable processCheckoutInTransaction(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId, String voucherCode) {
+    public OrderTable processCheckoutInTransaction(Long telegramId, Long productId, int quantity, String paymentMethod, String checkoutRequestId, String voucherCode, String inviteEmails) {
         if (quantity <= 0) {
             throw new IllegalArgumentException("Số lượng phải lớn hơn 0");
         }
@@ -151,6 +156,21 @@ public class CheckoutProcessor {
         order.setVoucherId(appliedVoucherId);
         order.setVoucherCode(appliedVoucherCode);
         order.setDiscountAmount(discount);
+        if (inviteEmails != null && !inviteEmails.isBlank()) {
+            var parsed = com.botshop.supplier.client.QuangTrucApiClient.parseEmails(inviteEmails);
+            if (!parsed.invalidTokens().isEmpty()) {
+                throw new BusinessException("Danh sách email nhận lời mời có địa chỉ không hợp lệ");
+            }
+            if (parsed.validEmails().size() > com.botshop.supplier.client.QuangTrucApiClient.MAX_EMAILS_PER_ORDER) {
+                throw new BusinessException("Mỗi đơn hàng chỉ hỗ trợ tối đa "
+                        + com.botshop.supplier.client.QuangTrucApiClient.MAX_EMAILS_PER_ORDER + " email");
+            }
+            if (parsed.validEmails().size() != quantity) {
+                throw new BusinessException("Số lượng email nhận lời mời (" + parsed.validEmails().size()
+                        + ") không khớp số lượng đặt mua (" + quantity + ")");
+            }
+            order.setInviteEmails(String.join("\n", parsed.validEmails()));
+        }
 
         order = orderRepository.saveAndFlush(order);
 
@@ -328,6 +348,118 @@ public class CheckoutProcessor {
             OrderService.ConfirmPaymentResult confirmResult = orderService.confirmPayment(order.getOrderCode());
             if (confirmResult == OrderService.ConfirmPaymentResult.REVIEW_REQUIRED) {
                 log.warn("Wallet buff payment processed but requires review: orderCode={}", order.getOrderCode());
+            }
+        }
+
+        return order;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public OrderTable processRenewalCheckoutInTransaction(Long telegramId,
+                                                          Long productId,
+                                                          String email,
+                                                          String remoteOrderId,
+                                                          int months,
+                                                          BigDecimal expectedSupplierCostVnd,
+                                                          BigDecimal sellSubtotalVnd,
+                                                          String paymentMethod,
+                                                          String checkoutRequestId) {
+        if (months != 1 && months != 3 && months != 6) {
+            throw new IllegalArgumentException("Chỉ hỗ trợ gia hạn 1, 3 hoặc 6 tháng");
+        }
+        if ((email == null || email.isBlank()) && (remoteOrderId == null || remoteOrderId.isBlank())) {
+            throw new IllegalArgumentException("Thiếu email hoặc mã đơn cần gia hạn");
+        }
+        if (sellSubtotalVnd == null || sellSubtotalVnd.signum() <= 0) {
+            throw new IllegalArgumentException("Giá gia hạn phải lớn hơn 0");
+        }
+        if (checkoutRequestId == null || checkoutRequestId.trim().isEmpty()) {
+            throw new IllegalArgumentException("Missing checkoutRequestId");
+        }
+        String method = paymentMethod != null ? paymentMethod.toUpperCase() : "BANK_TRANSFER";
+        if (!ALLOWED_METHODS.contains(method)) {
+            throw new IllegalArgumentException("Phương thức thanh toán không hợp lệ: " + paymentMethod);
+        }
+
+        Product product = productRepository.findById(productId)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy sản phẩm liên kết nguồn gia hạn"));
+
+        TelegramCustomer customer = customerRepository.findByTelegramIdForUpdate(telegramId)
+                .orElseGet(() -> {
+                    TelegramCustomer newCustomer = TelegramCustomer.builder()
+                            .telegramId(telegramId)
+                            .isDeleted(false)
+                            .totalOrders(0)
+                            .totalSpent(BigDecimal.ZERO)
+                            .build();
+                    return customerRepository.save(newCustomer);
+                });
+
+        BigDecimal subtotal = sellSubtotalVnd.setScale(0, RoundingMode.CEILING);
+        BigDecimal fee = BigDecimal.ZERO;
+        PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
+
+        if ("BANK_TRANSFER".equalsIgnoreCase(method)) {
+            if (config != null && config.getBankFeeAmount() != null && config.getBankFeeAmount().signum() > 0) {
+                if ("FIXED".equalsIgnoreCase(config.getBankFeeType())) {
+                    fee = config.getBankFeeAmount().setScale(0, RoundingMode.CEILING);
+                } else if ("PERCENT".equalsIgnoreCase(config.getBankFeeType())) {
+                    fee = subtotal.multiply(config.getBankFeeAmount()).divide(BigDecimal.valueOf(100), 0, RoundingMode.CEILING);
+                }
+            }
+            int maxPending = (config != null && config.getMaxPendingOrdersPerCustomer() != null)
+                    ? config.getMaxPendingOrdersPerCustomer() : 0;
+            if (maxPending > 0) {
+                long pendingCount = orderRepository.countByCustomerTelegramIdAndStatus(telegramId, "PENDING");
+                if (pendingCount >= maxPending) {
+                    throw new BusinessException("Bạn đang có " + pendingCount + " đơn chờ thanh toán (tối đa " + maxPending
+                            + " đơn). Vui lòng thanh toán hoặc hủy bớt đơn cũ trước khi tạo đơn mới.");
+                }
+            }
+        }
+
+        BigDecimal total = subtotal.add(fee);
+        OrderTable order = new OrderTable();
+        order.setOrderCode("REN_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        order.setCheckoutRequestId(checkoutRequestId.trim());
+        order.setCustomer(customer);
+        order.setCustomerTelegramId(telegramId);
+        order.setCustomerUsername(customer.getUsername());
+        order.setCustomerFullName(customer.getFirstName());
+        order.setSubtotalAmount(subtotal);
+        order.setFeeAmount(fee);
+        order.setTotalAmount(total);
+        order.setDiscountAmount(BigDecimal.ZERO);
+        order.setPaymentMethod(method);
+        order.setDeliveryMode("EXTERNAL_API");
+        order.setOrderType("QUANGTRUC_RENEW");
+        order.setInviteEmails(email != null ? email.trim().toLowerCase() : null);
+        order.setRenewTargetOrderRef(remoteOrderId != null ? remoteOrderId.trim() : null);
+        order.setRenewMonths(months);
+        order.setExpectedSupplierCost(expectedSupplierCostVnd);
+        order.setStatus("PENDING");
+
+        order = orderRepository.saveAndFlush(order);
+
+        OrderItem item = new OrderItem();
+        item.setOrder(order);
+        item.setProduct(product);
+        item.setQuantity(months);
+        item.setUnitPrice(product.getPrice() != null
+                ? product.getPrice()
+                : subtotal.divide(BigDecimal.valueOf(months), 0, RoundingMode.CEILING));
+        item.setSubtotal(subtotal);
+        item = orderItemRepository.saveAndFlush(item);
+        order.setItems(List.of(item));
+
+        if ("WALLET".equalsIgnoreCase(method)) {
+            boolean success = walletService.purchase(telegramId, total, order);
+            if (!success) {
+                throw new RuntimeException("Số dư ví không đủ để thanh toán");
+            }
+            OrderService.ConfirmPaymentResult confirmResult = orderService.confirmPayment(order.getOrderCode());
+            if (confirmResult == OrderService.ConfirmPaymentResult.REVIEW_REQUIRED) {
+                log.warn("Wallet renewal payment processed but requires review: orderCode={}", order.getOrderCode());
             }
         }
 

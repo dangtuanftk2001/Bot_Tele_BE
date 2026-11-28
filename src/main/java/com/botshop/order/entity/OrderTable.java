@@ -96,7 +96,7 @@ public class OrderTable {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal discountAmount = BigDecimal.ZERO;
 
-    /** STANDARD | BUFF_TOKEN */
+    /** STANDARD | BUFF_TOKEN | QUANGTRUC_RENEW */
     @Builder.Default
     @Column(name = "order_type", nullable = false, length = 30)
     private String orderType = "STANDARD";
@@ -106,6 +106,15 @@ public class OrderTable {
 
     @Column(name = "buff_total_billions")
     private Integer buffTotalBillions;
+
+    @Column(name = "invite_emails", columnDefinition = "TEXT")
+    private String inviteEmails;
+
+    @Column(name = "renew_target_order_ref", length = 64)
+    private String renewTargetOrderRef;
+
+    @Column(name = "renew_months")
+    private Integer renewMonths;
 
     @Column(name = "expected_supplier_cost", precision = 19, scale = 2)
     private BigDecimal expectedSupplierCost;

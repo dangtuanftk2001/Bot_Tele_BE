@@ -141,11 +141,22 @@ public class OrderHistoryBotHandler {
             if (order.getBuffOrdersText() != null && !order.getBuffOrdersText().isBlank()) {
                 text.append("• <b>Chi tiết mã mời:</b>\n<pre>").append(escapeHtml(order.getBuffOrdersText())).append("</pre>\n");
             }
+        } else if ("QUANGTRUC_RENEW".equalsIgnoreCase(order.getOrderType())) {
+            text.append("• <b>Dịch vụ:</b> 🔄 Gia hạn ChatGPT Business (<b>+")
+                    .append(order.getRenewMonths() != null ? order.getRenewMonths() : 1)
+                    .append(" tháng</b>)\n");
+            if (order.getInviteEmails() != null && !order.getInviteEmails().isBlank()) {
+                text.append("• <b>Email gia hạn:</b> <code>").append(escapeHtml(order.getInviteEmails())).append("</code>\n");
+            }
         } else {
             text.append("• <b>Sản phẩm:</b>\n");
             for (OrderItem item : items) {
                 text.append("   - ").append(escapeHtml(item.getProduct() != null ? item.getProduct().getName() : ""))
                         .append(" (x").append(item.getQuantity()).append(")\n");
+            }
+            if (order.getInviteEmails() != null && !order.getInviteEmails().isBlank()) {
+                text.append("• <b>Email mời:</b> <code>")
+                        .append(escapeHtml(order.getInviteEmails().replace("\n", ", "))).append("</code>\n");
             }
         }
         if (order.getVoucherCode() != null && !order.getVoucherCode().isBlank()) {

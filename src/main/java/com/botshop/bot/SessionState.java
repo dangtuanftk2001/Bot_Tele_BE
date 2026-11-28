@@ -3,6 +3,8 @@ package com.botshop.bot;
 public enum SessionState {
     IDLE,
     AWAITING_QUANTITY,
+    AWAITING_INVITE_EMAILS,
+    AWAITING_RENEW_EMAIL,
     AWAITING_DEPOSIT_AMOUNT,
     AWAITING_VOUCHER_CODE,
     AWAITING_BUFF_INPUT

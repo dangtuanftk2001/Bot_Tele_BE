@@ -404,6 +404,14 @@ public class ProductBotHandler {
                 buyRow.add(MenuBuilder.emojiButton("Mua ngay", "BUY_" + product.getId(), MenuBuilder.EMOJI_BUY));
                 rowsInline.add(buyRow);
 
+                // Nếu là sản phẩm mời Email QuangTruc (ChatGPT Business) -> hiển thị thêm nút Gia hạn 1/3/6 tháng
+                if (isQuangTrucProduct(product)) {
+                    InlineKeyboardButton renewBtn = new InlineKeyboardButton();
+                    renewBtn.setText("🔄 Gia hạn gói đã mua (1/3/6 tháng)");
+                    renewBtn.setCallbackData(QuangTrucRenewalBotHandler.RENEW_START_PREFIX + product.getId());
+                    rowsInline.add(List.of(renewBtn));
+                }
+
                 // Hàng điều hướng: Nút Làm mới + Nút Quay lại
                 List<InlineKeyboardButton> navRow = new ArrayList<>();
                 navRow.add(MenuBuilder.buildRefreshButton("PR_" + product.getId()));
@@ -456,6 +464,7 @@ public class ProductBotHandler {
         session.setProductId(productId);
         session.setQuantity(null);
         session.setVoucherCode(null);
+        session.setInviteEmails(null);
         session.setCheckoutNonce(null);
         sessionService.updateSession(chatId, session);
 
@@ -568,7 +577,7 @@ public class ProductBotHandler {
         }
 
         int maxAllowed = "EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())
-                ? Math.min(availableStock, 100)
+                ? Math.min(availableStock, isQuangTrucProduct(product) ? com.botshop.supplier.client.QuangTrucApiClient.MAX_EMAILS_PER_ORDER : 100)
                 : availableStock;
 
         UserSession session = sessionService.getSession(chatId);
@@ -576,6 +585,7 @@ public class ProductBotHandler {
         session.setProductId(productId);
         session.setQuantity(null);
         session.setVoucherCode(null);
+        session.setInviteEmails(null);
         session.setCheckoutNonce(null);
         sessionService.updateSession(chatId, session);
 
@@ -591,5 +601,15 @@ public class ProductBotHandler {
             Integer sentId = messageSender.sendMessageWithMarkup(sender, chatId, promptText, markup);
             sessionService.trackBrowseMessage(chatId, sentId);
         }
+    }
+
+    private boolean isQuangTrucProduct(Product product) {
+        if (product == null || !"EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())
+                || product.getSupplierId() == null || supplierConfigRepository == null) {
+            return false;
+        }
+        return supplierConfigRepository.findById(product.getSupplierId())
+                .map(cfg -> com.botshop.supplier.client.QuangTrucApiClient.PROVIDER_TYPE.equalsIgnoreCase(cfg.getProviderType()))
+                .orElse(false);
     }
 }

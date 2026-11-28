@@ -8,8 +8,10 @@ import com.botshop.common.security.CryptoService;
 import com.botshop.common.security.StepUpAuthService;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
+import com.botshop.supplier.client.QuangTrucApiClient;
 import com.botshop.supplier.client.RoboticvnApiClient;
 import com.botshop.supplier.client.SupplierApiClient;
+import com.botshop.supplier.dto.QuangTrucApiDtos;
 import com.botshop.supplier.dto.SupplierAdminDtos;
 import com.botshop.supplier.dto.SupplierApiDtos;
 import com.botshop.supplier.entity.SupplierConfig;
@@ -35,6 +37,7 @@ public class SupplierAdminService {
 
     public static final String PROVIDER_TUNVNMMO = "TUNVNMMO";
     public static final String PROVIDER_ROBOTICVN = RoboticvnApiClient.PROVIDER_TYPE;
+    public static final String PROVIDER_QUANGTRUC = QuangTrucApiClient.PROVIDER_TYPE;
     private static final long ROBOTICVN_CATALOG_CACHE_TTL_MS = 180_000L; // 3 phút để tiết kiệm giới hạn 120 req/phút
 
     private record CachedCatalog(Instant fetchedAt, List<SupplierApiDtos.RemoteProduct> products) {}
@@ -49,6 +52,7 @@ public class SupplierAdminService {
     private final CryptoService cryptoService;
     private final StepUpAuthService stepUpAuthService;
     private final RoboticvnApiClient roboticvnApiClient;
+    private final QuangTrucApiClient quangTrucApiClient;
     private final TransactionTemplate transactionTemplate;
 
     public SupplierAdminService(SupplierConfigRepository supplierConfigRepository,
@@ -60,7 +64,7 @@ public class SupplierAdminService {
                                 CryptoService cryptoService,
                                 StepUpAuthService stepUpAuthService) {
         this(supplierConfigRepository, productRepository, categoryRepository, apiClient,
-                pricingService, syncService, cryptoService, stepUpAuthService, null, null);
+                pricingService, syncService, cryptoService, stepUpAuthService, null, null, null);
     }
 
     public SupplierAdminService(SupplierConfigRepository supplierConfigRepository,
@@ -73,7 +77,21 @@ public class SupplierAdminService {
                                 StepUpAuthService stepUpAuthService,
                                 RoboticvnApiClient roboticvnApiClient) {
         this(supplierConfigRepository, productRepository, categoryRepository, apiClient,
-                pricingService, syncService, cryptoService, stepUpAuthService, roboticvnApiClient, null);
+                pricingService, syncService, cryptoService, stepUpAuthService, roboticvnApiClient, null, null);
+    }
+
+    public SupplierAdminService(SupplierConfigRepository supplierConfigRepository,
+                                ProductRepository productRepository,
+                                CategoryRepository categoryRepository,
+                                SupplierApiClient apiClient,
+                                SupplierPricingService pricingService,
+                                SupplierSyncService syncService,
+                                CryptoService cryptoService,
+                                StepUpAuthService stepUpAuthService,
+                                RoboticvnApiClient roboticvnApiClient,
+                                QuangTrucApiClient quangTrucApiClient) {
+        this(supplierConfigRepository, productRepository, categoryRepository, apiClient,
+                pricingService, syncService, cryptoService, stepUpAuthService, roboticvnApiClient, quangTrucApiClient, null);
     }
 
     @Autowired
@@ -86,6 +104,7 @@ public class SupplierAdminService {
                                 CryptoService cryptoService,
                                 StepUpAuthService stepUpAuthService,
                                 @Autowired(required = false) RoboticvnApiClient roboticvnApiClient,
+                                @Autowired(required = false) QuangTrucApiClient quangTrucApiClient,
                                 @Autowired(required = false) TransactionTemplate transactionTemplate) {
         this.supplierConfigRepository = supplierConfigRepository;
         this.productRepository = productRepository;
@@ -96,6 +115,7 @@ public class SupplierAdminService {
         this.cryptoService = cryptoService;
         this.stepUpAuthService = stepUpAuthService;
         this.roboticvnApiClient = roboticvnApiClient;
+        this.quangTrucApiClient = quangTrucApiClient;
         this.transactionTemplate = transactionTemplate;
     }
 
@@ -133,8 +153,13 @@ public class SupplierAdminService {
                 req != null ? req.getBaseUrl() : null);
 
         boolean isRoboticvn = PROVIDER_ROBOTICVN.equals(providerType);
-        String defaultName = isRoboticvn ? "Roboticvn API" : "TunVnMMO API";
-        String defaultUrl = isRoboticvn ? RoboticvnApiClient.DEFAULT_BASE_URL : "https://tunvnmmo.duckdns.org";
+        boolean isQuangTruc = PROVIDER_QUANGTRUC.equals(providerType);
+        String defaultName = isRoboticvn
+                ? "Roboticvn API"
+                : (isQuangTruc ? "QuangTruc ChatGPT API" : "TunVnMMO API");
+        String defaultUrl = isRoboticvn
+                ? RoboticvnApiClient.DEFAULT_BASE_URL
+                : (isQuangTruc ? QuangTrucApiClient.DEFAULT_BASE_URL : "https://tunvnmmo.duckdns.org");
 
         String name = (req != null && req.getName() != null && !req.getName().isBlank())
                 ? req.getName().trim()
@@ -187,6 +212,7 @@ public class SupplierAdminService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy nguồn hàng #" + supplierId));
 
         boolean isRoboticvn = PROVIDER_ROBOTICVN.equalsIgnoreCase(config.getProviderType());
+        boolean supportsBuff = PROVIDER_TUNVNMMO.equalsIgnoreCase(config.getProviderType());
 
         if (req.getName() != null && !req.getName().isBlank()) {
             config.setName(req.getName().trim());
@@ -251,7 +277,7 @@ public class SupplierAdminService {
             config.setLowBalanceThresholdVnd(req.getLowBalanceThresholdVnd().max(BigDecimal.ZERO));
         }
 
-        if (isRoboticvn) {
+        if (!supportsBuff) {
             config.setBuffEnabled(false);
         } else {
             if (req.getBuffEnabled() != null) {
@@ -357,6 +383,14 @@ public class SupplierAdminService {
                         .build();
             }
             res = roboticvnApiClient.getBalanceWithPlainKey(baseUrl, plainKey, timeoutMs);
+        } else if (PROVIDER_QUANGTRUC.equalsIgnoreCase(effectiveProvider)) {
+            if (quangTrucApiClient == null) {
+                return SupplierAdminDtos.TestConnectionResponse.builder()
+                        .success(false)
+                        .message("QuangTrucApiClient chưa được cấu hình")
+                        .build();
+            }
+            res = quangTrucApiClient.getBalanceWithPlainKey(baseUrl, plainKey, timeoutMs);
         } else {
             res = apiClient.getBalanceWithPlainKey(baseUrl, plainKey, timeoutMs);
         }
@@ -369,7 +403,7 @@ public class SupplierAdminService {
                 config.setLastUsdtVndRate(b.getUsdtVnd());
                 config.setLastRemoteUsername(b.getUsername());
                 config.setLastBalanceCheckedAt(LocalDateTime.now());
-                if (!PROVIDER_ROBOTICVN.equalsIgnoreCase(effectiveProvider) && Boolean.TRUE.equals(config.getBuffEnabled())) {
+                if (PROVIDER_TUNVNMMO.equalsIgnoreCase(effectiveProvider) && Boolean.TRUE.equals(config.getBuffEnabled())) {
                     BigDecimal buffUnitCost = syncService.probeBuffUnitCostVnd(config);
                     if (buffUnitCost != null && buffUnitCost.signum() > 0) {
                         config.setBuffUnitCostVnd(buffUnitCost);
@@ -415,6 +449,9 @@ public class SupplierAdminService {
 
         if (PROVIDER_ROBOTICVN.equalsIgnoreCase(config.getProviderType())) {
             return getRoboticvnRemoteProducts(config, refresh);
+        }
+        if (PROVIDER_QUANGTRUC.equalsIgnoreCase(config.getProviderType())) {
+            return getQuangTrucRemoteProducts(config);
         }
 
         SupplierApiClient.HttpCallResult<SupplierApiDtos.ProductsResponse> res = apiClient.getProducts(config);
@@ -514,6 +551,69 @@ public class SupplierAdminService {
         return views;
     }
 
+    private List<SupplierAdminDtos.RemoteProductView> getQuangTrucRemoteProducts(SupplierConfig config) {
+        if (quangTrucApiClient == null) {
+            throw new BusinessException("QuangTrucApiClient chưa được khởi tạo");
+        }
+        SupplierApiClient.HttpCallResult<List<SupplierApiDtos.RemoteProduct>> res =
+                quangTrucApiClient.getProductsNormalized(config);
+        if (!res.is2xx() || res.body() == null) {
+            throw new BusinessException("Không thể tải sản phẩm từ QuangTruc: "
+                    + (res.errorMessage() != null ? res.errorMessage() : "HTTP " + res.statusCode()));
+        }
+
+        Map<String, Product> linkedByKey = productRepository.findBySupplierId(config.getId()).stream()
+                .filter(p -> "EXTERNAL_API".equalsIgnoreCase(p.getDeliveryMode()) && p.resolveExternalProductKey() != null)
+                .collect(Collectors.toMap(Product::resolveExternalProductKey, Function.identity(), (a, b) -> a));
+
+        List<SupplierAdminDtos.RemoteProductView> views = new ArrayList<>();
+        for (SupplierApiDtos.RemoteProduct rp : res.body()) {
+            String key = rp.getExternalProductKey();
+            if (key == null || key.isBlank()) continue;
+            Product linked = linkedByKey.get(key);
+            BigDecimal suggestedPrice = rp.getPriceVnd() != null && rp.getPriceVnd().signum() > 0
+                    ? pricingService.calculateProductSellPrice(null, config, rp.getPriceVnd())
+                    : null;
+            views.add(SupplierAdminDtos.RemoteProductView.builder()
+                    .itemKey(key)
+                    .externalProductKey(key)
+                    .name(rp.getName())
+                    .priceVnd(rp.getPriceVnd())
+                    .priceUsdt(rp.getPriceUsdt())
+                    .stock(rp.getStock() != null ? rp.getStock() : 0)
+                    .description(rp.getDescription())
+                    .deliveryInstructions(rp.getDeliveryInstructions())
+                    .manualUpgrade(false)
+                    .suggestedSellPriceVnd(suggestedPrice)
+                    .linkedProductId(linked != null ? linked.getId() : null)
+                    .linkedProductName(linked != null ? linked.getName() : null)
+                    .linkedSellPriceVnd(linked != null ? linked.getPrice() : null)
+                    .build());
+        }
+        return views;
+    }
+
+    public QuangTrucApiDtos.CustomersResponse getQuangTrucCustomers(Long supplierId, String status, int page, int limit) {
+        SupplierConfig config = supplierConfigRepository.findById(supplierId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy nguồn hàng #" + supplierId));
+        if (!PROVIDER_QUANGTRUC.equalsIgnoreCase(config.getProviderType())) {
+            throw new BusinessException("Nguồn hàng này không hỗ trợ danh sách tài khoản gia hạn");
+        }
+        if (config.getApiKeyEncrypted() == null || config.getApiKeyEncrypted().isBlank()) {
+            throw new BusinessException("Vui lòng nhập và lưu API Key nguồn hàng trước");
+        }
+        if (quangTrucApiClient == null) {
+            throw new BusinessException("QuangTrucApiClient chưa được khởi tạo");
+        }
+        SupplierApiClient.HttpCallResult<QuangTrucApiDtos.CustomersResponse> res =
+                quangTrucApiClient.getCustomers(config, status, page, limit);
+        if (!res.is2xx() || res.body() == null || !res.body().isSuccess()) {
+            throw new BusinessException("Không thể tải danh sách tài khoản QuangTruc: "
+                    + (res.errorMessage() != null ? res.errorMessage() : "HTTP " + res.statusCode()));
+        }
+        return res.body();
+    }
+
     public SupplierAdminDtos.ImportRemoteProductsResponse importRemoteProducts(
             SupplierAdminDtos.ImportRemoteProductsRequest req) {
         return importRemoteProducts(getOrCreateDefaultConfig().getId(), req);
@@ -540,6 +640,18 @@ public class SupplierAdminService {
         if (PROVIDER_ROBOTICVN.equalsIgnoreCase(config.getProviderType())) {
             List<SupplierApiDtos.RemoteProduct> catalog = loadRoboticvnCatalogCached(config, false);
             return executeInTransaction(() -> persistImportedRoboticvnProducts(config, req, requestedKeys, catalog));
+        }
+        if (PROVIDER_QUANGTRUC.equalsIgnoreCase(config.getProviderType())) {
+            if (quangTrucApiClient == null) {
+                throw new BusinessException("QuangTrucApiClient chưa được khởi tạo");
+            }
+            SupplierApiClient.HttpCallResult<List<SupplierApiDtos.RemoteProduct>> res =
+                    quangTrucApiClient.getProductsNormalized(config);
+            if (!res.is2xx() || res.body() == null) {
+                throw new BusinessException("Không thể tải danh sách sản phẩm QuangTruc: " + res.errorMessage());
+            }
+            List<SupplierApiDtos.RemoteProduct> qtProducts = res.body();
+            return executeInTransaction(() -> persistImportedQuangTrucProducts(config, req, requestedKeys, qtProducts));
         }
 
         SupplierApiClient.HttpCallResult<SupplierApiDtos.ProductsResponse> res = apiClient.getProducts(config);
@@ -621,6 +733,78 @@ public class SupplierAdminService {
                     .stockCount(remote.getStock() != null ? Math.max(0, remote.getStock()) : 0)
                     .lastStockSyncedAt(now)
                     .accountFormat("Thông tin tài khoản")
+                    .displayType("RAW")
+                    .isActive(req.getIsActive() != null ? req.getIsActive() : true)
+                    .attributes(attributes)
+                    .build();
+
+            BigDecimal sellPrice = pricingService.calculateProductSellPrice(product, config, remote.getPriceVnd());
+            if (sellPrice == null || sellPrice.signum() <= 0) {
+                sellPrice = new BigDecimal("1000");
+            }
+            product.setPrice(sellPrice);
+
+            productRepository.save(product);
+            imported++;
+            importedNames.add(product.getName());
+        }
+
+        return SupplierAdminDtos.ImportRemoteProductsResponse.builder()
+                .importedCount(imported)
+                .skippedCount(skipped)
+                .importedNames(importedNames)
+                .build();
+    }
+
+    private SupplierAdminDtos.ImportRemoteProductsResponse persistImportedQuangTrucProducts(
+            SupplierConfig config,
+            SupplierAdminDtos.ImportRemoteProductsRequest req,
+            List<String> requestedKeys,
+            List<SupplierApiDtos.RemoteProduct> remoteProducts) {
+        Category category = resolveTargetCategory(req.getCategoryId());
+        Map<String, SupplierApiDtos.RemoteProduct> remoteByKey = remoteProducts.stream()
+                .filter(p -> p.getExternalProductKey() != null && !p.getExternalProductKey().isBlank())
+                .collect(Collectors.toMap(SupplierApiDtos.RemoteProduct::getExternalProductKey, Function.identity(), (a, b) -> a));
+
+        int imported = 0;
+        int skipped = 0;
+        List<String> importedNames = new ArrayList<>();
+        LocalDateTime now = LocalDateTime.now();
+        String pricingMode = (req.getPricingMode() != null && !req.getPricingMode().isBlank())
+                ? req.getPricingMode().trim().toUpperCase(Locale.ROOT)
+                : "INHERIT_SUPPLIER";
+
+        for (String serviceKey : requestedKeys) {
+            SupplierApiDtos.RemoteProduct remote = remoteByKey.get(serviceKey);
+            if (remote == null) {
+                skipped++;
+                continue;
+            }
+            if (productRepository.findBySupplierIdAndExternalProductKey(config.getId(), serviceKey).isPresent()) {
+                skipped++;
+                continue;
+            }
+
+            Map<String, String> attributes = new HashMap<>();
+            if (remote.getDeliveryInstructions() != null && !remote.getDeliveryInstructions().isBlank()) {
+                attributes.put("Hướng dẫn sử dụng", remote.getDeliveryInstructions().trim());
+            }
+
+            Product product = Product.builder()
+                    .category(category)
+                    .name(remote.getName() != null ? remote.getName().trim() : serviceKey)
+                    .slug(generateUniqueSlug(remote.getName(), serviceKey))
+                    .description(remote.getDescription())
+                    .deliveryMode("EXTERNAL_API")
+                    .supplierId(config.getId())
+                    .externalProductKey(serviceKey)
+                    .pricingMode(pricingMode)
+                    .markupValue(req.getMarkupValue())
+                    .minProfit(req.getMinProfit())
+                    .supplierCostPrice(remote.getPriceVnd())
+                    .stockCount(remote.getStock() != null ? Math.max(0, remote.getStock()) : 0)
+                    .lastStockSyncedAt(now)
+                    .accountFormat("Email mời")
                     .displayType("RAW")
                     .isActive(req.getIsActive() != null ? req.getIsActive() : true)
                     .attributes(attributes)
@@ -770,13 +954,19 @@ public class SupplierAdminService {
     private static String resolveProviderType(String rawType, String rawBaseUrl) {
         if (rawType != null && !rawType.isBlank()) {
             String upper = rawType.trim().toUpperCase(Locale.ROOT);
-            if (PROVIDER_ROBOTICVN.equals(upper) || PROVIDER_TUNVNMMO.equals(upper)) {
+            if (PROVIDER_ROBOTICVN.equals(upper) || PROVIDER_TUNVNMMO.equals(upper) || PROVIDER_QUANGTRUC.equals(upper)) {
                 return upper;
             }
-            throw new BusinessException("Loại nguồn API không được hỗ trợ: " + rawType + " (chỉ hỗ trợ TUNVNMMO, ROBOTICVN)");
+            throw new BusinessException("Loại nguồn API không được hỗ trợ: " + rawType + " (chỉ hỗ trợ TUNVNMMO, ROBOTICVN, QUANGTRUC)");
         }
-        if (rawBaseUrl != null && rawBaseUrl.toLowerCase(Locale.ROOT).contains("roboticvn")) {
-            return PROVIDER_ROBOTICVN;
+        if (rawBaseUrl != null) {
+            String lower = rawBaseUrl.toLowerCase(Locale.ROOT);
+            if (lower.contains("roboticvn")) {
+                return PROVIDER_ROBOTICVN;
+            }
+            if (lower.contains("quangtruc")) {
+                return PROVIDER_QUANGTRUC;
+            }
         }
         return PROVIDER_TUNVNMMO;
     }

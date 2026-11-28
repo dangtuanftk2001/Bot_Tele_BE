@@ -2,8 +2,10 @@ package com.botshop.supplier.service;
 
 import com.botshop.bot.BotMessageSender;
 import com.botshop.bot.MenuBuilder;
+import com.botshop.supplier.client.QuangTrucApiClient;
 import com.botshop.supplier.client.RoboticvnApiClient;
 import com.botshop.supplier.client.SupplierApiClient;
+import com.botshop.supplier.dto.QuangTrucApiDtos;
 import com.botshop.supplier.dto.RoboticvnApiDtos;
 import com.botshop.supplier.dto.SupplierApiDtos;
 import com.botshop.supplier.entity.SupplierConfig;
@@ -28,6 +30,7 @@ public class SupplierFulfillmentWorker {
     private final SupplierSyncService supplierSyncService;
     private final BotMessageSender messageSender;
     private final RoboticvnApiClient roboticvnApiClient;
+    private final QuangTrucApiClient quangTrucApiClient;
 
     public SupplierFulfillmentWorker(SupplierFulfillmentTxService txService,
                                      SupplierConfigRepository supplierConfigRepository,
@@ -35,7 +38,17 @@ public class SupplierFulfillmentWorker {
                                      SupplierPricingService pricingService,
                                      SupplierSyncService supplierSyncService,
                                      BotMessageSender messageSender) {
-        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, null);
+        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, null, null);
+    }
+
+    public SupplierFulfillmentWorker(SupplierFulfillmentTxService txService,
+                                     SupplierConfigRepository supplierConfigRepository,
+                                     SupplierApiClient apiClient,
+                                     SupplierPricingService pricingService,
+                                     SupplierSyncService supplierSyncService,
+                                     BotMessageSender messageSender,
+                                     RoboticvnApiClient roboticvnApiClient) {
+        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, roboticvnApiClient, null);
     }
 
     @Autowired
@@ -45,7 +58,8 @@ public class SupplierFulfillmentWorker {
                                      SupplierPricingService pricingService,
                                      SupplierSyncService supplierSyncService,
                                      BotMessageSender messageSender,
-                                     @Autowired(required = false) RoboticvnApiClient roboticvnApiClient) {
+                                     @Autowired(required = false) RoboticvnApiClient roboticvnApiClient,
+                                     @Autowired(required = false) QuangTrucApiClient quangTrucApiClient) {
         this.txService = txService;
         this.supplierConfigRepository = supplierConfigRepository;
         this.apiClient = apiClient;
@@ -53,6 +67,7 @@ public class SupplierFulfillmentWorker {
         this.supplierSyncService = supplierSyncService;
         this.messageSender = messageSender;
         this.roboticvnApiClient = roboticvnApiClient;
+        this.quangTrucApiClient = quangTrucApiClient;
     }
 
     @Scheduled(fixedDelay = 3000)
@@ -76,6 +91,8 @@ public class SupplierFulfillmentWorker {
 
                 if ("BUFF_TOKEN".equalsIgnoreCase(job.fulfillmentType())) {
                     handleBuffTokenJob(job, supplier);
+                } else if ("RENEW_ACCOUNT".equalsIgnoreCase(job.fulfillmentType())) {
+                    handleQuangTrucRenewJob(job, supplier);
                 } else {
                     handleBuyProductJob(job, supplier);
                 }
@@ -92,6 +109,10 @@ public class SupplierFulfillmentWorker {
     private void handleBuyProductJob(SupplierFulfillmentTxService.ClaimedJob job, SupplierConfig supplier) {
         if (RoboticvnApiClient.PROVIDER_TYPE.equalsIgnoreCase(supplier.getProviderType())) {
             handleRoboticvnBuyProductJob(job, supplier);
+            return;
+        }
+        if (QuangTrucApiClient.PROVIDER_TYPE.equalsIgnoreCase(supplier.getProviderType())) {
+            handleQuangTrucBuyProductJob(job, supplier);
             return;
         }
         if (job.externalProductId() == null || job.quantity() == null || job.quantity() <= 0) {
@@ -379,6 +400,240 @@ public class SupplierFulfillmentWorker {
         }
 
         txService.completeProductFulfillment(job, normalized, rawResponse);
+    }
+
+    private void handleQuangTrucBuyProductJob(SupplierFulfillmentTxService.ClaimedJob job, SupplierConfig supplier) {
+        if (quangTrucApiClient == null) {
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    "QuangTrucApiClient chưa được khởi tạo", null, null);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        // Phase 2: Đã tạo đơn mời email bên QuangTruc -> poll GET /api/v1/orders/{id}
+        if (job.externalOrderRef() != null && !job.externalOrderRef().isBlank()) {
+            SupplierApiClient.HttpCallResult<QuangTrucApiDtos.OrderDetailResponse> detailRes =
+                    quangTrucApiClient.getOrderDetail(supplier, job.externalOrderRef());
+            if (!detailRes.is2xx() || detailRes.body() == null || !detailRes.body().isSuccess()
+                    || detailRes.body().getOrder() == null) {
+                txService.rescheduleQuangTrucPolling(job,
+                        "Poll QuangTruc GET /orders/" + job.externalOrderRef() + " lỗi: " + detailRes.errorMessage());
+                return;
+            }
+            QuangTrucApiDtos.OrderData orderData = detailRes.body().getOrder();
+            String st = orderData.getStatus() != null ? orderData.getStatus().toLowerCase() : "";
+            boolean stillRunning = "pending_payment".equals(st) || "queued".equals(st) || "processing".equals(st) || "refunding".equals(st);
+            if (!stillRunning && orderData.getDeliveries() != null) {
+                for (QuangTrucApiDtos.DeliveryEntry d : orderData.getDeliveries()) {
+                    String dst = d.getStatus() != null ? d.getStatus().toLowerCase() : "";
+                    if ("pending_payment".equals(dst) || "queued".equals(dst) || "processing".equals(dst) || "refunding".equals(dst)) {
+                        stillRunning = true;
+                        break;
+                    }
+                }
+            }
+            if (stillRunning) {
+                txService.rescheduleQuangTrucPolling(job, null);
+                return;
+            }
+            BigDecimal actualCost = job.actualCostVnd() != null ? job.actualCostVnd() : orderData.getAmountVnd();
+            SupplierFulfillmentTxService.RefundOutcome refund =
+                    txService.completeQuangTrucOrderDone(job, orderData, actualCost, detailRes.rawBody());
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        // Phase 1: Kiểm tra email + tồn kho/giá nóng trước khi gọi POST /api/v1/orders
+        String serviceId = job.externalProductKey();
+        List<String> emails = QuangTrucApiClient.splitStoredEmails(job.inviteEmails());
+        if (serviceId == null || serviceId.isBlank() || emails.isEmpty()) {
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    "Thiếu service_id hoặc danh sách email mời cho đơn QuangTruc " + job.orderCode(), null, null);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        SupplierApiDtos.RemoteProduct remote = supplierSyncService.fetchQuangTrucRemoteProduct(supplier, serviceId, true);
+        if (remote == null) {
+            if (job.attemptCount() < 2) {
+                txService.scheduleRetry(job, 4, "Không lấy được danh sách dịch vụ từ QuangTruc");
+                return;
+            }
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    "Không tìm thấy dịch vụ QuangTruc \"" + serviceId + "\" hoặc API không phản hồi", null, null);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        int liveStock = remote.getStock() != null ? remote.getStock() : 0;
+        if (liveStock < emails.size()) {
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    String.format("QuangTruc dịch vụ %s chỉ còn %d/%d ghế khả dụng", serviceId, liveStock, emails.size()),
+                    null, remote);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        BigDecimal liveTotalCost = remote.getPriceVnd() != null
+                ? remote.getPriceVnd().multiply(BigDecimal.valueOf(emails.size()))
+                : null;
+        if (pricingService.isPriceIncreaseBlocked(supplier, liveTotalCost, job.expectedMaxCostVnd(), job.soldTotalVnd())) {
+            String adminDetail = String.format(
+                    "Giá nguồn QuangTruc \"%s\" vừa tăng! Giá vốn dự kiến: %,dđ → Giá mới: %,dđ (Giá bán đơn: %,dđ). Đã chặn mua & cập nhật lại giá.",
+                    remote.getName(),
+                    job.expectedMaxCostVnd() != null ? job.expectedMaxCostVnd().longValue() : 0L,
+                    liveTotalCost != null ? liveTotalCost.longValue() : 0L,
+                    job.soldTotalVnd() != null ? job.soldTotalVnd().longValue() : 0L);
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    adminDetail, null, remote);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        // Gọi POST /api/v1/orders kèm idempotency_key theo mã đơn (retry an toàn không mua trùng)
+        SupplierApiClient.HttpCallResult<QuangTrucApiDtos.CreateOrderResponse> createRes =
+                quangTrucApiClient.createOrder(supplier, serviceId, emails, job.orderCode());
+
+        if (createRes.transportUncertain() || createRes.statusCode() == 429 || createRes.statusCode() == 503) {
+            if (job.attemptCount() < 3) {
+                txService.scheduleRetry(job, 4,
+                        "QuangTruc POST /orders tạm lỗi (" + (createRes.errorMessage() != null ? createRes.errorMessage() : "HTTP " + createRes.statusCode())
+                                + "), tự thử lại cùng idempotency_key");
+                return;
+            }
+            if (!createRes.transportUncertain()) {
+                // OpenAPI 429 / 503 đảm bảo chưa trừ ví nguồn -> tự hoàn ví khách an toàn
+                SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                        job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                        "QuangTruc POST /api/v1/orders báo HTTP " + createRes.statusCode()
+                                + " sau 3 lần thử (" + createRes.errorMessage() + ")",
+                        createRes.rawBody(), remote);
+                notifyAfterRefund(refund);
+                return;
+            }
+            String alert = txService.markReviewRequired(
+                    job,
+                    "QuangTruc POST /orders gặp lỗi kết nối không chắc chắn sau 3 lần thử (" + createRes.errorMessage()
+                            + "). Kiểm tra GET /api/v1/orders bên QuangTruc trước khi xử lý.",
+                    null, createRes.rawBody());
+            if (alert != null) {
+                supplierSyncService.sendAdminTelegramAlert("⚠️ *CẦN KIỂM TRA ĐƠN QUANGTRUC*\n\n" + alert);
+            }
+            return;
+        }
+
+        if (createRes.is2xx() && createRes.body() != null && createRes.body().isSuccess()
+                && createRes.body().getOrderId() != null && !createRes.body().getOrderId().isBlank()) {
+            QuangTrucApiDtos.CreateOrderResponse body = createRes.body();
+            BigDecimal actualCost = body.getTotalCostVnd() != null ? body.getTotalCostVnd() : liveTotalCost;
+            if (body.getNewBalanceVnd() != null) {
+                supplierSyncService.updateCachedBalance(job.supplierId(), body.getNewBalanceVnd());
+            }
+            txService.transitionProductDeliveryToPolling(job, body.getOrderId().trim(), actualCost, createRes.rawBody());
+            return;
+        }
+
+        String supplierErr = createRes.errorMessage() != null ? createRes.errorMessage() : ("HTTP " + createRes.statusCode());
+        SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                "QuangTruc POST /api/v1/orders từ chối (HTTP " + createRes.statusCode() + "): " + supplierErr,
+                createRes.rawBody(), remote);
+        notifyAfterRefund(refund);
+    }
+
+    private void handleQuangTrucRenewJob(SupplierFulfillmentTxService.ClaimedJob job, SupplierConfig supplier) {
+        if (quangTrucApiClient == null) {
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    "QuangTrucApiClient chưa được khởi tạo", null, null);
+            notifyAfterRefund(refund);
+            return;
+        }
+        int months = job.renewMonths() != null ? job.renewMonths() : 1;
+        if (!QuangTrucApiClient.ALLOWED_RENEW_MONTHS.contains(months)
+                || ((job.renewTargetOrderRef() == null || job.renewTargetOrderRef().isBlank())
+                    && (job.inviteEmails() == null || job.inviteEmails().isBlank()))) {
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    "Thông tin gia hạn QuangTruc không hợp lệ cho đơn " + job.orderCode(), null, null);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        String serviceId = job.externalProductKey() != null && !job.externalProductKey().isBlank()
+                ? job.externalProductKey()
+                : "chatgpt_slot";
+        BigDecimal liveCostVnd = job.expectedMaxCostVnd();
+        SupplierApiDtos.RemoteProduct remote = supplierSyncService.fetchQuangTrucRemoteProduct(supplier, serviceId, true);
+        if (remote != null && remote.getPriceVnd() != null && remote.getPriceVnd().signum() > 0) {
+            liveCostVnd = remote.getPriceVnd().multiply(BigDecimal.valueOf(months));
+            if (pricingService.isPriceIncreaseBlocked(supplier, liveCostVnd, job.expectedMaxCostVnd(), job.soldTotalVnd())) {
+                String adminDetail = String.format(
+                        "Giá gia hạn QuangTruc (%d tháng) vừa tăng! Dự kiến: %,dđ → Mới: %,dđ (Giá thu khách: %,dđ). Đã chặn & hoàn tiền.",
+                        months,
+                        job.expectedMaxCostVnd() != null ? job.expectedMaxCostVnd().longValue() : 0L,
+                        liveCostVnd.longValue(),
+                        job.soldTotalVnd() != null ? job.soldTotalVnd().longValue() : 0L);
+                SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                        job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                        adminDetail, null, remote);
+                notifyAfterRefund(refund);
+                return;
+            }
+        }
+
+        SupplierApiClient.HttpCallResult<QuangTrucApiDtos.RenewResponse> renewRes =
+                quangTrucApiClient.renewAccount(supplier, job.renewTargetOrderRef(), job.inviteEmails(), months, job.orderCode());
+
+        String errCode = renewRes.body() != null ? renewRes.body().getCode() : null;
+        boolean transientRetryable = renewRes.transportUncertain()
+                || renewRes.statusCode() == 429
+                || renewRes.statusCode() == 503
+                || "renewal_in_progress".equalsIgnoreCase(errCode);
+
+        if (transientRetryable) {
+            if (job.attemptCount() < 3) {
+                txService.scheduleRetry(job, 5,
+                        "QuangTruc POST /renew tạm lỗi (" + (renewRes.errorMessage() != null ? renewRes.errorMessage() : "HTTP " + renewRes.statusCode())
+                                + "), tự thử lại cùng idempotency_key");
+                return;
+            }
+            if (!renewRes.transportUncertain() && !"renewal_in_progress".equalsIgnoreCase(errCode)) {
+                SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                        job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                        "QuangTruc POST /api/v1/renew báo HTTP " + renewRes.statusCode()
+                                + " sau 3 lần thử (" + renewRes.errorMessage() + ")",
+                        renewRes.rawBody(), remote);
+                notifyAfterRefund(refund);
+                return;
+            }
+            String alert = txService.markReviewRequired(
+                    job,
+                    "QuangTruc POST /renew gặp lỗi kết nối/đang xử lý sau 3 lần thử (" + renewRes.errorMessage()
+                            + "). Kiểm tra /api/v1/customers bên QuangTruc trước khi xử lý.",
+                    null, renewRes.rawBody());
+            if (alert != null) {
+                supplierSyncService.sendAdminTelegramAlert("⚠️ *CẦN KIỂM TRA ĐƠN GIA HẠN QUANGTRUC*\n\n" + alert);
+            }
+            return;
+        }
+
+        if (renewRes.is2xx() && renewRes.body() != null && renewRes.body().isSuccess()) {
+            txService.completeQuangTrucRenewalDone(job, renewRes.body(), liveCostVnd, renewRes.rawBody());
+            return;
+        }
+
+        String supplierErr = renewRes.errorMessage() != null ? renewRes.errorMessage() : ("HTTP " + renewRes.statusCode());
+        SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                "QuangTruc POST /api/v1/renew từ chối (HTTP " + renewRes.statusCode() + "): " + supplierErr,
+                renewRes.rawBody(), remote);
+        notifyAfterRefund(refund);
     }
 
     private void handleBuffTokenJob(SupplierFulfillmentTxService.ClaimedJob job, SupplierConfig supplier) {

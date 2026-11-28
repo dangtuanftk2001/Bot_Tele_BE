@@ -13,16 +13,19 @@ import com.botshop.order.repository.OrderRepository;
 import com.botshop.order.service.DeliveryContentBuilder;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
+import com.botshop.supplier.dto.QuangTrucApiDtos;
 import com.botshop.supplier.dto.SupplierApiDtos;
 import com.botshop.supplier.entity.SupplierConfig;
 import com.botshop.supplier.entity.SupplierFulfillmentOutbox;
+import com.botshop.supplier.entity.SupplierSeat;
 import com.botshop.supplier.repository.SupplierConfigRepository;
 import com.botshop.supplier.repository.SupplierFulfillmentOutboxRepository;
+import com.botshop.supplier.repository.SupplierSeatRepository;
 import com.botshop.voucher.service.VoucherService;
 import com.botshop.wallet.entity.WalletTransaction;
 import com.botshop.wallet.service.WalletService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,7 +40,6 @@ import static com.botshop.order.service.DeliveryContentBuilder.escapeHtml;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class SupplierFulfillmentTxService {
 
     static final int LEASE_MINUTES = 3;
@@ -66,7 +68,10 @@ public class SupplierFulfillmentTxService {
             Long customerTelegramId,
             String externalProductKey,
             String externalVariantKey,
-            BigDecimal actualCostVnd
+            BigDecimal actualCostVnd,
+            String inviteEmails,
+            String renewTargetOrderRef,
+            Integer renewMonths
     ) {
         public ClaimedJob(
                 Long outboxId,
@@ -91,7 +96,37 @@ public class SupplierFulfillmentTxService {
             this(outboxId, orderId, orderCode, supplierId, fulfillmentType, previousStatus, lockToken,
                     expectedMaxCostVnd, soldTotalVnd, externalOrderRef, attemptCount, orderItemId,
                     productId, externalProductId, quantity, buffOrdersText, buffTotalBillions,
-                    customerTelegramId, null, null, null);
+                    customerTelegramId, null, null, null, null, null, null);
+        }
+
+        public ClaimedJob(
+                Long outboxId,
+                Long orderId,
+                String orderCode,
+                Long supplierId,
+                String fulfillmentType,
+                String previousStatus,
+                String lockToken,
+                BigDecimal expectedMaxCostVnd,
+                BigDecimal soldTotalVnd,
+                String externalOrderRef,
+                int attemptCount,
+                Long orderItemId,
+                Long productId,
+                Long externalProductId,
+                Integer quantity,
+                String buffOrdersText,
+                Integer buffTotalBillions,
+                Long customerTelegramId,
+                String externalProductKey,
+                String externalVariantKey,
+                BigDecimal actualCostVnd
+        ) {
+            this(outboxId, orderId, orderCode, supplierId, fulfillmentType, previousStatus, lockToken,
+                    expectedMaxCostVnd, soldTotalVnd, externalOrderRef, attemptCount, orderItemId,
+                    productId, externalProductId, quantity, buffOrdersText, buffTotalBillions,
+                    customerTelegramId, externalProductKey, externalVariantKey, actualCostVnd,
+                    null, null, null);
         }
     }
 
@@ -120,6 +155,56 @@ public class SupplierFulfillmentTxService {
     private final NotificationService notificationService;
     private final DeliveryContentBuilder deliveryContentBuilder;
     private final SupplierSyncService supplierSyncService;
+    private final SupplierSeatRepository supplierSeatRepository;
+
+    public SupplierFulfillmentTxService(SupplierFulfillmentOutboxRepository fulfillmentRepository,
+                                        SupplierConfigRepository supplierConfigRepository,
+                                        OrderRepository orderRepository,
+                                        OrderItemRepository orderItemRepository,
+                                        ProductRepository productRepository,
+                                        AccountRepository accountRepository,
+                                        DeliveryOutboxRepository deliveryOutboxRepository,
+                                        WalletService walletService,
+                                        VoucherService voucherService,
+                                        TelegramCustomerRepository customerRepository,
+                                        NotificationService notificationService,
+                                        DeliveryContentBuilder deliveryContentBuilder,
+                                        SupplierSyncService supplierSyncService) {
+        this(fulfillmentRepository, supplierConfigRepository, orderRepository, orderItemRepository,
+                productRepository, accountRepository, deliveryOutboxRepository, walletService, voucherService,
+                customerRepository, notificationService, deliveryContentBuilder, supplierSyncService, null);
+    }
+
+    @Autowired
+    public SupplierFulfillmentTxService(SupplierFulfillmentOutboxRepository fulfillmentRepository,
+                                        SupplierConfigRepository supplierConfigRepository,
+                                        OrderRepository orderRepository,
+                                        OrderItemRepository orderItemRepository,
+                                        ProductRepository productRepository,
+                                        AccountRepository accountRepository,
+                                        DeliveryOutboxRepository deliveryOutboxRepository,
+                                        WalletService walletService,
+                                        VoucherService voucherService,
+                                        TelegramCustomerRepository customerRepository,
+                                        NotificationService notificationService,
+                                        DeliveryContentBuilder deliveryContentBuilder,
+                                        SupplierSyncService supplierSyncService,
+                                        @Autowired(required = false) SupplierSeatRepository supplierSeatRepository) {
+        this.fulfillmentRepository = fulfillmentRepository;
+        this.supplierConfigRepository = supplierConfigRepository;
+        this.orderRepository = orderRepository;
+        this.orderItemRepository = orderItemRepository;
+        this.productRepository = productRepository;
+        this.accountRepository = accountRepository;
+        this.deliveryOutboxRepository = deliveryOutboxRepository;
+        this.walletService = walletService;
+        this.voucherService = voucherService;
+        this.customerRepository = customerRepository;
+        this.notificationService = notificationService;
+        this.deliveryContentBuilder = deliveryContentBuilder;
+        this.supplierSyncService = supplierSyncService;
+        this.supplierSeatRepository = supplierSeatRepository;
+    }
 
     @Transactional
     public List<ClaimedJob> claimBatch(String lockToken) {
@@ -169,7 +254,7 @@ public class SupplierFulfillmentTxService {
             String externalProductKey = null;
             String externalVariantKey = null;
             Integer quantity = null;
-            if ("BUY_PRODUCT".equals(outbox.getFulfillmentType())) {
+            if ("BUY_PRODUCT".equals(outbox.getFulfillmentType()) || "RENEW_ACCOUNT".equals(outbox.getFulfillmentType())) {
                 List<OrderItem> items = orderItemRepository.findByOrderIdOrderByIdAsc(order.getId());
                 if (!items.isEmpty()) {
                     OrderItem first = items.get(0);
@@ -214,7 +299,10 @@ public class SupplierFulfillmentTxService {
                     customerTgId,
                     externalProductKey,
                     externalVariantKey,
-                    outbox.getActualCostVnd()
+                    outbox.getActualCostVnd(),
+                    order.getInviteEmails(),
+                    order.getRenewTargetOrderRef(),
+                    order.getRenewMonths()
             ));
         }
         return jobs;
@@ -356,6 +444,328 @@ public class SupplierFulfillmentTxService {
         outbox.setLockToken(null);
         outbox.setLockedUntil(null);
         fulfillmentRepository.save(outbox);
+    }
+
+    @Transactional
+    public void rescheduleQuangTrucPolling(ClaimedJob job, String errorNote) {
+        SupplierFulfillmentOutbox outbox = lockOwnedOutbox(job.outboxId(), job.lockToken());
+        if (outbox == null) return;
+
+        int nextCount = (outbox.getAttemptCount() != null ? outbox.getAttemptCount() : 0) + 1;
+        if (nextCount >= 60) { // ~5 phút (QuangTruc ~15s/email, tối đa 20 email)
+            markReviewRequiredLocked(outbox, job.orderId(),
+                    "Đơn mời email QuangTruc (" + outbox.getExternalOrderRef()
+                            + ") quá thời gian chờ hoàn tất sau 60 lần kiểm tra. Vui lòng kiểm tra /api/v1/orders trên nguồn!",
+                    null);
+            return;
+        }
+        outbox.setStatus("POLLING");
+        outbox.setAttemptCount(nextCount);
+        if (errorNote != null) {
+            outbox.setLastError(truncate(errorNote, 2000));
+        }
+        outbox.setNextAttemptAt(LocalDateTime.now().plusSeconds(5));
+        outbox.setLockToken(null);
+        outbox.setLockedUntil(null);
+        fulfillmentRepository.save(outbox);
+    }
+
+    @Transactional
+    public RefundOutcome completeQuangTrucOrderDone(ClaimedJob job,
+                                                   QuangTrucApiDtos.OrderData orderData,
+                                                   BigDecimal actualCostVnd,
+                                                   String rawResponse) {
+        SupplierFulfillmentOutbox outbox = lockOwnedOutbox(job.outboxId(), job.lockToken());
+        if (outbox == null) return null;
+
+        OrderTable order = orderRepository.findByIdForUpdate(job.orderId()).orElse(null);
+        if (order == null) return null;
+
+        OrderItem item = job.orderItemId() != null ? orderItemRepository.findById(job.orderItemId()).orElse(null) : null;
+        Product product = item != null ? item.getProduct() : null;
+        Long customerTgId = resolveCustomerTelegramId(order);
+
+        String status = orderData.getStatus() != null ? orderData.getStatus().toLowerCase() : "";
+        if ("failed".equals(status)) {
+            markReviewRequiredLocked(outbox, order.getId(),
+                    "Đơn mời email QuangTruc (" + orderData.getOrderId() + ") báo trạng thái failed cần đối soát tay với nguồn.",
+                    rawResponse);
+            return null;
+        }
+
+        List<QuangTrucApiDtos.DeliveryEntry> deliveries = orderData.getDeliveries() != null
+                ? orderData.getDeliveries()
+                : List.of();
+        int deliveredCount = 0;
+        int failedCount = 0;
+        for (QuangTrucApiDtos.DeliveryEntry d : deliveries) {
+            String dst = d.getStatus() != null ? d.getStatus().toLowerCase() : "";
+            if ("delivered".equals(dst)) {
+                deliveredCount++;
+            } else {
+                failedCount++;
+            }
+        }
+        int totalEntries = deliveries.size();
+        if (totalEntries == 0) {
+            if ("delivered".equals(status)) {
+                deliveredCount = job.quantity() != null ? job.quantity() : 1;
+                totalEntries = deliveredCount;
+            } else if ("refunded".equals(status) || "cancelled".equals(status)) {
+                failedCount = job.quantity() != null ? job.quantity() : 1;
+                totalEntries = failedCount;
+            }
+        }
+
+        // Toàn bộ email đều thất bại/hoàn tiền -> hoàn 100% vào ví khách
+        if (deliveredCount == 0 && (failedCount > 0 || "refunded".equals(status) || "cancelled".equals(status))) {
+            String detail = "QuangTruc không mời được email nào (order_id=" + orderData.getOrderId() + ", status=" + status + ")";
+            return refundOrderLocked(outbox, order, CUSTOMER_SUPPLIER_ERROR_REASON, detail, rawResponse, null);
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        // Lưu từng ghế đã mời thành công vào supplier_seat (để khách bấm gia hạn 1/3/6 tháng) & Account SOLD
+        for (QuangTrucApiDtos.DeliveryEntry d : deliveries) {
+            String dst = d.getStatus() != null ? d.getStatus().toLowerCase() : "";
+            if (!"delivered".equals(dst)) continue;
+            String remoteId = d.getCurrentOrderId() != null && !d.getCurrentOrderId().isBlank()
+                    ? d.getCurrentOrderId().trim()
+                    : (d.getOrderId() != null ? d.getOrderId().trim() : orderData.getOrderId());
+            String email = d.getEmail() != null ? d.getEmail().trim().toLowerCase() : "";
+            if (supplierSeatRepository != null && customerTgId != null && remoteId != null && !remoteId.isBlank() && !email.isBlank()) {
+                SupplierSeat seat = supplierSeatRepository.findBySupplierIdAndRemoteOrderId(job.supplierId(), remoteId)
+                        .orElseGet(() -> SupplierSeat.builder()
+                                .supplierId(job.supplierId())
+                                .remoteOrderId(remoteId)
+                                .build());
+                seat.setProductId(job.productId());
+                seat.setLocalOrderId(order.getId());
+                seat.setCustomerTelegramId(customerTgId);
+                seat.setEmail(email);
+                seat.setStatus("active");
+                seat.setExpiresAt(d.getExpiresAt());
+                supplierSeatRepository.save(seat);
+            }
+            if (product != null && item != null) {
+                String summaryLine = email + (d.getExpiresAt() != null ? (" | HSD: " + d.getExpiresAt()) : "");
+                Account acc = Account.builder()
+                        .product(product)
+                        .accountData(List.of(summaryLine))
+                        .credentialFingerprint(null)
+                        .status("SOLD")
+                        .orderItem(item)
+                        .importSource("EXTERNAL_API")
+                        .soldAt(now)
+                        .build();
+                accountRepository.save(acc);
+            }
+        }
+
+        BigDecimal partialRefund = BigDecimal.ZERO;
+        if (failedCount > 0 && totalEntries > 0 && customerTgId != null
+                && order.getTotalAmount() != null && order.getTotalAmount().signum() > 0) {
+            partialRefund = order.getTotalAmount()
+                    .multiply(BigDecimal.valueOf(failedCount))
+                    .divide(BigDecimal.valueOf(totalEntries), 0, RoundingMode.CEILING);
+            if (partialRefund.compareTo(order.getTotalAmount()) > 0) {
+                partialRefund = order.getTotalAmount();
+            }
+            if (partialRefund.signum() > 0) {
+                walletService.refundToWallet(
+                        customerTgId,
+                        partialRefund,
+                        order,
+                        "PARTIAL_REFUND_QT_" + order.getId(),
+                        "Hoàn tiền email mời thất bại đơn " + order.getOrderCode() + " (" + failedCount + "/" + totalEntries + " email)"
+                );
+                decreaseCustomerSpent(customerTgId, partialRefund);
+                appendAdminNote(order, String.format(
+                        "[MỜI LỖI 1 PHẦN] Thành công %d/%d email. Đã tự hoàn %,dđ vào ví khách.",
+                        deliveredCount, totalEntries, partialRefund.longValue()));
+                notificationService.createNotification(
+                        "Đơn QuangTruc giao một phần",
+                        String.format("Đơn %s (remote %s): %d thành công, %d thất bại. Đã tự hoàn %,dđ vào ví khách.",
+                                order.getOrderCode(), orderData.getOrderId(), deliveredCount, failedCount, partialRefund.longValue()),
+                        "SUPPLIER",
+                        order.getOrderCode()
+                );
+            }
+        }
+
+        BigDecimal effectiveCost = actualCostVnd != null ? actualCostVnd : orderData.getAmountVnd();
+        if (effectiveCost != null && failedCount > 0 && totalEntries > 0) {
+            // Nguồn tự hoàn phần email lỗi nên giá vốn thực tế tỷ lệ theo số email thành công
+            effectiveCost = effectiveCost.multiply(BigDecimal.valueOf(deliveredCount))
+                    .divide(BigDecimal.valueOf(totalEntries), 0, RoundingMode.HALF_UP);
+        }
+
+        order.setExternalOrderRef(orderData.getOrderId());
+        if (effectiveCost != null) {
+            order.setSupplierCostTotal(effectiveCost);
+            order.setCostTotal(effectiveCost);
+            if (item != null) {
+                item.setCostTotal(effectiveCost);
+                orderItemRepository.save(item);
+            }
+        }
+        order.setStatus("DELIVERY_PENDING");
+        orderRepository.save(order);
+
+        StringBuilder html = new StringBuilder();
+        html.append("📧 <b>KẾT QUẢ GỬI LỜI MỜI CHATGPT BUSINESS</b>\n\n");
+        html.append(deliveryContentBuilder.orderHeader(order));
+        if (!deliveries.isEmpty()) {
+            for (QuangTrucApiDtos.DeliveryEntry d : deliveries) {
+                boolean ok = "delivered".equalsIgnoreCase(d.getStatus());
+                html.append(ok ? "✅ " : "❌ ")
+                        .append("<code>").append(escapeHtml(d.getEmail() != null ? d.getEmail() : "")).append("</code>");
+                if (ok) {
+                    html.append(" — Đã gửi lời mời");
+                    if (d.getExpiresAt() != null && !d.getExpiresAt().isBlank()) {
+                        html.append(" (HSD: <b>").append(escapeHtml(d.getExpiresAt())).append("</b>)");
+                    }
+                } else {
+                    html.append(" — Thất bại");
+                    if (d.getError() != null && !d.getError().isBlank()) {
+                        html.append(" (<i>").append(escapeHtml(d.getError())).append("</i>)");
+                    }
+                }
+                html.append("\n");
+            }
+        } else if (order.getInviteEmails() != null) {
+            html.append("✅ Đã gửi lời mời tới: <code>").append(escapeHtml(order.getInviteEmails())).append("</code>\n");
+        }
+        html.append("\n📌 <b>Hướng dẫn:</b> Vui lòng kiểm tra hộp thư đến (và mục Spam/Quảng cáo) của email trên để bấm <b>Chấp nhận lời mời</b> vào Workspace ChatGPT Business.\n");
+        html.append("🔄 <i>Gần hết hạn bạn có thể bấm nút Gia hạn trực tiếp trên Bot để cộng thêm 1/3/6 tháng!</i>\n");
+        if (partialRefund.signum() > 0) {
+            html.append("\n💰 <b>Hoàn tiền phần lỗi:</b> +")
+                    .append(String.format("%,d", partialRefund.longValue()))
+                    .append("đ đã được cộng vào <b>Ví Bot</b> của bạn.\n");
+        }
+
+        if (customerTgId != null) {
+            DeliveryOutbox deliveryOutbox = deliveryOutboxRepository.findByOrderId(order.getId())
+                    .orElseGet(() -> DeliveryOutbox.builder()
+                            .orderId(order.getId())
+                            .customerTelegramId(customerTgId)
+                            .credentialContent(html.toString())
+                            .status("PENDING")
+                            .build());
+            deliveryOutbox.setCredentialContent(html.toString());
+            deliveryOutbox.setStatus("PENDING");
+            deliveryOutboxRepository.save(deliveryOutbox);
+        } else {
+            order.setStatus("DELIVERY_REVIEW_REQUIRED");
+            orderRepository.save(order);
+        }
+
+        outbox.setStatus("SUCCEEDED");
+        outbox.setExternalOrderRef(orderData.getOrderId());
+        if (effectiveCost != null) {
+            outbox.setActualCostVnd(effectiveCost);
+        }
+        outbox.setRawResponse(truncate(rawResponse, 8000));
+        outbox.setLastError(null);
+        outbox.setLockToken(null);
+        outbox.setLockedUntil(null);
+        fulfillmentRepository.save(outbox);
+        return null;
+    }
+
+    @Transactional
+    public void completeQuangTrucRenewalDone(ClaimedJob job,
+                                            QuangTrucApiDtos.RenewResponse renewRes,
+                                            BigDecimal actualCostVnd,
+                                            String rawResponse) {
+        SupplierFulfillmentOutbox outbox = lockOwnedOutbox(job.outboxId(), job.lockToken());
+        if (outbox == null) return;
+
+        OrderTable order = orderRepository.findByIdForUpdate(job.orderId()).orElse(null);
+        if (order == null) return;
+
+        OrderItem item = job.orderItemId() != null ? orderItemRepository.findById(job.orderItemId()).orElse(null) : null;
+        Long customerTgId = resolveCustomerTelegramId(order);
+
+        String newRemoteId = renewRes.getOrderId() != null ? renewRes.getOrderId().trim() : null;
+        String prevRemoteId = renewRes.getPreviousOrderId() != null ? renewRes.getPreviousOrderId().trim() : job.renewTargetOrderRef();
+        String email = renewRes.getEmail() != null && !renewRes.getEmail().isBlank()
+                ? renewRes.getEmail().trim().toLowerCase()
+                : (job.inviteEmails() != null ? job.inviteEmails().trim().toLowerCase() : "");
+        int months = renewRes.getMonths() != null ? renewRes.getMonths() : (job.renewMonths() != null ? job.renewMonths() : 1);
+
+        // Cập nhật supplier_seat sang remote_order_id mới & hạn dùng mới
+        if (supplierSeatRepository != null && customerTgId != null && newRemoteId != null && !newRemoteId.isBlank()) {
+            SupplierSeat seat = (prevRemoteId != null && !prevRemoteId.isBlank()
+                    ? supplierSeatRepository.findBySupplierIdAndRemoteOrderId(job.supplierId(), prevRemoteId)
+                    : java.util.Optional.<SupplierSeat>empty())
+                    .or(() -> !email.isBlank()
+                            ? supplierSeatRepository.findFirstBySupplierIdAndEmailIgnoreCaseOrderByUpdatedAtDesc(job.supplierId(), email)
+                            : java.util.Optional.empty())
+                    .orElseGet(() -> SupplierSeat.builder()
+                            .supplierId(job.supplierId())
+                            .customerTelegramId(customerTgId)
+                            .email(email)
+                            .build());
+            seat.setProductId(job.productId());
+            seat.setLocalOrderId(order.getId());
+            seat.setCustomerTelegramId(customerTgId);
+            if (!email.isBlank()) seat.setEmail(email);
+            seat.setRemoteOrderId(newRemoteId);
+            seat.setStatus("active");
+            seat.setExpiresAt(renewRes.getExpiresAt());
+            supplierSeatRepository.save(seat);
+        }
+
+        order.setExternalOrderRef(newRemoteId);
+        if (actualCostVnd != null) {
+            order.setSupplierCostTotal(actualCostVnd);
+            order.setCostTotal(actualCostVnd);
+            if (item != null) {
+                item.setCostTotal(actualCostVnd);
+                orderItemRepository.save(item);
+            }
+        }
+        order.setStatus("DELIVERY_PENDING");
+        orderRepository.save(order);
+
+        StringBuilder html = new StringBuilder();
+        html.append("🔄 <b>GIA HẠN CHATGPT BUSINESS THÀNH CÔNG</b>\n\n");
+        html.append(deliveryContentBuilder.orderHeader(order));
+        html.append("• <b>Email:</b> <code>").append(escapeHtml(email)).append("</code>\n");
+        html.append("• <b>Gói gia hạn:</b> +<b>").append(months).append(" tháng</b>\n");
+        if (renewRes.getExpiresAt() != null && !renewRes.getExpiresAt().isBlank()) {
+            html.append("• <b>Hạn sử dụng mới:</b> <b>").append(escapeHtml(renewRes.getExpiresAt())).append("</b>\n");
+        }
+        html.append("\n✅ Tài khoản của bạn đã được cộng thêm thời hạn tự động. Cảm ơn bạn đã tin tưởng shop!");
+
+        if (customerTgId != null) {
+            DeliveryOutbox deliveryOutbox = deliveryOutboxRepository.findByOrderId(order.getId())
+                    .orElseGet(() -> DeliveryOutbox.builder()
+                            .orderId(order.getId())
+                            .customerTelegramId(customerTgId)
+                            .credentialContent(html.toString())
+                            .status("PENDING")
+                            .build());
+            deliveryOutbox.setCredentialContent(html.toString());
+            deliveryOutbox.setStatus("PENDING");
+            deliveryOutboxRepository.save(deliveryOutbox);
+        } else {
+            order.setStatus("DELIVERY_REVIEW_REQUIRED");
+            orderRepository.save(order);
+        }
+
+        outbox.setStatus("SUCCEEDED");
+        outbox.setExternalOrderRef(newRemoteId);
+        outbox.setActualCostVnd(actualCostVnd);
+        outbox.setRawResponse(truncate(rawResponse, 8000));
+        outbox.setLastError(null);
+        outbox.setLockToken(null);
+        outbox.setLockedUntil(null);
+        fulfillmentRepository.save(outbox);
+
+        if (renewRes.getNewBalanceVnd() != null) {
+            supplierSyncService.updateCachedBalance(job.supplierId(), renewRes.getNewBalanceVnd());
+        }
     }
 
     @Transactional

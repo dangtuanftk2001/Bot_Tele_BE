@@ -12,6 +12,7 @@ import com.botshop.bot.handlers.MenuBotHandler;
 import com.botshop.bot.handlers.OrderBotHandler;
 import com.botshop.bot.handlers.OrderHistoryBotHandler;
 import com.botshop.bot.handlers.ProductBotHandler;
+import com.botshop.bot.handlers.QuangTrucRenewalBotHandler;
 import com.botshop.bot.handlers.WalletBotHandler;
 import com.botshop.customer.service.CustomerService;
 
@@ -27,6 +28,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
     private final OrderHistoryBotHandler orderHistoryBotHandler;
     private final CustomerService customerService;
     private final BuffTokenBotHandler buffTokenBotHandler;
+    private final QuangTrucRenewalBotHandler quangTrucRenewalBotHandler;
 
     public BotShopTelegramBot(DefaultBotOptions options, String botToken, String botUsername,
             BotConfig botConfig, BotSessionService sessionService,
@@ -35,7 +37,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             OrderHistoryBotHandler orderHistoryBotHandler,
             CustomerService customerService) {
         this(options, botToken, botUsername, botConfig, sessionService, menuBotHandler, productBotHandler,
-                orderBotHandler, walletBotHandler, orderHistoryBotHandler, customerService, null);
+                orderBotHandler, walletBotHandler, orderHistoryBotHandler, customerService, null, null);
     }
 
     public BotShopTelegramBot(DefaultBotOptions options, String botToken, String botUsername,
@@ -45,6 +47,18 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             OrderHistoryBotHandler orderHistoryBotHandler,
             CustomerService customerService,
             BuffTokenBotHandler buffTokenBotHandler) {
+        this(options, botToken, botUsername, botConfig, sessionService, menuBotHandler, productBotHandler,
+                orderBotHandler, walletBotHandler, orderHistoryBotHandler, customerService, buffTokenBotHandler, null);
+    }
+
+    public BotShopTelegramBot(DefaultBotOptions options, String botToken, String botUsername,
+            BotConfig botConfig, BotSessionService sessionService,
+            MenuBotHandler menuBotHandler, ProductBotHandler productBotHandler,
+            OrderBotHandler orderBotHandler, WalletBotHandler walletBotHandler,
+            OrderHistoryBotHandler orderHistoryBotHandler,
+            CustomerService customerService,
+            BuffTokenBotHandler buffTokenBotHandler,
+            QuangTrucRenewalBotHandler quangTrucRenewalBotHandler) {
         super(options, botToken);
         this.botUsername = botUsername;
         this.botConfig = botConfig;
@@ -56,6 +70,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         this.orderHistoryBotHandler = orderHistoryBotHandler;
         this.customerService = customerService;
         this.buffTokenBotHandler = buffTokenBotHandler;
+        this.quangTrucRenewalBotHandler = quangTrucRenewalBotHandler;
     }
 
     @Override
@@ -191,6 +206,12 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             if (session.getState() == SessionState.AWAITING_QUANTITY) {
                 orderBotHandler.handleQuantityInput(this, chatId, messageText, session, update);
                 return;
+            } else if (session.getState() == SessionState.AWAITING_INVITE_EMAILS) {
+                orderBotHandler.handleInviteEmailsInput(this, chatId, messageText, session);
+                return;
+            } else if (session.getState() == SessionState.AWAITING_RENEW_EMAIL && quangTrucRenewalBotHandler != null) {
+                quangTrucRenewalBotHandler.handleRenewEmailInput(this, chatId, messageText, session);
+                return;
             } else if (session.getState() == SessionState.AWAITING_DEPOSIT_AMOUNT) {
                 walletBotHandler.handleDepositInput(this, chatId, messageText, session, update);
                 return;
@@ -232,6 +253,9 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
                 && buffTokenBotHandler != null) {
             sessionService.clearSession(chatId);
             buffTokenBotHandler.handleBuffRequest(this, chatId);
+        } else if (normalizedCommand.equals("/renew") && quangTrucRenewalBotHandler != null) {
+            sessionService.clearSession(chatId);
+            quangTrucRenewalBotHandler.handleRenewStartCommand(this, chatId);
         } else if (messageText.equals(MenuBotHandler.BTN_GUIDE)
                 || messageText.equals("ℹ️ Hướng dẫn")
                 || normalizedCommand.equals("/help")
@@ -326,6 +350,21 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             buffTokenBotHandler.processBuffBankPayment(this, update);
         } else if (callData.startsWith(BuffTokenBotHandler.BUFF_WALLET_PREFIX) && buffTokenBotHandler != null) {
             buffTokenBotHandler.processBuffWalletPayment(this, update);
+        } else if (callData.startsWith(QuangTrucRenewalBotHandler.RENEW_START_PREFIX) && quangTrucRenewalBotHandler != null) {
+            try {
+                long productId = Long.parseLong(callData.substring(QuangTrucRenewalBotHandler.RENEW_START_PREFIX.length()));
+                quangTrucRenewalBotHandler.handleRenewStart(this, chatId, productId, messageId);
+            } catch (NumberFormatException ignored) {}
+        } else if (callData.startsWith(QuangTrucRenewalBotHandler.RENEW_SEAT_PREFIX) && quangTrucRenewalBotHandler != null) {
+            quangTrucRenewalBotHandler.handleSeatSelected(this, chatId, messageId, callData);
+        } else if (callData.startsWith(QuangTrucRenewalBotHandler.RENEW_INPUT_PREFIX) && quangTrucRenewalBotHandler != null) {
+            quangTrucRenewalBotHandler.handleManualEmailPrompt(this, chatId, messageId, callData);
+        } else if (callData.startsWith(QuangTrucRenewalBotHandler.RENEW_MONTHS_PREFIX) && quangTrucRenewalBotHandler != null) {
+            quangTrucRenewalBotHandler.handleMonthsSelected(this, chatId, messageId, callData);
+        } else if (callData.startsWith(QuangTrucRenewalBotHandler.RENEW_WALLET_PREFIX) && quangTrucRenewalBotHandler != null) {
+            quangTrucRenewalBotHandler.processRenewWalletPayment(this, update);
+        } else if (callData.startsWith(QuangTrucRenewalBotHandler.RENEW_BANK_PREFIX) && quangTrucRenewalBotHandler != null) {
+            quangTrucRenewalBotHandler.processRenewBankPayment(this, update);
         } else if (callData.equals("PAY_CANCEL")) {
             sessionService.clearSession(chatId);
             sessionService.untrackBrowseMessageIfMatches(chatId, messageId);
@@ -364,6 +403,7 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             session.setProductId(productId);
             session.setQuantity(null);
             session.setVoucherCode(null);
+            session.setInviteEmails(null);
             session.setCheckoutNonce(null);
             sessionService.updateSession(chatId, session);
             orderBotHandler.handleQuantityInput(this, chatId, String.valueOf(quantity), session, update, messageId);

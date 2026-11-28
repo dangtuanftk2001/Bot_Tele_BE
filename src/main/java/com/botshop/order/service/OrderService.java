@@ -235,6 +235,9 @@ public class OrderService {
                 .orderType(order.getOrderType())
                 .buffOrdersText(order.getBuffOrdersText())
                 .buffTotalBillions(order.getBuffTotalBillions())
+                .inviteEmails(order.getInviteEmails())
+                .renewTargetOrderRef(order.getRenewTargetOrderRef())
+                .renewMonths(order.getRenewMonths())
                 .expectedSupplierCost(order.getExpectedSupplierCost())
                 .supplierCostTotal(order.getSupplierCostTotal())
                 .externalOrderRef(order.getExternalOrderRef())
@@ -260,7 +263,8 @@ public class OrderService {
 
         List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
         boolean isBuffToken = "BUFF_TOKEN".equalsIgnoreCase(order.getOrderType());
-        boolean isExternalApi = isBuffToken || "EXTERNAL_API".equalsIgnoreCase(order.getDeliveryMode());
+        boolean isQuangTrucRenew = "QUANGTRUC_RENEW".equalsIgnoreCase(order.getOrderType());
+        boolean isExternalApi = isBuffToken || isQuangTrucRenew || "EXTERNAL_API".equalsIgnoreCase(order.getDeliveryMode());
         boolean isAuto = "AUTO".equalsIgnoreCase(order.getDeliveryMode());
 
         if (isExternalApi) {
@@ -303,7 +307,9 @@ public class OrderService {
 
             final Long resolvedSupplierId = supplierId;
             final BigDecimal resolvedExpectedCost = expectedCost;
-            final String fulfillmentType = isBuffToken ? "BUFF_TOKEN" : "BUY_PRODUCT";
+            final String fulfillmentType = isBuffToken
+                    ? "BUFF_TOKEN"
+                    : (isQuangTrucRenew ? "RENEW_ACCOUNT" : "BUY_PRODUCT");
 
             com.botshop.supplier.entity.SupplierFulfillmentOutbox supOutbox = supplierFulfillmentOutboxRepository
                     .findByOrderId(order.getId())

@@ -109,7 +109,7 @@ public class BroadcastService {
         String productEmoji = BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
         int totalStock = resolveTotalStock(product, newStockCount);
         String safeName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : "Sản phẩm");
-        String safeDesc = sanitizeMarkdownValue(product.getDescription() != null ? product.getDescription().trim() : "");
+        String safeDesc = BotEmojiUtil.formatRichDescription(product.getDescription(), 800);
         String messageText;
 
         if (customMessage != null && !customMessage.isBlank()) {

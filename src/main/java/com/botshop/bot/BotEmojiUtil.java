@@ -21,8 +21,51 @@ public final class BotEmojiUtil {
 
     private static final Pattern CUSTOM_ID_PATTERN = Pattern.compile("^\\d{10,25}$");
     private static final Pattern SHORTCODE_PATTERN = Pattern.compile("^\\[e:(\\d{10,25})]$");
+    private static final Pattern INLINE_SHORTCODE_PATTERN = Pattern.compile("\\[e:(\\d{10,25})]");
 
     private BotEmojiUtil() {
+    }
+
+    /**
+     * Chuẩn hóa nội dung mô tả giàu định dạng (giữ nguyên shortcode custom emoji {@code [e:ID]}
+     * và định dạng Markdown như {@code *in đậm*}, {@code _in nghiêng_}) đồng thời cắt gọn an toàn
+     * theo độ dài hiển thị thực tế (mỗi {@code [e:ID]} chỉ tính là 1 ký tự hiển thị, không cắt đứt giữa thẻ).
+     */
+    public static String formatRichDescription(String raw, int maxVisibleChars) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String normalized = raw.replace("\r\n", "\n").trim();
+        if (maxVisibleChars <= 0) {
+            return normalized;
+        }
+
+        Matcher matcher = INLINE_SHORTCODE_PATTERN.matcher(normalized);
+        int cursor = 0;
+        int visibleCount = 0;
+        int cutIndex = -1;
+
+        while (cursor < normalized.length()) {
+            boolean matchedEmoji = matcher.find(cursor) && matcher.start() == cursor;
+            int tokenEnd = matchedEmoji ? matcher.end() : Character.offsetByCodePoints(normalized, cursor, 1);
+            if (visibleCount + 1 > maxVisibleChars) {
+                cutIndex = cursor;
+                break;
+            }
+            visibleCount++;
+            cursor = tokenEnd;
+        }
+
+        if (cutIndex < 0) {
+            return normalized;
+        }
+
+        String prefix = normalized.substring(0, cutIndex).stripTrailing();
+        // Tránh để lại dấu * / _ / ` bị cắt dở ngay cuối chuỗi
+        while (!prefix.isEmpty() && "*_`".indexOf(prefix.charAt(prefix.length() - 1)) >= 0) {
+            prefix = prefix.substring(0, prefix.length() - 1).stripTrailing();
+        }
+        return prefix + "...";
     }
 
     public static String normalizeStoredIcon(String raw) {

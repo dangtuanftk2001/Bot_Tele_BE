@@ -198,4 +198,15 @@ class BotEmojiUtilAndBroadcastTest {
         assertEquals("success", buyBtn.getStyle());
         assertEquals("5240228673738527951", buyBtn.getIconCustomEmojiId());
     }
+
+    @Test
+    @DisplayName("formatRichDescription giữ nguyên [e:ID] và *Markdown*, tính mỗi [e:ID] là 1 ký tự hiển thị khi cắt gọn")
+    void formatRichDescription_countsEmojiAsSingleVisibleCharAndNeverSlicesTag() {
+        String raw = "[e:6226629052124367333] *Seat*: 1M";
+        // Visible chars: [e:...] (1) + " *Seat*: 1M" (11) = 12 chars -> không cắt nếu limit = 12
+        assertEquals(raw, BotEmojiUtil.formatRichDescription(raw, 12));
+
+        // Cắt ở 1 ký tự hiển thị -> giữ nguyên nguyên vẹn thẻ [e:...] chứ không cắt đứt thành "[..."
+        assertEquals("[e:6226629052124367333]...", BotEmojiUtil.formatRichDescription(raw, 1));
+    }
 }

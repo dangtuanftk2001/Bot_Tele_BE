@@ -160,7 +160,7 @@ public class ProductBotHandler {
         }
         if (rendered.contains("{categoryDescription}")) {
             String rawDesc = category != null && category.getDescription() != null
-                    ? sanitizeMarkdownValue(category.getDescription().trim())
+                    ? com.botshop.bot.BotEmojiUtil.formatRichDescription(category.getDescription(), 1000)
                     : "";
             String descBlock = rawDesc.isEmpty()
                     ? ""
@@ -479,11 +479,8 @@ public class ProductBotHandler {
         sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE)).append(" └ Giá: **").append(priceText)
                 .append("đ** / tài khoản\n");
         if (product.getDescription() != null && !product.getDescription().isBlank()) {
-            String desc = sanitizeMarkdownValue(product.getDescription().trim());
+            String desc = com.botshop.bot.BotEmojiUtil.formatRichDescription(product.getDescription(), 1500);
             if (!desc.isEmpty()) {
-                if (desc.length() > 350) {
-                    desc = desc.substring(0, 350) + "...";
-                }
                 sb.append("\n").append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_DESCRIPTION)).append(" **Mô tả:**\n")
                         .append(desc).append("\n");
             }

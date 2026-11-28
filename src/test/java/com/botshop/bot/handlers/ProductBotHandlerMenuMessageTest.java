@@ -354,4 +354,43 @@ class ProductBotHandlerMenuMessageTest {
         verifyNoInteractions(sender);
         assertTrue(realSessionService.isTrackedBrowseMessage(12345L, 500L));
     }
+
+    @Test
+    @DisplayName("Mô tả sản phẩm chứa [e:ID] và *in đậm* được giữ nguyên trọn vẹn, không bị xóa ngoặc hay cắt cụt ở 350 ký tự")
+    void handleBuyProduct_preservesCustomEmojiShortcodesAndMarkdownInLongDescription() throws Exception {
+        String richDesc = "[e:6226629052124367333] *Seat Type*: Standard Seat\n"
+                + "[e:5956332612564815461] *Thời hạn sử dụng*: 1 tháng\n"
+                + "[e:6271396003056718047] *Bảo hành toàn bộ thời gian sử dụng*\n"
+                + "[e:6282685788450721937] *Nếu sản phẩm gặp sự cố và không thể khắc phục hoặc thay thế, số ngày chưa sử dụng sẽ được hoàn tiền.*\n"
+                + " [e:6084814192697675020] *LƯU Ý:*\n"
+                + "[e:5352599427817151172] *Vui lòng gia hạn trước khi hết hạn để tránh bị xóa khỏi Team và mất dữ liệu.*\n"
+                + "[e:5424934695785745846] *Mua nhiều slot?*\n"
+                + "Nhập mỗi email 1 dòng (hoặc dấu phẩy):\n"
+                + "user1@example.com\n"
+                + "user2@example.com\n"
+                + "[e:5956491874247118304]  *Tài khoản đang còn hạn?*\n"
+                + "BOT sẽ tự động nhận diện và cộng dồn thêm thời gian sử dụng.";
+
+        Product product = Product.builder()
+                .id(88L)
+                .name("ChatGPT Business 1M")
+                .price(new BigDecimal("150000"))
+                .description(richDesc)
+                .iconCustomEmojiId("5368324170671202286")
+                .build();
+        when(productRepository.findById(88L)).thenReturn(Optional.of(product));
+        when(productService.getAvailableStock(product)).thenReturn(10);
+        when(sessionService.getSession(12345L)).thenReturn(new com.botshop.bot.UserSession());
+
+        handler.handleBuyProduct(sender, 12345L, "BUY_88");
+
+        ArgumentCaptor<SendMessage> captor = ArgumentCaptor.forClass(SendMessage.class);
+        verify(sender).execute(captor.capture());
+
+        String text = captor.getValue().getText();
+        assertTrue(text.contains("[e:6226629052124367333] *Seat Type*: Standard Seat"));
+        assertTrue(text.contains("[e:5956491874247118304]  *Tài khoản đang còn hạn?*"));
+        assertTrue(text.contains("BOT sẽ tự động nhận diện và cộng dồn thêm thời gian sử dụng."));
+        assertTrue(!text.contains("..."));
+    }
 }

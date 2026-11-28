@@ -43,8 +43,52 @@ public class BroadcastService {
 
     @Async
     public void sendBroadcast(String messageText, String imageUrl) {
+        sendBroadcast(messageText, imageUrl, null, null);
+    }
+
+    @Async
+    public void sendBroadcast(String messageText, String imageUrl, Long productId, String buttonText) {
+        InlineKeyboardMarkup markup = buildActionButtonMarkup(productId, buttonText, false);
+        dispatchBroadcast(null, messageText, imageUrl, markup);
+    }
+
+    @Async
+    public void sendFlashSaleBroadcast(List<Long> targetTelegramIds, String messageText, String imageUrl,
+                                       Long productId, String buttonText) {
+        InlineKeyboardMarkup markup = buildActionButtonMarkup(productId, buttonText, true);
+        dispatchBroadcast(targetTelegramIds, messageText, imageUrl, markup);
+    }
+
+    private InlineKeyboardMarkup buildActionButtonMarkup(Long productId, String buttonText, boolean fallbackMenuButton) {
+        String callback = null;
+        String label = (buttonText != null && !buttonText.isBlank()) ? buttonText.trim() : null;
+        if (productId != null && productId > 0) {
+            callback = "BUY_" + productId;
+            if (label == null) {
+                label = "Mua ngay";
+            }
+        } else if (fallbackMenuButton) {
+            callback = com.botshop.bot.handlers.MenuBotHandler.START_MENU_CALLBACK;
+            if (label == null) {
+                label = "Xem danh mục ưu đãi";
+            }
+        }
+        if (callback == null) {
+            return null;
+        }
+        CustomInlineKeyboardButton btn = MenuBuilder.emojiButton(label, callback, MenuBuilder.EMOJI_BUY);
+        btn.setStyle("success");
+        InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
+        markup.setKeyboard(List.of(List.of(btn)));
+        return markup;
+    }
+
+    private void dispatchBroadcast(List<Long> targetTelegramIds, String messageText, String imageUrl,
+                                   InlineKeyboardMarkup markup) {
         log.info("Bắt đầu phát sóng thông báo...");
-        List<Long> telegramIds = customerRepository.findAllTelegramIds();
+        List<Long> telegramIds = (targetTelegramIds != null)
+                ? targetTelegramIds
+                : customerRepository.findAllTelegramIds();
         if (telegramIds == null || telegramIds.isEmpty()) {
             return;
         }
@@ -58,16 +102,30 @@ public class BroadcastService {
                 if (imageUrl != null && !imageUrl.trim().isEmpty()) {
                     SendPhoto sendPhoto = new SendPhoto();
                     sendPhoto.setChatId(String.valueOf(chatId));
-                    sendPhoto.setPhoto(new InputFile(imageUrl));
+                    sendPhoto.setPhoto(new InputFile(imageUrl.trim()));
                     sendPhoto.setCaption(messageText);
                     sendPhoto.setParseMode("Markdown");
+                    if (markup != null) {
+                        sendPhoto.setReplyMarkup(markup);
+                    }
                     result = telegramGateway.sendPhoto(sendPhoto);
+                    if (!result.isSuccess() && isMarkdownParseError(result.getErrorMessage())) {
+                        sendPhoto.setParseMode(null);
+                        result = telegramGateway.sendPhoto(sendPhoto);
+                    }
                 } else {
                     SendMessage message = new SendMessage();
                     message.setChatId(String.valueOf(chatId));
                     message.setText(messageText);
                     message.setParseMode("Markdown");
+                    if (markup != null) {
+                        message.setReplyMarkup(markup);
+                    }
                     result = telegramGateway.sendMessage(message);
+                    if (!result.isSuccess() && isMarkdownParseError(result.getErrorMessage())) {
+                        message.setParseMode(null);
+                        result = telegramGateway.sendMessage(message);
+                    }
                 }
                 if (result.isSuccess()) {
                     successCount++;

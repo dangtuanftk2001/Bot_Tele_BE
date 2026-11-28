@@ -45,6 +45,8 @@ public class VoucherUpdateRequest {
     private LocalDateTime startDate;
     private LocalDateTime endDate;
 
+    private Boolean autoApply;
+
     private List<Long> productIds;
     private List<Long> customerIds;
 }

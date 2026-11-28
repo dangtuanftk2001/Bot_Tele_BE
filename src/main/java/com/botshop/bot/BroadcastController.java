@@ -23,7 +23,11 @@ public class BroadcastController {
         }
 
         // Chạy ngầm
-        broadcastService.sendBroadcast(request.getMessage(), request.getImageUrl());
+        broadcastService.sendBroadcast(
+                request.getMessage(),
+                request.getImageUrl(),
+                request.getProductId(),
+                request.getButtonText());
         
         return ResponseEntity.ok(Map.of("message", "Đã khởi chạy tiến trình phát sóng thông báo!"));
     }

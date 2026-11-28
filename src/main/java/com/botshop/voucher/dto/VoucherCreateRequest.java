@@ -55,6 +55,8 @@ public class VoucherCreateRequest {
     private LocalDateTime startDate;
     private LocalDateTime endDate;
 
+    private Boolean autoApply;
+
     private List<Long> productIds;   // Khi scope = PRODUCTS
     private List<Long> customerIds;  // Khi target = SPECIFIC
 }

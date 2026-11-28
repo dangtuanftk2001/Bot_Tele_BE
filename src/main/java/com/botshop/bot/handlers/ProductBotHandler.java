@@ -64,18 +64,19 @@ public class ProductBotHandler {
     private final com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository;
     private final BotConfig botConfig;
     private final com.botshop.supplier.service.SupplierPricingService supplierPricingService;
+    private final com.botshop.voucher.service.VoucherService voucherService;
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
             ProductService productService, BotMessageSender messageSender, BotSessionService sessionService) {
         this(categoryRepository, productRepository, productService, messageSender, sessionService, null, null, null,
-                null);
+                null, null);
     }
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
             ProductService productService, BotMessageSender messageSender, BotSessionService sessionService,
             com.botshop.supplier.service.SupplierSyncService supplierSyncService) {
         this(categoryRepository, productRepository, productService, messageSender, sessionService, supplierSyncService,
-                null, null, null);
+                null, null, null, null);
     }
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
@@ -83,7 +84,7 @@ public class ProductBotHandler {
             com.botshop.supplier.service.SupplierSyncService supplierSyncService,
             com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository) {
         this(categoryRepository, productRepository, productService, messageSender, sessionService,
-                supplierSyncService, supplierConfigRepository, null, null);
+                supplierSyncService, supplierConfigRepository, null, null, null);
     }
 
     public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
@@ -92,7 +93,17 @@ public class ProductBotHandler {
             com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository,
             BotConfig botConfig) {
         this(categoryRepository, productRepository, productService, messageSender, sessionService,
-                supplierSyncService, supplierConfigRepository, botConfig, null);
+                supplierSyncService, supplierConfigRepository, botConfig, null, null);
+    }
+
+    public ProductBotHandler(CategoryRepository categoryRepository, ProductRepository productRepository,
+            ProductService productService, BotMessageSender messageSender, BotSessionService sessionService,
+            com.botshop.supplier.service.SupplierSyncService supplierSyncService,
+            com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository,
+            BotConfig botConfig,
+            com.botshop.supplier.service.SupplierPricingService supplierPricingService) {
+        this(categoryRepository, productRepository, productService, messageSender, sessionService,
+                supplierSyncService, supplierConfigRepository, botConfig, supplierPricingService, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -101,7 +112,8 @@ public class ProductBotHandler {
             @org.springframework.beans.factory.annotation.Autowired(required = false) com.botshop.supplier.service.SupplierSyncService supplierSyncService,
             @org.springframework.beans.factory.annotation.Autowired(required = false) com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository,
             @org.springframework.beans.factory.annotation.Autowired(required = false) BotConfig botConfig,
-            @org.springframework.beans.factory.annotation.Autowired(required = false) com.botshop.supplier.service.SupplierPricingService supplierPricingService) {
+            @org.springframework.beans.factory.annotation.Autowired(required = false) com.botshop.supplier.service.SupplierPricingService supplierPricingService,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) com.botshop.voucher.service.VoucherService voucherService) {
         this.categoryRepository = categoryRepository;
         this.productRepository = productRepository;
         this.productService = productService;
@@ -111,6 +123,7 @@ public class ProductBotHandler {
         this.supplierConfigRepository = supplierConfigRepository;
         this.botConfig = botConfig;
         this.supplierPricingService = supplierPricingService;
+        this.voucherService = voucherService;
     }
 
     private String resolveCategoryMenuText() {
@@ -394,6 +407,34 @@ public class ProductBotHandler {
                 textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE))
                         .append(" **Giá:** ").append(formattedPrice).append("đ");
 
+                com.botshop.voucher.service.VoucherService.FlashSaleOffer flashOffer = resolveFlashSalePreview(product, chatId);
+                if (flashOffer != null) {
+                    textBuilder.append("\n\n🔥 **FLASH SALE:** ").append(flashOffer.formatDiscountSummary())
+                            .append(" _(tự động áp dụng)_");
+                    if (flashOffer.meetsMinOrder() && flashOffer.discountAmount().signum() > 0) {
+                        textBuilder.append("\n⚡ **Giá ưu đãi (1 sp):** **")
+                                .append(String.format("%,d", flashOffer.finalTotal().longValue()))
+                                .append("đ** _(tiết kiệm ")
+                                .append(String.format("%,d", flashOffer.discountAmount().longValue()))
+                                .append("đ)_");
+                    } else if (!flashOffer.meetsMinOrder() && flashOffer.minOrderAmount() != null) {
+                        textBuilder.append("\n📌 _Áp dụng cho đơn từ ")
+                                .append(String.format("%,d", flashOffer.minOrderAmount().longValue()))
+                                .append("đ_");
+                    }
+                    String remTime = flashOffer.formatRemainingTime();
+                    if (remTime != null || flashOffer.remainingQuantity() != null) {
+                        textBuilder.append("\n⏳ ");
+                        if (remTime != null) {
+                            textBuilder.append("Còn lại: **").append(remTime).append("**");
+                        }
+                        if (flashOffer.remainingQuantity() != null) {
+                            if (remTime != null) textBuilder.append(" • ");
+                            textBuilder.append("Còn **").append(flashOffer.remainingQuantity()).append(" suất**");
+                        }
+                    }
+                }
+
                 String text = textBuilder.toString();
 
                 InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
@@ -401,7 +442,14 @@ public class ProductBotHandler {
 
                 // Nút Mua ngay
                 List<InlineKeyboardButton> buyRow = new ArrayList<>();
-                buyRow.add(MenuBuilder.emojiButton("Mua ngay", "BUY_" + product.getId(), MenuBuilder.EMOJI_BUY));
+                com.botshop.bot.CustomInlineKeyboardButton buyBtn = MenuBuilder.emojiButton(
+                        flashOffer != null ? "Mua ngay (" + flashOffer.formatShortBadge() + ")" : "Mua ngay",
+                        "BUY_" + product.getId(),
+                        MenuBuilder.EMOJI_BUY);
+                if (flashOffer != null) {
+                    buyBtn.setStyle("success");
+                }
+                buyRow.add(buyBtn);
                 rowsInline.add(buyRow);
 
                 // Nếu là sản phẩm mời Email QuangTruc (ChatGPT Business) -> hiển thị thêm nút Gia hạn 1/3/6 tháng
@@ -478,6 +526,15 @@ public class ProductBotHandler {
                 .append("**\n");
         sb.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE)).append(" └ Giá: **").append(priceText)
                 .append("đ** / tài khoản\n");
+        com.botshop.voucher.service.VoucherService.FlashSaleOffer flashOffer = resolveFlashSalePreview(product, chatId);
+        if (flashOffer != null) {
+            sb.append("\n🔥 **FLASH SALE:** ").append(flashOffer.formatDiscountSummary());
+            String remTime = flashOffer.formatRemainingTime();
+            if (remTime != null) {
+                sb.append(" • Còn **").append(remTime).append("**");
+            }
+            sb.append(" _(tự động áp dụng khi thanh toán)_\n");
+        }
         if (product.getDescription() != null && !product.getDescription().isBlank()) {
             String desc = com.botshop.bot.BotEmojiUtil.formatRichDescription(product.getDescription(), 1500);
             if (!desc.isEmpty()) {
@@ -597,6 +654,18 @@ public class ProductBotHandler {
         } else {
             Integer sentId = messageSender.sendMessageWithMarkup(sender, chatId, promptText, markup);
             sessionService.trackBrowseMessage(chatId, sentId);
+        }
+    }
+
+    private com.botshop.voucher.service.VoucherService.FlashSaleOffer resolveFlashSalePreview(Product product, long chatId) {
+        if (voucherService == null || product == null || product.getId() == null || product.getPrice() == null) {
+            return null;
+        }
+        try {
+            return voucherService.findActiveFlashSalePreviewForProduct(product.getId(), chatId, product.getPrice())
+                    .orElse(null);
+        } catch (Exception ignored) {
+            return null;
         }
     }
 

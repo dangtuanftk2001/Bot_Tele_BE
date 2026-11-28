@@ -69,6 +69,13 @@ public class Voucher {
     @Column(nullable = false)
     private Boolean isActive = true;
 
+    /**
+     * true = Flash Sale tự động áp dụng khi khách bấm Mua ngay trong khung giờ hiệu lực (không cần gõ mã).
+     */
+    @Builder.Default
+    @Column(name = "auto_apply", nullable = false)
+    private Boolean autoApply = false;
+
     @Builder.Default
     @Column(nullable = false)
     private Boolean isDeleted = false;

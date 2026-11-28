@@ -77,6 +77,7 @@ public class VoucherService {
                 .maxUsagePerCustomer(request.getMaxUsagePerCustomer() != null ? request.getMaxUsagePerCustomer() : 1)
                 .startDate(request.getStartDate())
                 .endDate(request.getEndDate())
+                .autoApply(Boolean.TRUE.equals(request.getAutoApply()))
                 .build();
 
         // Liên kết sản phẩm
@@ -116,6 +117,9 @@ public class VoucherService {
         if (request.getMaxUsagePerCustomer() != null) voucher.setMaxUsagePerCustomer(request.getMaxUsagePerCustomer());
         voucher.setStartDate(request.getStartDate());
         voucher.setEndDate(request.getEndDate());
+        if (request.getAutoApply() != null) {
+            voucher.setAutoApply(request.getAutoApply());
+        }
 
         // Cập nhật sản phẩm liên kết
         if ("PRODUCTS".equals(voucher.getScope()) && request.getProductIds() != null) {
@@ -383,5 +387,303 @@ public class VoucherService {
                     usage.getVoucherId(), usage.getCustomerId(), orderId);
         }
         return usages.size();
+    }
+
+    // =============================================
+    // FLASH SALE (AUTO-APPLY VOUCHER) CHO BOT & BROADCAST
+    // =============================================
+
+    public record FlashSaleOffer(
+            Long voucherId,
+            String code,
+            String description,
+            String discountType,
+            BigDecimal discountValue,
+            BigDecimal maxDiscountAmount,
+            BigDecimal minOrderAmount,
+            BigDecimal discountAmount,
+            BigDecimal finalTotal,
+            LocalDateTime endDate,
+            Integer remainingQuantity,
+            boolean meetsMinOrder
+    ) {
+        public String formatDiscountSummary() {
+            if ("PERCENT".equals(discountType)) {
+                String pct = discountValue != null ? discountValue.stripTrailingZeros().toPlainString() + "%" : "";
+                if (maxDiscountAmount != null && maxDiscountAmount.signum() > 0) {
+                    return "Giảm " + pct + " (tối đa " + String.format("%,d", maxDiscountAmount.longValue()) + "đ)";
+                }
+                return "Giảm " + pct;
+            }
+            return "Giảm " + String.format("%,d", discountValue != null ? discountValue.longValue() : 0L) + "đ";
+        }
+
+        public String formatShortBadge() {
+            if ("PERCENT".equals(discountType) && discountValue != null) {
+                return "-" + discountValue.stripTrailingZeros().toPlainString() + "%";
+            }
+            long v = discountValue != null ? discountValue.longValue() : 0L;
+            if (v >= 1000 && v % 1000 == 0) {
+                return "-" + (v / 1000) + "k";
+            }
+            return "-" + String.format("%,d", v) + "đ";
+        }
+
+        public String formatRemainingTime() {
+            if (endDate == null) {
+                return null;
+            }
+            LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+            long totalMinutes = java.time.Duration.between(now, endDate).toMinutes();
+            if (totalMinutes <= 0) {
+                return "dưới 1 phút";
+            }
+            long days = totalMinutes / (24 * 60);
+            long hours = (totalMinutes % (24 * 60)) / 60;
+            long mins = totalMinutes % 60;
+            if (days > 0) {
+                return hours > 0 ? (days + " ngày " + hours + " giờ") : (days + " ngày");
+            }
+            if (hours > 0) {
+                return mins > 0 ? (hours + " giờ " + mins + " phút") : (hours + " giờ");
+            }
+            return mins + " phút";
+        }
+    }
+
+    public record FlashSaleBroadcastPlan(
+            Long voucherId,
+            String voucherCode,
+            String defaultMessage,
+            Long buyProductId,
+            String defaultButtonText,
+            List<Long> targetTelegramIds // null = gửi toàn bộ khách (PUBLIC)
+    ) {}
+
+    /**
+     * Tìm ưu đãi Flash Sale (autoApply=true) có mức giảm lớn nhất áp dụng ngay cho đơn hàng này.
+     * Chỉ trả về ưu đãi đã đạt đủ mọi điều kiện (kể cả minOrderAmount).
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<FlashSaleOffer> findBestFlashSaleForProduct(
+            Long productId, Long customerTelegramId, BigDecimal subtotal) {
+        return resolveBestFlashSale(productId, customerTelegramId, subtotal, false);
+    }
+
+    /**
+     * Tìm ưu đãi Flash Sale đang chạy để hiển thị banner trên thẻ sản phẩm (cho phép hiển thị cả khi đơn 1 sp chưa đạt minOrderAmount).
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<FlashSaleOffer> findActiveFlashSalePreviewForProduct(
+            Long productId, Long customerTelegramId, BigDecimal unitPrice) {
+        return resolveBestFlashSale(productId, customerTelegramId, unitPrice, true);
+    }
+
+    private java.util.Optional<FlashSaleOffer> resolveBestFlashSale(
+            Long productId, Long customerTelegramId, BigDecimal subtotal, boolean includeBelowMinOrder) {
+        if (productId == null || subtotal == null || subtotal.signum() <= 0) {
+            return java.util.Optional.empty();
+        }
+        List<Voucher> candidates = voucherRepository.findActiveAutoApplyVouchers();
+        if (candidates == null || candidates.isEmpty()) {
+            return java.util.Optional.empty();
+        }
+
+        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        TelegramCustomer customer = customerTelegramId != null
+                ? customerRepository.findByTelegramId(customerTelegramId).orElse(null)
+                : null;
+
+        FlashSaleOffer best = null;
+        for (Voucher v : candidates) {
+            if (!Boolean.TRUE.equals(v.getIsActive()) || Boolean.TRUE.equals(v.getIsDeleted())
+                    || !Boolean.TRUE.equals(v.getAutoApply())) {
+                continue;
+            }
+            if (v.getStartDate() != null && now.isBefore(v.getStartDate())) {
+                continue;
+            }
+            if (v.getEndDate() != null && now.isAfter(v.getEndDate())) {
+                continue;
+            }
+            if ("PRODUCTS".equals(v.getScope())) {
+                boolean matchesProduct = v.getApplicableProducts() != null
+                        && v.getApplicableProducts().stream().anyMatch(p -> productId.equals(p.getId()));
+                if (!matchesProduct) {
+                    continue;
+                }
+            }
+            if ("SPECIFIC".equals(v.getTarget())) {
+                if (customer == null || v.getTargetCustomers() == null
+                        || v.getTargetCustomers().stream().noneMatch(c -> customer.getId().equals(c.getId()))) {
+                    continue;
+                }
+            }
+
+            Integer remainingQty = null;
+            if (v.getTotalQuantity() != null) {
+                long pendingCount = orderRepository.countByVoucherIdAndStatus(v.getId(), "PENDING");
+                long used = (v.getUsedCount() != null ? v.getUsedCount() : 0) + pendingCount;
+                if (used >= v.getTotalQuantity()) {
+                    continue;
+                }
+                remainingQty = (int) Math.max(0, v.getTotalQuantity() - used);
+            }
+
+            if (customer != null && v.getMaxUsagePerCustomer() != null) {
+                long custUsed = voucherUsageRepository.countByVoucherIdAndCustomerId(v.getId(), customer.getId());
+                long custPending = customerTelegramId != null
+                        ? orderRepository.countByVoucherIdAndCustomerTelegramIdAndStatus(v.getId(), customerTelegramId, "PENDING")
+                        : 0;
+                if ((custUsed + custPending) >= v.getMaxUsagePerCustomer()) {
+                    continue;
+                }
+            }
+
+            boolean meetsMinOrder = v.getMinOrderAmount() == null || subtotal.compareTo(v.getMinOrderAmount()) >= 0;
+            if (!meetsMinOrder && !includeBelowMinOrder) {
+                continue;
+            }
+
+            BigDecimal discount = computeDiscountAmount(v, subtotal);
+            BigDecimal finalTotal = subtotal.subtract(discount).max(BigDecimal.ZERO);
+
+            FlashSaleOffer offer = new FlashSaleOffer(
+                    v.getId(),
+                    v.getCode(),
+                    v.getDescription(),
+                    v.getDiscountType(),
+                    v.getDiscountValue(),
+                    v.getMaxDiscountAmount(),
+                    v.getMinOrderAmount(),
+                    discount,
+                    finalTotal,
+                    v.getEndDate(),
+                    remainingQty,
+                    meetsMinOrder
+            );
+
+            if (best == null || isBetterOffer(offer, best)) {
+                best = offer;
+            }
+        }
+        return java.util.Optional.ofNullable(best);
+    }
+
+    private BigDecimal computeDiscountAmount(Voucher voucher, BigDecimal subtotal) {
+        BigDecimal discount;
+        if ("PERCENT".equals(voucher.getDiscountType())) {
+            discount = subtotal.multiply(voucher.getDiscountValue())
+                    .divide(BigDecimal.valueOf(100), 0, RoundingMode.FLOOR);
+            if (voucher.getMaxDiscountAmount() != null && discount.compareTo(voucher.getMaxDiscountAmount()) > 0) {
+                discount = voucher.getMaxDiscountAmount().setScale(0, RoundingMode.FLOOR);
+            }
+        } else {
+            discount = voucher.getDiscountValue().setScale(0, RoundingMode.FLOOR);
+        }
+        if (discount.compareTo(subtotal) > 0) {
+            discount = subtotal;
+        }
+        return discount.max(BigDecimal.ZERO);
+    }
+
+    private boolean isBetterOffer(FlashSaleOffer candidate, FlashSaleOffer currentBest) {
+        // Ưu tiên ưu đãi đã đạt minOrderAmount trước
+        if (candidate.meetsMinOrder() != currentBest.meetsMinOrder()) {
+            return candidate.meetsMinOrder();
+        }
+        int cmp = candidate.discountAmount().compareTo(currentBest.discountAmount());
+        if (cmp != 0) {
+            return cmp > 0;
+        }
+        if (candidate.endDate() != null && currentBest.endDate() != null) {
+            return candidate.endDate().isBefore(currentBest.endDate());
+        }
+        return candidate.endDate() != null && currentBest.endDate() == null;
+    }
+
+    @Transactional(readOnly = true)
+    public FlashSaleBroadcastPlan buildFlashSaleBroadcastPlan(Long voucherId, Long requestedProductId) {
+        Voucher v = voucherRepository.findByIdAndIsDeletedFalse(voucherId)
+                .orElseThrow(() -> new BusinessException("Không tìm thấy mã giảm giá"));
+        if (!Boolean.TRUE.equals(v.getIsActive())) {
+            throw new BusinessException("Mã giảm giá đang bị tắt. Hãy bật kích hoạt trước khi phát sóng!");
+        }
+        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        if (v.getEndDate() != null && now.isAfter(v.getEndDate())) {
+            throw new BusinessException("Mã giảm giá đã hết hạn!");
+        }
+
+        Product linkedProduct = null;
+        if (requestedProductId != null) {
+            linkedProduct = productRepository.findById(requestedProductId)
+                    .orElseThrow(() -> new BusinessException("Sản phẩm đính kèm không tồn tại"));
+        } else if ("PRODUCTS".equals(v.getScope()) && v.getApplicableProducts() != null && !v.getApplicableProducts().isEmpty()) {
+            linkedProduct = v.getApplicableProducts().stream()
+                    .filter(p -> Boolean.TRUE.equals(p.getIsActive()))
+                    .findFirst()
+                    .orElse(v.getApplicableProducts().iterator().next());
+        }
+
+        List<Long> targetTgIds = null;
+        if ("SPECIFIC".equals(v.getTarget()) && v.getTargetCustomers() != null) {
+            targetTgIds = v.getTargetCustomers().stream()
+                    .map(TelegramCustomer::getTelegramId)
+                    .filter(java.util.Objects::nonNull)
+                    .distinct()
+                    .toList();
+            if (targetTgIds.isEmpty()) {
+                throw new BusinessException("Voucher chỉ định chưa có khách hàng nào có Telegram ID");
+            }
+        }
+
+        BigDecimal refPrice = linkedProduct != null && linkedProduct.getPrice() != null
+                ? linkedProduct.getPrice()
+                : BigDecimal.ZERO;
+        BigDecimal sampleDiscount = refPrice.signum() > 0 ? computeDiscountAmount(v, refPrice) : BigDecimal.ZERO;
+        FlashSaleOffer preview = new FlashSaleOffer(
+                v.getId(), v.getCode(), v.getDescription(), v.getDiscountType(), v.getDiscountValue(),
+                v.getMaxDiscountAmount(), v.getMinOrderAmount(), sampleDiscount,
+                refPrice.subtract(sampleDiscount).max(BigDecimal.ZERO), v.getEndDate(), v.getTotalQuantity(), true);
+
+        StringBuilder msg = new StringBuilder();
+        msg.append("🔥 *FLASH SALE CÓ GIỚI HẠN!*\n\n");
+        if (linkedProduct != null) {
+            msg.append("📦 Sản phẩm: *").append(linkedProduct.getName().replace("*", "").replace("_", " ")).append("*\n");
+        }
+        msg.append("🎁 Ưu đãi: *").append(preview.formatDiscountSummary()).append("*\n");
+        if (linkedProduct != null && refPrice.signum() > 0 && sampleDiscount.signum() > 0) {
+            msg.append("💰 Giá chỉ còn: *")
+                    .append(String.format("%,d", preview.finalTotal().longValue()))
+                    .append("đ* _(gốc ")
+                    .append(String.format("%,d", refPrice.longValue()))
+                    .append("đ)_\n");
+        }
+        String remaining = preview.formatRemainingTime();
+        if (remaining != null) {
+            msg.append("⏳ Thời gian còn lại: *").append(remaining).append("*\n");
+        }
+        if (v.getTotalQuantity() != null) {
+            int rem = Math.max(0, v.getTotalQuantity() - (v.getUsedCount() != null ? v.getUsedCount() : 0));
+            msg.append("⚡ Số lượng có hạn: *").append(rem).append(" suất*\n");
+        }
+        if (Boolean.TRUE.equals(v.getAutoApply())) {
+            msg.append("\n👉 Bấm *Mua ngay* bên dưới — ưu đãi sẽ *tự động áp dụng*, không cần nhập mã!");
+        } else {
+            msg.append("\n🎫 Mã ưu đãi: `").append(v.getCode()).append("`\n👉 Bấm *Mua ngay* bên dưới và nhập mã để được giảm giá!");
+        }
+
+        String defaultBtn = linkedProduct != null
+                ? "Mua ngay (" + preview.formatShortBadge() + ")"
+                : "Xem danh mục ưu đãi (" + preview.formatShortBadge() + ")";
+
+        return new FlashSaleBroadcastPlan(
+                v.getId(),
+                v.getCode(),
+                msg.toString(),
+                linkedProduct != null ? linkedProduct.getId() : null,
+                defaultBtn,
+                targetTgIds
+        );
     }
 }

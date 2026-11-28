@@ -29,6 +29,7 @@ public class VoucherDto {
     private LocalDateTime startDate;
     private LocalDateTime endDate;
     private Boolean isActive;
+    private Boolean autoApply;
     private Boolean isDeleted;
     private LocalDateTime deletedAt;
     private LocalDateTime createdAt;
@@ -55,6 +56,7 @@ public class VoucherDto {
                 .startDate(entity.getStartDate())
                 .endDate(entity.getEndDate())
                 .isActive(entity.getIsActive())
+                .autoApply(Boolean.TRUE.equals(entity.getAutoApply()))
                 .isDeleted(entity.getIsDeleted())
                 .deletedAt(entity.getDeletedAt())
                 .createdAt(entity.getCreatedAt())

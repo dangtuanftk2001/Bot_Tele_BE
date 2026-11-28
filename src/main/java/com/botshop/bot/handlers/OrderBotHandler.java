@@ -283,6 +283,21 @@ public class OrderBotHandler {
     private void showPaymentMethodSelection(AbsSender sender, long chatId, Product product,
                                             int quantity, UserSession session, Long editMessageId) {
         BigDecimal totalAmount = product.getPrice().multiply(BigDecimal.valueOf(quantity));
+
+        // Tự động áp dụng Flash Sale (autoApply=true) đang hiệu lực cho sản phẩm nếu khách chưa nhập mã thủ công
+        com.botshop.voucher.service.VoucherService.FlashSaleOffer flashSale = null;
+        if ((session.getVoucherCode() == null || session.getVoucherCode().isBlank()) && voucherService != null) {
+            try {
+                flashSale = voucherService.findBestFlashSaleForProduct(product.getId(), chatId, totalAmount).orElse(null);
+            } catch (Exception ignored) {
+                flashSale = null;
+            }
+            if (flashSale != null) {
+                session.setVoucherCode(flashSale.code());
+            }
+        }
+
+        BigDecimal payableTotal = flashSale != null ? flashSale.finalTotal() : totalAmount;
         session.setState(SessionState.IDLE);
         String nonce = issueCheckoutNonce(session);
         sessionService.updateSession(chatId, session);
@@ -291,11 +306,12 @@ public class OrderBotHandler {
         if (walletBalance == null) {
             walletBalance = BigDecimal.ZERO;
         }
-        String formattedTotal = String.format("%,d", totalAmount.longValue());
+        String formattedSubtotal = String.format("%,d", totalAmount.longValue());
+        String formattedTotal = String.format("%,d", payableTotal.longValue());
         String formattedBalance = String.format("%,d", walletBalance.longValue());
         String productEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
         String safeProductName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : "Sản phẩm");
-        String walletNotice = walletBalance.compareTo(totalAmount) < 0
+        String walletNotice = payableTotal.compareTo(BigDecimal.ZERO) > 0 && walletBalance.compareTo(payableTotal) < 0
                 ? " ⚠️ _(không đủ để thanh toán bằng ví)_"
                 : "";
 
@@ -305,24 +321,44 @@ public class OrderBotHandler {
             emailBlock = "📧 Email nhận lời mời: `" + formattedEmails + "`\n";
         }
 
+        String priceBlock;
+        if (flashSale != null) {
+            String formattedDiscount = String.format("%,d", flashSale.discountAmount().longValue());
+            String remTime = flashSale.formatRemainingTime();
+            String timeSuffix = remTime != null ? " _(còn " + remTime + ")_" : "";
+            priceBlock = MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tiền hàng: " + formattedSubtotal + "đ\n"
+                    + "🔥 Flash Sale (" + flashSale.formatShortBadge() + " tự động): **-" + formattedDiscount + "đ**" + timeSuffix + "\n"
+                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tổng thanh toán: **" + formattedTotal + "đ**\n\n";
+        } else {
+            priceBlock = MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tổng tiền: **" + formattedTotal + "đ**\n\n";
+        }
+
         String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_PAYMENT) + " **Chọn phương thức thanh toán:**\n\n"
                 + productEmoji + " Sản phẩm: **" + safeProductName + "**\n"
                 + MenuBuilder.emojiTag(MenuBuilder.EMOJI_STOCK) + " Số lượng: **" + quantity + "**\n"
                 + emailBlock
-                + MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tổng tiền: **" + formattedTotal + "đ**\n\n"
+                + priceBlock
                 + MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " Số dư ví: **" + formattedBalance + "đ**" + walletNotice;
 
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
 
-        rowsInline.add(List.of(MenuBuilder.emojiButton(
-                "Thanh toán bằng số dư ví", PAY_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET)));
-        rowsInline.add(List.of(MenuBuilder.emojiButton(
-                "Chuyển khoản ngân hàng", PAY_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER)));
-        rowsInline.add(List.of(MenuBuilder.emojiButton(
-                "Áp dụng Voucher", VOUCHER_INPUT_PREFIX + nonce, MenuBuilder.EMOJI_VOUCHER)));
-        rowsInline.add(List.of(MenuBuilder.emojiButton(
-                "Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
+        if (payableTotal.compareTo(BigDecimal.ZERO) == 0) {
+            rowsInline.add(List.of(MenuBuilder.emojiButton(
+                    "Nhận tài khoản ngay (0đ)", PAY_FREE_PREFIX + nonce, MenuBuilder.EMOJI_FREE_CLAIM)));
+            rowsInline.add(List.of(MenuBuilder.emojiButton(
+                    "Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
+        } else {
+            rowsInline.add(List.of(MenuBuilder.emojiButton(
+                    "Thanh toán bằng số dư ví", PAY_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET)));
+            rowsInline.add(List.of(MenuBuilder.emojiButton(
+                    "Chuyển khoản ngân hàng", PAY_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER)));
+            rowsInline.add(List.of(MenuBuilder.emojiButton(
+                    flashSale != null ? "Đổi mã Voucher khác" : "Áp dụng Voucher",
+                    VOUCHER_INPUT_PREFIX + nonce, MenuBuilder.EMOJI_VOUCHER)));
+            rowsInline.add(List.of(MenuBuilder.emojiButton(
+                    "Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
+        }
         markupInline.setKeyboard(rowsInline);
 
         if (editMessageId != null) {

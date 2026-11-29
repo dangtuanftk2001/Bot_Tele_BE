@@ -76,6 +76,16 @@ class DashboardServiceAnalyticsTest {
                 .thenReturn(8L);
         when(orderRepository.countPaidOrdersMissingCostBetween(eq(dbStart), eq(dbEnd), eq(DashboardService.REVENUE_STATUSES)))
                 .thenReturn(1L);
+        when(orderRepository.sumDiscountBetween(eq(dbStart), eq(dbEnd), eq(DashboardService.REVENUE_STATUSES)))
+                .thenReturn(new BigDecimal("50000"));
+        when(orderRepository.countFreeOrdersBetween(eq(dbStart), eq(dbEnd), eq(DashboardService.REVENUE_STATUSES)))
+                .thenReturn(2L);
+        when(orderItemRepository.sumFreeQuantityBetween(eq(dbStart), eq(dbEnd), eq(DashboardService.REVENUE_STATUSES)))
+                .thenReturn(2L);
+        when(orderRepository.sumFreeOrderCostBetween(eq(dbStart), eq(dbEnd), eq(DashboardService.REVENUE_STATUSES)))
+                .thenReturn(new BigDecimal("140000"));
+        when(orderRepository.sumFreeOrderOriginalValueBetween(eq(dbStart), eq(dbEnd), eq(DashboardService.REVENUE_STATUSES)))
+                .thenReturn(new BigDecimal("200000"));
 
         when(orderRepository.sumRevenueBetween(eq(prevDbStart), eq(dbStart), eq(DashboardService.REVENUE_STATUSES)))
                 .thenReturn(new BigDecimal("500000"));
@@ -130,6 +140,11 @@ class DashboardServiceAnalyticsTest {
         assertEquals(0, new BigDecimal("1000000").compareTo(res.getPeriodRevenue()));
         assertEquals(0, new BigDecimal("600000").compareTo(res.getPeriodCost()));
         assertEquals(0, new BigDecimal("400000").compareTo(res.getPeriodProfit()));
+        assertEquals(0, new BigDecimal("50000").compareTo(res.getPeriodDiscount()));
+        assertEquals(2L, res.getFreeOrderCount());
+        assertEquals(2L, res.getFreeItemQuantity());
+        assertEquals(0, new BigDecimal("140000").compareTo(res.getFreeOrderCost()));
+        assertEquals(0, new BigDecimal("200000").compareTo(res.getFreeOrderOriginalValue()));
         assertEquals(0, new BigDecimal("40.00").compareTo(res.getProfitMarginRate()));
         assertEquals(0, new BigDecimal("100.00").compareTo(res.getGrowthRevenueRate()));
         assertEquals(0, new BigDecimal("100.00").compareTo(res.getGrowthProfitRate()));
@@ -206,6 +221,9 @@ class DashboardServiceAnalyticsTest {
         when(orderItemRepository.sumRevenueByProductBetween(eq(7L), any(), any(), any())).thenReturn(new BigDecimal("600000"));
         when(orderItemRepository.sumCostByProductBetween(eq(7L), any(), any(), any())).thenReturn(new BigDecimal("360000"));
         when(orderItemRepository.countOrdersByProductBetween(eq(7L), any(), any(), any())).thenReturn(3L);
+        when(orderItemRepository.sumFreeQuantityByProductBetween(eq(7L), any(), any(), any())).thenReturn(2L);
+        when(orderItemRepository.countFreeOrdersByProductBetween(eq(7L), any(), any(), any())).thenReturn(1L);
+        when(orderItemRepository.sumFreeCostByProductBetween(eq(7L), any(), any(), any())).thenReturn(new BigDecimal("180000"));
         when(orderItemRepository.aggregateHourlyTimelineByProduct(eq(7L), any(), any(), any())).thenReturn(List.of());
 
         ProductAnalyticsResponse res = dashboardService.getProductAnalytics(7L, start, end);
@@ -214,5 +232,8 @@ class DashboardServiceAnalyticsTest {
         assertEquals(0, new BigDecimal("90000").compareTo(res.getCostPrice()));
         assertEquals(0, new BigDecimal("360000").compareTo(res.getTotalCost()));
         assertEquals(0, new BigDecimal("240000").compareTo(res.getTotalProfit()));
+        assertEquals(2L, res.getFreeQuantity());
+        assertEquals(1L, res.getFreeOrders());
+        assertEquals(0, new BigDecimal("180000").compareTo(res.getFreeCost()));
     }
 }

@@ -266,6 +266,7 @@ public class OrderService {
                 .renewMonths(order.getRenewMonths())
                 .expectedSupplierCost(order.getExpectedSupplierCost())
                 .supplierCostTotal(order.getSupplierCostTotal())
+                .costTotal(order.getCostTotal())
                 .externalOrderRef(order.getExternalOrderRef())
                 .paymentMethod(order.getPaymentMethod())
                 .deliverySource(order.getDeliverySource())

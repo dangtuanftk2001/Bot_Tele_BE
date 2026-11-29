@@ -97,19 +97,8 @@ public class CheckoutProcessor {
         BigDecimal fee = BigDecimal.ZERO;
         PaymentConfig config = paymentConfigRepository.findByIsDefaultTrue().orElse(null);
 
-        // Mọi số tiền phải là đồng nguyên: bot hiển thị và ngân hàng chuyển số nguyên, webhook so sánh chính xác.
-        // Tổng có phần lẻ (VD 29.999,70đ) khiến khách chuyển đúng số hiển thị vẫn bị hủy do thiếu tiền.
-        if ("BANK_TRANSFER".equalsIgnoreCase(method)) {
-            if (config != null && config.getBankFeeAmount() != null && config.getBankFeeAmount().signum() > 0) {
-                if ("FIXED".equalsIgnoreCase(config.getBankFeeType())) {
-                    fee = config.getBankFeeAmount().setScale(0, RoundingMode.CEILING);
-                } else if ("PERCENT".equalsIgnoreCase(config.getBankFeeType())) {
-                    fee = subtotal.multiply(config.getBankFeeAmount()).divide(BigDecimal.valueOf(100), 0, RoundingMode.CEILING);
-                }
-            }
-        }
-
         // ---- VOUCHER DISCOUNT ----
+        // Áp giảm giá trước khi tính phí ngân hàng: đơn giảm 100% (<= 0đ) luôn là FREE_VOUCHER miễn phí, không thu phí CK.
         BigDecimal discount = BigDecimal.ZERO;
         Long appliedVoucherId = null;
         String appliedVoucherCode = null;
@@ -121,9 +110,21 @@ public class CheckoutProcessor {
                 appliedVoucherCode = v.getCode();
             }
         }
-        BigDecimal total = subtotal.add(fee).subtract(discount);
-        boolean isZeroAmountOrder = total.compareTo(BigDecimal.ZERO) <= 0;
-        if (isZeroAmountOrder) total = BigDecimal.ZERO;
+        BigDecimal afterDiscount = subtotal.subtract(discount);
+        boolean isZeroAmountOrder = afterDiscount.compareTo(BigDecimal.ZERO) <= 0;
+
+        // Mọi số tiền phải là đồng nguyên: bot hiển thị và ngân hàng chuyển số nguyên, webhook so sánh chính xác.
+        // Tổng có phần lẻ (VD 29.999,70đ) khiến khách chuyển đúng số hiển thị vẫn bị hủy do thiếu tiền.
+        if (!isZeroAmountOrder && "BANK_TRANSFER".equalsIgnoreCase(method)) {
+            if (config != null && config.getBankFeeAmount() != null && config.getBankFeeAmount().signum() > 0) {
+                if ("FIXED".equalsIgnoreCase(config.getBankFeeType())) {
+                    fee = config.getBankFeeAmount().setScale(0, RoundingMode.CEILING);
+                } else if ("PERCENT".equalsIgnoreCase(config.getBankFeeType())) {
+                    fee = afterDiscount.multiply(config.getBankFeeAmount()).divide(BigDecimal.valueOf(100), 0, RoundingMode.CEILING);
+                }
+            }
+        }
+        BigDecimal total = isZeroAmountOrder ? BigDecimal.ZERO : afterDiscount.add(fee);
         // ---- END VOUCHER ----
 
         // Giới hạn số đơn chờ chuyển khoản mỗi khách để chống giữ kho ảo (spam đơn PENDING).

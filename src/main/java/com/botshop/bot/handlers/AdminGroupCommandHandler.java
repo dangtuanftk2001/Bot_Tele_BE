@@ -586,7 +586,13 @@ public class AdminGroupCommandHandler {
         BigDecimal total = zeroIfNull(order.getTotalAmount());
         sb.append("• *Tổng tiền:* *").append(formatVnd(total)).append("*");
         BigDecimal cost = order.getCostTotal() != null ? order.getCostTotal() : order.getSupplierCostTotal();
-        if (cost != null && cost.signum() > 0) {
+        if (total.signum() <= 0) {
+            sb.append(" _(Đơn miễn phí — tách riêng khỏi lãi KD");
+            if (cost != null && cost.signum() > 0) {
+                sb.append(" • Vốn xuất: ").append(formatVnd(cost));
+            }
+            sb.append(")_");
+        } else if (cost != null && cost.signum() > 0) {
             BigDecimal profit = total.subtract(cost);
             sb.append(" _(Vốn: ").append(formatVnd(cost)).append(" • Lãi: ")
                     .append(profit.signum() >= 0 ? "+" : "").append(formatVnd(profit)).append(")_");
@@ -749,8 +755,33 @@ public class AdminGroupCommandHandler {
         BigDecimal rev = zeroIfNull(analytics.getPeriodRevenue());
         BigDecimal cost = zeroIfNull(analytics.getPeriodCost());
         BigDecimal profit = zeroIfNull(analytics.getPeriodProfit());
+        BigDecimal totalDiscount = analytics.getPeriodDiscount() != null
+                ? analytics.getPeriodDiscount()
+                : (orderRepository != null
+                        ? zeroIfNull(orderRepository.sumDiscountBetween(range.dbStartUtc(), range.dbEndUtc(), DashboardService.REVENUE_STATUSES))
+                        : BigDecimal.ZERO);
         long paidOrders = analytics.getPeriodPaidOrders() != null ? analytics.getPeriodPaidOrders() : 0L;
         long totalOrders = analytics.getPeriodOrders() != null ? analytics.getPeriodOrders() : 0L;
+        long freeOrderCount = analytics.getFreeOrderCount() != null
+                ? analytics.getFreeOrderCount()
+                : (orderRepository != null
+                        ? zeroIfNullLong(orderRepository.countFreeOrdersBetween(range.dbStartUtc(), range.dbEndUtc(), DashboardService.REVENUE_STATUSES))
+                        : 0L);
+        long freeItemQty = analytics.getFreeItemQuantity() != null
+                ? analytics.getFreeItemQuantity()
+                : (freeOrderCount > 0 && orderItemRepository != null
+                        ? zeroIfNullLong(orderItemRepository.sumFreeQuantityBetween(range.dbStartUtc(), range.dbEndUtc(), DashboardService.REVENUE_STATUSES))
+                        : 0L);
+        BigDecimal freeOrderCost = analytics.getFreeOrderCost() != null
+                ? analytics.getFreeOrderCost()
+                : (freeOrderCount > 0 && orderRepository != null
+                        ? zeroIfNull(orderRepository.sumFreeOrderCostBetween(range.dbStartUtc(), range.dbEndUtc(), DashboardService.REVENUE_STATUSES))
+                        : BigDecimal.ZERO);
+        BigDecimal freeOriginalValue = analytics.getFreeOrderOriginalValue() != null
+                ? analytics.getFreeOrderOriginalValue()
+                : (freeOrderCount > 0 && orderRepository != null
+                        ? zeroIfNull(orderRepository.sumFreeOrderOriginalValueBetween(range.dbStartUtc(), range.dbEndUtc(), DashboardService.REVENUE_STATUSES))
+                        : BigDecimal.ZERO);
         BigDecimal aov = zeroIfNull(analytics.getAverageOrderValue());
         BigDecimal margin = zeroIfNull(analytics.getProfitMarginRate());
 
@@ -758,19 +789,32 @@ public class AdminGroupCommandHandler {
         sb.append(dailyAutoSummary ? "🌙 *TỔNG KẾT DOANH THU CUỐI NGÀY — " : "📊 *BÁO CÁO DOANH THU — ")
                 .append(range.label()).append("*\n");
         sb.append("━━━━━━━━━━━━━━━━━━\n");
-        sb.append("💵 *Doanh thu:* *").append(formatVnd(rev)).append("*");
+        sb.append("💵 *Doanh thu thực thu:* *").append(formatVnd(rev)).append("*");
         if (analytics.getGrowthRevenueRate() != null) {
             sb.append(" (").append(formatGrowth(analytics.getGrowthRevenueRate())).append(")");
         }
         sb.append("\n");
+        if (totalDiscount.signum() > 0) {
+            sb.append("🎟️ *Giảm giá đơn bán (Voucher/Sale):* -").append(formatVnd(totalDiscount)).append("\n");
+        }
         sb.append("📉 *Giá vốn:* ").append(formatVnd(cost)).append("\n");
         sb.append("💎 *Lãi ròng:* *").append(profit.signum() >= 0 ? "+" : "").append(formatVnd(profit))
                 .append("* _(Biên lãi: ").append(margin.stripTrailingZeros().toPlainString()).append("%)_\n");
-        sb.append("🧾 *Đơn hàng:* *").append(paidOrders).append("* đơn thanh toán / ").append(totalOrders).append(" đơn tạo");
+        sb.append("🧾 *Đơn bán:* *").append(paidOrders).append("* đơn thanh toán / ").append(totalOrders).append(" đơn tạo");
         if (paidOrders > 0) {
             sb.append(" _(TB: ").append(formatVnd(aov)).append("/đơn)_");
         }
         sb.append("\n");
+        if (freeOrderCount > 0) {
+            sb.append("🎁 *Đơn miễn phí 0đ (tách riêng):* *").append(freeOrderCount).append("* đơn");
+            if (freeItemQty > 0) {
+                sb.append(" (*").append(freeItemQty).append("* sp)");
+            }
+            if (freeOriginalValue.signum() > 0) {
+                sb.append(" • Giá gốc: ").append(formatVnd(freeOriginalValue));
+            }
+            sb.append(" • Vốn xuất: ").append(formatVnd(freeOrderCost)).append("\n");
+        }
 
         if (analytics.getOrdersMissingCostCount() != null && analytics.getOrdersMissingCostCount() > 0) {
             sb.append("⚠️ _Lưu ý: Có ").append(analytics.getOrdersMissingCostCount())
@@ -861,6 +905,20 @@ public class AdminGroupCommandHandler {
                         .append("* • Lãi: *").append(totalProfit.signum() >= 0 ? "+" : "")
                         .append(formatVnd(totalProfit)).append("*\n");
             }
+            long freeOrders = orderRepository != null
+                    ? zeroIfNullLong(orderRepository.countFreeOrdersBetween(range.dbStartUtc(), range.dbEndUtc(), DashboardService.REVENUE_STATUSES))
+                    : 0L;
+            if (freeOrders > 0) {
+                long freeQty = zeroIfNullLong(orderItemRepository.sumFreeQuantityBetween(
+                        range.dbStartUtc(), range.dbEndUtc(), DashboardService.REVENUE_STATUSES));
+                BigDecimal freeCost = zeroIfNull(orderRepository.sumFreeOrderCostBetween(
+                        range.dbStartUtc(), range.dbEndUtc(), DashboardService.REVENUE_STATUSES));
+                sb.append("🎁 *Đơn miễn phí 0đ (tách riêng):* *").append(freeOrders).append("* đơn");
+                if (freeQty > 0) {
+                    sb.append(" (*").append(freeQty).append("* sp)");
+                }
+                sb.append(" • Vốn xuất: ").append(formatVnd(freeCost)).append("\n");
+            }
             sb.append("\n💡 _Gõ `/sp <tên sản phẩm>` (VD: `/sp chatgpt 7ngay`) để tra riêng từng sản phẩm._");
             return new RenderedReply(sb.toString().trim(), buildPeriodKeyboard(CB_PROD_PREFIX, range.key(), "PROD"));
         }
@@ -898,6 +956,12 @@ public class AdminGroupCommandHandler {
                     p.getId(), range.dbStartUtc(), range.dbEndUtc(), DashboardService.REVENUE_STATUSES));
             long orders = zeroIfNullLong(orderItemRepository.countOrdersByProductBetween(
                     p.getId(), range.dbStartUtc(), range.dbEndUtc(), DashboardService.REVENUE_STATUSES));
+            long freeQty = zeroIfNullLong(orderItemRepository.sumFreeQuantityByProductBetween(
+                    p.getId(), range.dbStartUtc(), range.dbEndUtc(), DashboardService.REVENUE_STATUSES));
+            long freeOrders = zeroIfNullLong(orderItemRepository.countFreeOrdersByProductBetween(
+                    p.getId(), range.dbStartUtc(), range.dbEndUtc(), DashboardService.REVENUE_STATUSES));
+            BigDecimal freeCost = zeroIfNull(orderItemRepository.sumFreeCostByProductBetween(
+                    p.getId(), range.dbStartUtc(), range.dbEndUtc(), DashboardService.REVENUE_STATUSES));
             BigDecimal profit = rev.subtract(cost);
             int stock = resolveLiveStock(p);
 
@@ -906,11 +970,15 @@ public class AdminGroupCommandHandler {
             sumCost = sumCost.add(cost);
 
             sb.append("• *").append(sanitize(p.getName())).append("*\n");
-            sb.append("  Đơn: *").append(orders).append("* • SL bán: *").append(qty)
+            sb.append("  Đơn bán: *").append(orders).append("* • SL bán: *").append(qty)
                     .append("* • DT: *").append(formatVnd(rev)).append("*\n");
             sb.append("  Vốn: ").append(formatVnd(cost))
                     .append(" • Lãi: *").append(profit.signum() >= 0 ? "+" : "").append(formatVnd(profit))
                     .append("* • Kho: ").append(stock).append("\n");
+            if (freeOrders > 0 || freeQty > 0) {
+                sb.append("  🎁 Miễn phí 0đ (tách riêng): *").append(freeOrders).append("* đơn (*")
+                        .append(freeQty).append("* sp) • Vốn xuất: ").append(formatVnd(freeCost)).append("\n");
+            }
         }
 
         if (matched.size() > 1) {

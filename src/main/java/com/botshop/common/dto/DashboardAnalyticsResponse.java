@@ -14,8 +14,13 @@ public class DashboardAnalyticsResponse {
     private BigDecimal periodRevenue;
     private BigDecimal periodCost;
     private BigDecimal periodProfit;
+    private BigDecimal periodDiscount;
     private Long periodOrders;
     private Long periodPaidOrders;
+    private Long freeOrderCount;
+    private Long freeItemQuantity;
+    private BigDecimal freeOrderCost;
+    private BigDecimal freeOrderOriginalValue;
     private BigDecimal growthRevenueRate;
     private BigDecimal growthProfitRate;
     private BigDecimal growthOrdersRate;

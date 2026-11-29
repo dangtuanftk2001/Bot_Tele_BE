@@ -405,6 +405,12 @@ public class SupplierFulfillmentTxService {
             if (actualCostVnd != null) {
                 order.setSupplierCostTotal(actualCostVnd);
                 order.setCostTotal(actualCostVnd);
+                if (job.orderItemId() != null) {
+                    orderItemRepository.findById(job.orderItemId()).ifPresent(item -> {
+                        item.setCostTotal(actualCostVnd);
+                        orderItemRepository.save(item);
+                    });
+                }
             }
             orderRepository.save(order);
         }

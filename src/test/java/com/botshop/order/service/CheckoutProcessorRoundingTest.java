@@ -89,4 +89,26 @@ class CheckoutProcessorRoundingTest {
         assertEquals(0, new BigDecimal("1001").compareTo(order.getFeeAmount()));
         assertTrue(order.getTotalAmount().stripTrailingZeros().scale() <= 0);
     }
+
+    @Test
+    @DisplayName("Đơn giảm 100% qua Voucher miễn luôn phí chuyển khoản và thành FREE_VOUCHER 0đ")
+    void hundredPercentVoucher_shouldWaiveBankFeeAndBecomeFreeVoucherOrder() {
+        when(paymentConfigRepository.findByIsDefaultTrue()).thenReturn(Optional.of(
+                PaymentConfig.builder().bankFeeType("FIXED").bankFeeAmount(new BigDecimal("2000")).build()));
+        when(voucherService.validateAndCalculateDiscount(eq("FREE100"), eq(5L), eq(TELEGRAM_ID), eq(1L), eq(new BigDecimal("33333"))))
+                .thenReturn(new BigDecimal("33333"));
+        when(voucherRepository.findByCode("FREE100")).thenReturn(Optional.of(
+                com.botshop.voucher.entity.Voucher.builder().id(88L).code("FREE100").build()));
+
+        assertThrows(RuntimeException.class, () ->
+                processor.processCheckoutInTransaction(TELEGRAM_ID, 1L, 1, "BANK_TRANSFER", "req-free100", "FREE100"));
+
+        ArgumentCaptor<OrderTable> captor = ArgumentCaptor.forClass(OrderTable.class);
+        verify(orderRepository).saveAndFlush(captor.capture());
+        OrderTable order = captor.getValue();
+        assertEquals(0, BigDecimal.ZERO.compareTo(order.getFeeAmount()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(order.getTotalAmount()));
+        assertEquals("FREE_VOUCHER", order.getPaymentMethod());
+        assertEquals(0, new BigDecimal("33333").compareTo(order.getDiscountAmount()));
+    }
 }

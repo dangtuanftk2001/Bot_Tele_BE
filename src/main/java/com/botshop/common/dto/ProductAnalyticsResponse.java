@@ -25,5 +25,8 @@ public class ProductAnalyticsResponse {
     private BigDecimal totalCost;
     private BigDecimal totalProfit;
     private Long totalOrders;
+    private Long freeQuantity;
+    private Long freeOrders;
+    private BigDecimal freeCost;
     private List<DashboardAnalyticsResponse.TimelinePointDto> timeline;
 }

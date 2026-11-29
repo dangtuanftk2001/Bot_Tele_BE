@@ -67,28 +67,40 @@ public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpe
     @Query("SELECT COALESCE(SUM(o.totalAmount),0) FROM OrderTable o WHERE o.status = 'COMPLETED' AND o.createdAt >= :since")
     BigDecimal sumRevenueAfter(@Param("since") LocalDateTime since);
 
-    @Query("SELECT COALESCE(SUM(o.totalAmount), 0) FROM OrderTable o WHERE o.status IN :statuses")
+    @Query("SELECT COALESCE(SUM(o.totalAmount), 0) FROM OrderTable o WHERE o.status IN :statuses AND o.totalAmount > 0")
     BigDecimal sumRevenueByStatuses(@Param("statuses") Collection<String> statuses);
 
-    @Query("SELECT COALESCE(SUM(o.totalAmount), 0) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
+    @Query("SELECT COALESCE(SUM(o.totalAmount), 0) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses AND o.totalAmount > 0")
     BigDecimal sumRevenueBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
 
-    @Query("SELECT COALESCE(SUM(COALESCE(o.costTotal, o.supplierCostTotal, 0)), 0) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
+    @Query("SELECT COALESCE(SUM(COALESCE(o.costTotal, o.supplierCostTotal, 0)), 0) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses AND o.totalAmount > 0")
     BigDecimal sumCostBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
 
-    @Query("SELECT COUNT(o) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses AND o.costTotal IS NULL AND o.supplierCostTotal IS NULL")
+    @Query("SELECT COALESCE(SUM(COALESCE(o.discountAmount, 0)), 0) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses AND o.totalAmount > 0")
+    BigDecimal sumDiscountBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
+
+    @Query("SELECT COUNT(o) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses AND o.totalAmount > 0 AND o.costTotal IS NULL AND o.supplierCostTotal IS NULL")
     Long countPaidOrdersMissingCostBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
 
-    @Query("SELECT COUNT(o) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
+    @Query("SELECT COUNT(o) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses AND o.totalAmount > 0")
     Long countPaidOrdersBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
 
-    @Query("SELECT COUNT(o) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end")
+    @Query("SELECT COUNT(o) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.totalAmount > 0")
     Long countCreatedOrdersBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
 
-    @Query("SELECT o.createdAt as createdAt, o.totalAmount as totalAmount FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses")
+    @Query("SELECT COUNT(o) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses AND COALESCE(o.totalAmount, 0) <= 0")
+    Long countFreeOrdersBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
+
+    @Query("SELECT COALESCE(SUM(COALESCE(o.costTotal, o.supplierCostTotal, 0)), 0) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses AND COALESCE(o.totalAmount, 0) <= 0")
+    BigDecimal sumFreeOrderCostBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
+
+    @Query("SELECT COALESCE(SUM(COALESCE(o.subtotalAmount, 0)), 0) FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses AND COALESCE(o.totalAmount, 0) <= 0")
+    BigDecimal sumFreeOrderOriginalValueBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
+
+    @Query("SELECT o.createdAt as createdAt, o.totalAmount as totalAmount FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses AND o.totalAmount > 0")
     List<OrderTimeRecordProjection> findPaidOrdersInPeriod(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
 
-    @Query("SELECT o.paymentMethod as paymentMethod, COUNT(o) as orderCount, COALESCE(SUM(o.totalAmount), 0) as revenue FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses GROUP BY o.paymentMethod")
+    @Query("SELECT o.paymentMethod as paymentMethod, COUNT(o) as orderCount, COALESCE(SUM(o.totalAmount), 0) as revenue FROM OrderTable o WHERE o.createdAt >= :start AND o.createdAt < :end AND o.status IN :statuses AND o.totalAmount > 0 GROUP BY o.paymentMethod")
     List<PaymentMethodProjection> findPaymentMethodStatsBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
 
     @Query(value = "SELECT DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%H:00') AS bucketKey, " +
@@ -96,7 +108,7 @@ public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpe
                    "COALESCE(SUM(COALESCE(o.cost_total, o.supplier_cost_total, 0)), 0) AS cost, " +
                    "COUNT(o.id) AS orderCount " +
                    "FROM order_table o " +
-                   "WHERE o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
+                   "WHERE o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) AND o.total_amount > 0 " +
                    "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%H:00') " +
                    "ORDER BY bucketKey", nativeQuery = true)
     List<TimelineBucketProjection> aggregateHourlyTimeline(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
@@ -106,7 +118,7 @@ public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpe
                    "COALESCE(SUM(COALESCE(o.cost_total, o.supplier_cost_total, 0)), 0) AS cost, " +
                    "COUNT(o.id) AS orderCount " +
                    "FROM order_table o " +
-                   "WHERE o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
+                   "WHERE o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) AND o.total_amount > 0 " +
                    "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m-%d') " +
                    "ORDER BY bucketKey", nativeQuery = true)
     List<TimelineBucketProjection> aggregateDailyTimeline(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);
@@ -116,7 +128,7 @@ public interface OrderRepository extends JpaRepository<OrderTable, Long>, JpaSpe
                    "COALESCE(SUM(COALESCE(o.cost_total, o.supplier_cost_total, 0)), 0) AS cost, " +
                    "COUNT(o.id) AS orderCount " +
                    "FROM order_table o " +
-                   "WHERE o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) " +
+                   "WHERE o.created_at >= :start AND o.created_at < :end AND o.status IN (:statuses) AND o.total_amount > 0 " +
                    "GROUP BY DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 7 HOUR), '%Y-%m') " +
                    "ORDER BY bucketKey", nativeQuery = true)
     List<TimelineBucketProjection> aggregateMonthlyTimeline(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("statuses") Collection<String> statuses);

@@ -125,13 +125,19 @@ public class DashboardService {
         LocalDateTime prevDbStart = LocalDateTime.ofInstant(prevStartInstant, ZoneOffset.UTC);
         LocalDateTime prevDbEnd = LocalDateTime.ofInstant(prevEndInstant, ZoneOffset.UTC);
 
-        // 1. Chỉ số kỳ hiện tại
+        // 1. Chỉ số kỳ hiện tại (chỉ tính đơn bán có doanh thu > 0; tách riêng đơn miễn phí 0đ)
         BigDecimal periodRevenue = zeroIfNull(orderRepository.sumRevenueBetween(dbStart, dbEnd, REVENUE_STATUSES));
         BigDecimal periodCost = zeroIfNull(orderRepository.sumCostBetween(dbStart, dbEnd, REVENUE_STATUSES));
         BigDecimal periodProfit = periodRevenue.subtract(periodCost);
+        BigDecimal periodDiscount = zeroIfNull(orderRepository.sumDiscountBetween(dbStart, dbEnd, REVENUE_STATUSES));
         Long periodOrders = zeroIfNull(orderRepository.countCreatedOrdersBetween(dbStart, dbEnd));
         Long periodPaidOrders = zeroIfNull(orderRepository.countPaidOrdersBetween(dbStart, dbEnd, REVENUE_STATUSES));
         Long ordersMissingCostCount = zeroIfNull(orderRepository.countPaidOrdersMissingCostBetween(dbStart, dbEnd, REVENUE_STATUSES));
+
+        Long freeOrderCount = zeroIfNull(orderRepository.countFreeOrdersBetween(dbStart, dbEnd, REVENUE_STATUSES));
+        Long freeItemQuantity = zeroIfNull(orderItemRepository.sumFreeQuantityBetween(dbStart, dbEnd, REVENUE_STATUSES));
+        BigDecimal freeOrderCost = zeroIfNull(orderRepository.sumFreeOrderCostBetween(dbStart, dbEnd, REVENUE_STATUSES));
+        BigDecimal freeOrderOriginalValue = zeroIfNull(orderRepository.sumFreeOrderOriginalValueBetween(dbStart, dbEnd, REVENUE_STATUSES));
 
         // 2. Chỉ số kỳ trước & Tăng trưởng
         BigDecimal prevPeriodRevenue = zeroIfNull(orderRepository.sumRevenueBetween(prevDbStart, prevDbEnd, REVENUE_STATUSES));
@@ -235,8 +241,13 @@ public class DashboardService {
                 .periodRevenue(periodRevenue)
                 .periodCost(periodCost)
                 .periodProfit(periodProfit)
+                .periodDiscount(periodDiscount)
                 .periodOrders(periodOrders)
                 .periodPaidOrders(periodPaidOrders)
+                .freeOrderCount(freeOrderCount)
+                .freeItemQuantity(freeItemQuantity)
+                .freeOrderCost(freeOrderCost)
+                .freeOrderOriginalValue(freeOrderOriginalValue)
                 .growthRevenueRate(growthRevenueRate)
                 .growthProfitRate(growthProfitRate)
                 .growthOrdersRate(growthOrdersRate)
@@ -377,6 +388,10 @@ public class DashboardService {
         BigDecimal totalProfit = totalRev.subtract(totalCost);
         Long totalOrders = zeroIfNull(orderItemRepository.countOrdersByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES));
 
+        Long freeQty = zeroIfNull(orderItemRepository.sumFreeQuantityByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES));
+        Long freeOrders = zeroIfNull(orderItemRepository.countFreeOrdersByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES));
+        BigDecimal freeCost = zeroIfNull(orderItemRepository.sumFreeCostByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES));
+
         BigDecimal effectiveCostPrice = "EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())
                 ? (product.getSupplierCostPrice() != null ? product.getSupplierCostPrice() : product.getCostPrice())
                 : product.getCostPrice();
@@ -399,6 +414,9 @@ public class DashboardService {
                 .totalCost(totalCost)
                 .totalProfit(totalProfit)
                 .totalOrders(totalOrders)
+                .freeQuantity(freeQty)
+                .freeOrders(freeOrders)
+                .freeCost(freeCost)
                 .timeline(timeline)
                 .build();
     }

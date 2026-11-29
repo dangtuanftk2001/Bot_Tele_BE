@@ -34,6 +34,7 @@ public class OrderDetailDto {
     private Integer renewMonths;
     private BigDecimal expectedSupplierCost;
     private BigDecimal supplierCostTotal;
+    private BigDecimal costTotal;
     private String externalOrderRef;
     private String paymentMethod;
     private String adminNote;
@@ -84,6 +85,7 @@ public class OrderDetailDto {
                 .renewMonths(entity.getRenewMonths())
                 .expectedSupplierCost(entity.getExpectedSupplierCost())
                 .supplierCostTotal(entity.getSupplierCostTotal())
+                .costTotal(entity.getCostTotal())
                 .externalOrderRef(entity.getExternalOrderRef())
                 .paymentMethod(entity.getPaymentMethod())
                 .deliverySource(entity.getDeliverySource())

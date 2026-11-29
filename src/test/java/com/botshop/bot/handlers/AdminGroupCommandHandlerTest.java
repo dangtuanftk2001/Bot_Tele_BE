@@ -121,13 +121,21 @@ class AdminGroupCommandHandlerTest {
         TopProductProjection top1 = topProduct(1L, "ChatGPT Plus 1M", 10L, "1500000", "1000000");
         when(orderItemRepository.findProductRevenueBreakdown(any(), any(), any(), any()))
                 .thenReturn(List.of(top1));
+        when(orderRepository.sumDiscountBetween(any(), any(), any())).thenReturn(new BigDecimal("150000"));
+        when(orderRepository.countFreeOrdersBetween(any(), any(), any())).thenReturn(2L);
+        when(orderItemRepository.sumFreeQuantityBetween(any(), any(), any())).thenReturn(3L);
+        when(orderRepository.sumFreeOrderCostBetween(any(), any(), any())).thenReturn(new BigDecimal("140000"));
+        when(orderRepository.sumFreeOrderOriginalValueBetween(any(), any(), any())).thenReturn(new BigDecimal("200000"));
 
         AdminGroupCommandHandler.RenderedReply todayReply =
                 handler.resolveMessageReply("/dt", FIXED_TODAY, true);
         assertNotNull(todayReply);
         assertTrue(todayReply.text().contains("HÔM NAY (28/11/2026)"));
         assertTrue(todayReply.text().contains("2,500,000đ"));
+        assertTrue(todayReply.text().contains("Giảm giá đơn bán (Voucher/Sale):* -150,000đ"));
         assertTrue(todayReply.text().contains("+800,000đ"));
+        assertTrue(todayReply.text().contains("Đơn miễn phí 0đ (tách riêng):* *2* đơn (*3* sp)"));
+        assertTrue(todayReply.text().contains("Vốn xuất: 140,000đ"));
         assertTrue(todayReply.text().contains("ChatGPT Plus 1M"));
         assertNotNull(todayReply.keyboard());
 
@@ -284,6 +292,32 @@ class AdminGroupCommandHandlerTest {
                 handler.resolveMessageReply("xem đơn ORD-1A2B3C4D", FIXED_TODAY, true, -1001L);
         assertNotNull(bareCodeReply);
         assertTrue(bareCodeReply.text().contains("ORD_1A2B3C4D"));
+
+        // Đơn miễn phí 0đ (voucher 100%) hiện tách riêng khỏi lãi KD, không báo lỗ âm
+        OrderTable freeOrd = OrderTable.builder()
+                .id(56L)
+                .orderCode("ORD_FREE100")
+                .status("COMPLETED")
+                .deliveryMode("AUTO")
+                .orderType("STANDARD")
+                .paymentMethod("FREE_VOUCHER")
+                .voucherCode("TANG100")
+                .subtotalAmount(new BigDecimal("100000"))
+                .discountAmount(new BigDecimal("100000"))
+                .totalAmount(BigDecimal.ZERO)
+                .costTotal(new BigDecimal("70000"))
+                .createdAt(LocalDateTime.of(2026, 11, 28, 11, 0))
+                .build();
+        when(orderRepository.findByOrderCode("ORD_FREE100")).thenReturn(Optional.of(freeOrd));
+        when(orderItemRepository.findByOrderIdOrderByIdAsc(56L)).thenReturn(List.of());
+        when(deliveryOutboxRepository.findByOrderId(56L)).thenReturn(Optional.empty());
+
+        AdminGroupCommandHandler.RenderedReply freeReply =
+                handler.resolveMessageReply("/don ORD_FREE100", FIXED_TODAY, true, -1001L);
+        assertNotNull(freeReply);
+        assertTrue(freeReply.text().contains("Đơn miễn phí — tách riêng khỏi lãi KD"));
+        assertTrue(freeReply.text().contains("Vốn xuất: 70,000đ"));
+        assertFalse(freeReply.text().contains("Lãi: -70,000đ"));
     }
 
     @Test

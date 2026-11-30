@@ -31,7 +31,10 @@ import java.util.*;
 @Service
 public class DashboardService {
 
-    public static final Set<String> REVENUE_STATUSES = Set.of("COMPLETED", "DELIVERY_PENDING", "PAID_MANUAL_PENDING", "DELIVERY_FAILED");
+    public static final Set<String> REVENUE_STATUSES = Set.of(
+            "COMPLETED", "PAID", "DELIVERY_PENDING", "PAID_MANUAL_PENDING", "SUPPLIER_PENDING",
+            "DELIVERY_FAILED", "DELIVERY_REVIEW_REQUIRED", "SUPPLIER_REVIEW_REQUIRED"
+    );
     public static final Set<String> ATTENTION_STATUSES = Set.of(
             "DELIVERY_FAILED", "PAID_REVIEW_REQUIRED", "DELIVERY_REVIEW_REQUIRED", "SUPPLIER_REVIEW_REQUIRED"
     );
@@ -82,11 +85,13 @@ public class DashboardService {
         
         ZonedDateTime nowVN = ZonedDateTime.now(VIETNAM_ZONE);
         ZonedDateTime startOfDayVN = nowVN.toLocalDate().atStartOfDay(VIETNAM_ZONE);
-        LocalDateTime startOfDayUTC = LocalDateTime.ofInstant(startOfDayVN.toInstant(), ZoneOffset.UTC);
-        LocalDateTime endOfDayUTC = LocalDateTime.ofInstant(startOfDayVN.plusDays(1).toInstant(), ZoneOffset.UTC);
+        // Hibernate bind tham số LocalDateTime theo JVM default timezone (Asia/Ho_Chi_Minh) rồi JDBC serverTimezone=UTC
+        // tự quy đổi sang UTC khi gửi xuống MySQL/TiDB — dùng ZoneId.systemDefault() để tránh bị trừ 7 tiếng hai lần.
+        LocalDateTime startOfDayDb = toDbLocalDateTime(startOfDayVN.toInstant());
+        LocalDateTime endOfDayDb = toDbLocalDateTime(startOfDayVN.plusDays(1).toInstant());
 
-        stats.put("revenueToday", orderRepository.sumRevenueBetween(startOfDayUTC, endOfDayUTC, REVENUE_STATUSES));
-        stats.put("ordersToday", orderRepository.countCreatedOrdersBetween(startOfDayUTC, endOfDayUTC));
+        stats.put("revenueToday", orderRepository.sumRevenueBetween(startOfDayDb, endOfDayDb, REVENUE_STATUSES));
+        stats.put("ordersToday", orderRepository.countCreatedOrdersBetween(startOfDayDb, endOfDayDb));
         
         return stats;
     }
@@ -117,13 +122,13 @@ public class DashboardService {
         }
 
         Duration duration = Duration.between(startInstant, endInstant);
-        LocalDateTime dbStart = LocalDateTime.ofInstant(startInstant, ZoneOffset.UTC);
-        LocalDateTime dbEnd = LocalDateTime.ofInstant(endInstant, ZoneOffset.UTC);
+        LocalDateTime dbStart = toDbLocalDateTime(startInstant);
+        LocalDateTime dbEnd = toDbLocalDateTime(endInstant);
 
         Instant prevStartInstant = startInstant.minus(duration);
         Instant prevEndInstant = startInstant;
-        LocalDateTime prevDbStart = LocalDateTime.ofInstant(prevStartInstant, ZoneOffset.UTC);
-        LocalDateTime prevDbEnd = LocalDateTime.ofInstant(prevEndInstant, ZoneOffset.UTC);
+        LocalDateTime prevDbStart = toDbLocalDateTime(prevStartInstant);
+        LocalDateTime prevDbEnd = toDbLocalDateTime(prevEndInstant);
 
         // 1. Chỉ số kỳ hiện tại (chỉ tính đơn bán có doanh thu > 0; tách riêng đơn miễn phí 0đ)
         BigDecimal periodRevenue = zeroIfNull(orderRepository.sumRevenueBetween(dbStart, dbEnd, REVENUE_STATUSES));
@@ -379,8 +384,8 @@ public class DashboardService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Khoảng thời gian tối đa để phân tích là 1 năm");
         }
 
-        LocalDateTime dbStart = LocalDateTime.ofInstant(startInstant, ZoneOffset.UTC);
-        LocalDateTime dbEnd = LocalDateTime.ofInstant(endInstant, ZoneOffset.UTC);
+        LocalDateTime dbStart = toDbLocalDateTime(startInstant);
+        LocalDateTime dbEnd = toDbLocalDateTime(endInstant);
 
         Long totalQty = zeroIfNull(orderItemRepository.sumQuantitySoldByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES));
         BigDecimal totalRev = zeroIfNull(orderItemRepository.sumRevenueByProductBetween(productId, dbStart, dbEnd, REVENUE_STATUSES));
@@ -512,6 +517,10 @@ public class DashboardService {
         return curr.subtract(previous)
                 .multiply(BigDecimal.valueOf(100))
                 .divide(previous, 2, RoundingMode.HALF_UP);
+    }
+
+    public static LocalDateTime toDbLocalDateTime(Instant instant) {
+        return LocalDateTime.ofInstant(instant, ZoneId.systemDefault());
     }
 
     private static BigDecimal zeroIfNull(BigDecimal value) {

@@ -539,7 +539,7 @@ public class AdminGroupCommandHandler {
         sb.append("\n");
         if (order.getCreatedAt() != null) {
             String createdVn = order.getCreatedAt()
-                    .atZone(ZoneOffset.UTC)
+                    .atZone(ZoneId.systemDefault())
                     .withZoneSameInstant(VN_ZONE)
                     .format(DATETIME_VN);
             sb.append("• *Thời gian tạo:* ").append(createdVn).append(" (VN)\n");
@@ -1273,8 +1273,8 @@ public class AdminGroupCommandHandler {
     private static DateRange buildRange(String key, String label, LocalDate startDateVn, LocalDate endExclusiveVn) {
         Instant startInstant = startDateVn.atStartOfDay(VN_ZONE).toInstant();
         Instant endInstant = endExclusiveVn.atStartOfDay(VN_ZONE).toInstant();
-        LocalDateTime dbStart = LocalDateTime.ofInstant(startInstant, ZoneOffset.UTC);
-        LocalDateTime dbEnd = LocalDateTime.ofInstant(endInstant, ZoneOffset.UTC);
+        LocalDateTime dbStart = DashboardService.toDbLocalDateTime(startInstant);
+        LocalDateTime dbEnd = DashboardService.toDbLocalDateTime(endInstant);
         return new DateRange(key, label, startInstant, endInstant, dbStart, dbEnd);
     }
 

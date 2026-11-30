@@ -63,9 +63,9 @@ class DashboardServiceAnalyticsTest {
     void getDashboardAnalyticsComputesProfitMarginAovConversionAndActionCenter() {
         Instant start = Instant.parse("2026-11-20T17:00:00Z"); // 2026-11-21 00:00 VN
         Instant end = Instant.parse("2026-11-22T17:00:00Z");   // 2026-11-23 00:00 VN (2 days)
-        LocalDateTime dbStart = LocalDateTime.ofInstant(start, ZoneOffset.UTC);
-        LocalDateTime dbEnd = LocalDateTime.ofInstant(end, ZoneOffset.UTC);
-        LocalDateTime prevDbStart = LocalDateTime.ofInstant(Instant.parse("2026-11-18T17:00:00Z"), ZoneOffset.UTC);
+        LocalDateTime dbStart = DashboardService.toDbLocalDateTime(start);
+        LocalDateTime dbEnd = DashboardService.toDbLocalDateTime(end);
+        LocalDateTime prevDbStart = DashboardService.toDbLocalDateTime(Instant.parse("2026-11-18T17:00:00Z"));
 
         when(orderRepository.sumRevenueBetween(eq(dbStart), eq(dbEnd), eq(DashboardService.REVENUE_STATUSES)))
                 .thenReturn(new BigDecimal("1000000"));
@@ -171,9 +171,9 @@ class DashboardServiceAnalyticsTest {
     void getDashboardAnalyticsHandlesZeroRevenueAndNegativePreviousProfitGracefully() {
         Instant start = Instant.parse("2026-11-21T17:00:00Z");
         Instant end = Instant.parse("2026-11-22T17:00:00Z");
-        LocalDateTime dbStart = LocalDateTime.ofInstant(start, ZoneOffset.UTC);
-        LocalDateTime dbEnd = LocalDateTime.ofInstant(end, ZoneOffset.UTC);
-        LocalDateTime prevDbStart = LocalDateTime.ofInstant(Instant.parse("2026-11-20T17:00:00Z"), ZoneOffset.UTC);
+        LocalDateTime dbStart = DashboardService.toDbLocalDateTime(start);
+        LocalDateTime dbEnd = DashboardService.toDbLocalDateTime(end);
+        LocalDateTime prevDbStart = DashboardService.toDbLocalDateTime(Instant.parse("2026-11-20T17:00:00Z"));
 
         when(orderRepository.sumRevenueBetween(eq(dbStart), eq(dbEnd), any())).thenReturn(BigDecimal.ZERO);
         when(orderRepository.sumCostBetween(eq(dbStart), eq(dbEnd), any())).thenReturn(BigDecimal.ZERO);

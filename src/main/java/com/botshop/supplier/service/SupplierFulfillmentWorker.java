@@ -2,9 +2,11 @@ package com.botshop.supplier.service;
 
 import com.botshop.bot.BotMessageSender;
 import com.botshop.bot.MenuBuilder;
+import com.botshop.supplier.client.CanBoSoApiClient;
 import com.botshop.supplier.client.QuangTrucApiClient;
 import com.botshop.supplier.client.RoboticvnApiClient;
 import com.botshop.supplier.client.SupplierApiClient;
+import com.botshop.supplier.dto.CanBoSoApiDtos;
 import com.botshop.supplier.dto.QuangTrucApiDtos;
 import com.botshop.supplier.dto.RoboticvnApiDtos;
 import com.botshop.supplier.dto.SupplierApiDtos;
@@ -31,6 +33,7 @@ public class SupplierFulfillmentWorker {
     private final BotMessageSender messageSender;
     private final RoboticvnApiClient roboticvnApiClient;
     private final QuangTrucApiClient quangTrucApiClient;
+    private final CanBoSoApiClient canBoSoApiClient;
 
     public SupplierFulfillmentWorker(SupplierFulfillmentTxService txService,
                                      SupplierConfigRepository supplierConfigRepository,
@@ -38,7 +41,7 @@ public class SupplierFulfillmentWorker {
                                      SupplierPricingService pricingService,
                                      SupplierSyncService supplierSyncService,
                                      BotMessageSender messageSender) {
-        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, null, null);
+        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, null, null, null);
     }
 
     public SupplierFulfillmentWorker(SupplierFulfillmentTxService txService,
@@ -48,7 +51,18 @@ public class SupplierFulfillmentWorker {
                                      SupplierSyncService supplierSyncService,
                                      BotMessageSender messageSender,
                                      RoboticvnApiClient roboticvnApiClient) {
-        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, roboticvnApiClient, null);
+        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, roboticvnApiClient, null, null);
+    }
+
+    public SupplierFulfillmentWorker(SupplierFulfillmentTxService txService,
+                                     SupplierConfigRepository supplierConfigRepository,
+                                     SupplierApiClient apiClient,
+                                     SupplierPricingService pricingService,
+                                     SupplierSyncService supplierSyncService,
+                                     BotMessageSender messageSender,
+                                     RoboticvnApiClient roboticvnApiClient,
+                                     QuangTrucApiClient quangTrucApiClient) {
+        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, roboticvnApiClient, quangTrucApiClient, null);
     }
 
     @Autowired
@@ -59,7 +73,8 @@ public class SupplierFulfillmentWorker {
                                      SupplierSyncService supplierSyncService,
                                      BotMessageSender messageSender,
                                      @Autowired(required = false) RoboticvnApiClient roboticvnApiClient,
-                                     @Autowired(required = false) QuangTrucApiClient quangTrucApiClient) {
+                                     @Autowired(required = false) QuangTrucApiClient quangTrucApiClient,
+                                     @Autowired(required = false) CanBoSoApiClient canBoSoApiClient) {
         this.txService = txService;
         this.supplierConfigRepository = supplierConfigRepository;
         this.apiClient = apiClient;
@@ -68,6 +83,7 @@ public class SupplierFulfillmentWorker {
         this.messageSender = messageSender;
         this.roboticvnApiClient = roboticvnApiClient;
         this.quangTrucApiClient = quangTrucApiClient;
+        this.canBoSoApiClient = canBoSoApiClient;
     }
 
     @Scheduled(fixedDelay = 3000)
@@ -113,6 +129,10 @@ public class SupplierFulfillmentWorker {
         }
         if (QuangTrucApiClient.PROVIDER_TYPE.equalsIgnoreCase(supplier.getProviderType())) {
             handleQuangTrucBuyProductJob(job, supplier);
+            return;
+        }
+        if (CanBoSoApiClient.PROVIDER_TYPE.equalsIgnoreCase(supplier.getProviderType())) {
+            handleCanBoSoBuyProductJob(job, supplier);
             return;
         }
         if (job.externalProductId() == null || job.quantity() == null || job.quantity() <= 0) {
@@ -400,6 +420,154 @@ public class SupplierFulfillmentWorker {
         }
 
         txService.completeProductFulfillment(job, normalized, rawResponse);
+    }
+
+    private void handleCanBoSoBuyProductJob(SupplierFulfillmentTxService.ClaimedJob job, SupplierConfig supplier) {
+        if (canBoSoApiClient == null) {
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    "CanBoSoApiClient chưa được khởi tạo", null, null);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        String productKey = job.externalProductKey();
+        if (productKey == null || productKey.isBlank() || job.quantity() == null || job.quantity() <= 0) {
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    "Thiếu externalProductKey hoặc quantity cho đơn CanBoSo " + job.orderCode(), null, null);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        // Bước 1: Kiểm tra nóng tồn kho & giá bán bên CanBoSo trước khi gọi POST /purchase
+        SupplierApiDtos.RemoteProduct remote = supplierSyncService.fetchCanBoSoRemoteProduct(supplier, productKey, true);
+        if (remote == null) {
+            if (job.attemptCount() < 2) {
+                txService.scheduleRetry(job, 4, "Không lấy được danh sách sản phẩm từ CanBoSo để kiểm tra giá");
+                return;
+            }
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    "Không tìm thấy sản phẩm CanBoSo \"" + productKey + "\" hoặc API không phản hồi", null, null);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        int liveStock = remote.getStock() != null ? remote.getStock() : 0;
+        if (liveStock < job.quantity()) {
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    String.format("Sản phẩm CanBoSo \"%s\" (%s) chỉ còn %d/%d",
+                            remote.getName(), productKey, liveStock, job.quantity()),
+                    null, remote);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        BigDecimal liveUnitCost = resolveEffectiveRemoteUnitPrice(remote, job.quantity());
+        BigDecimal liveTotalCost = liveUnitCost != null
+                ? liveUnitCost.multiply(BigDecimal.valueOf(job.quantity()))
+                : null;
+        if (pricingService.isPriceIncreaseBlocked(supplier, liveTotalCost, job.expectedMaxCostVnd(), job.soldTotalVnd())) {
+            String adminDetail = String.format(
+                    "Giá nguồn CanBoSo \"%s\" (%s) vừa tăng! Giá vốn dự kiến: %,dđ → Giá mới: %,dđ (Giá bán đơn: %,dđ). Đã chặn mua & cập nhật lại giá.",
+                    remote.getName(), productKey,
+                    job.expectedMaxCostVnd() != null ? job.expectedMaxCostVnd().longValue() : 0L,
+                    liveTotalCost != null ? liveTotalCost.longValue() : 0L,
+                    job.soldTotalVnd() != null ? job.soldTotalVnd().longValue() : 0L);
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    adminDetail, null, remote);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        // Bước 2: Gọi POST /api/v2/telegram-buyer/purchase kèm Idempotency-Key cố định theo mã đơn (retry an toàn không mua trùng)
+        String idemKey = "botshop-canboso-" + job.orderCode();
+        SupplierApiClient.HttpCallResult<CanBoSoApiDtos.PurchaseResponse> buyRes =
+                canBoSoApiClient.purchaseAccountProduct(supplier, productKey, job.quantity(), idemKey);
+
+        if (buyRes.transportUncertain() || buyRes.statusCode() == 429 || buyRes.statusCode() == 503) {
+            if (job.attemptCount() < 3) {
+                int delaySec = buyRes.statusCode() == 429 ? 15 : 5;
+                txService.scheduleRetry(job, delaySec,
+                        "CanBoSo POST /purchase tạm lỗi (" + (buyRes.errorMessage() != null ? buyRes.errorMessage() : "HTTP " + buyRes.statusCode())
+                                + "), tự thử lại cùng Idempotency-Key");
+                return;
+            }
+            if (!buyRes.transportUncertain()) {
+                SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                        job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                        "CanBoSo POST /purchase báo HTTP " + buyRes.statusCode() + " sau 3 lần thử: " + buyRes.errorMessage(),
+                        buyRes.rawBody(), remote);
+                notifyAfterRefund(refund);
+                return;
+            }
+            String alert = txService.markReviewRequired(
+                    job,
+                    "Timeout / lỗi kết nối khi gọi CanBoSo POST /purchase (" + buyRes.errorMessage()
+                            + "). Kiểm tra /orders bên CanBoSo trước khi xử lý.",
+                    null, buyRes.rawBody());
+            if (alert != null) {
+                supplierSyncService.sendAdminTelegramAlert("⚠️ *CẦN KIỂM TRA ĐƠN CANBOSO (TIMEOUT)*\n\n" + alert);
+            }
+            return;
+        }
+
+        if (buyRes.is2xx() && buyRes.body() != null && buyRes.body().isSuccess()) {
+            CanBoSoApiDtos.PurchaseResponse body = buyRes.body();
+            List<String> credentials = body.getDelivery() != null
+                    ? CanBoSoApiClient.formatDeliveredAccounts(body.getDelivery().getAccounts())
+                    : List.of();
+            String remoteOrderCode = body.getOrder() != null ? body.getOrder().getOrderCode() : null;
+            BigDecimal actualCost = (body.getPayment() != null && body.getPayment().getAmount() != null)
+                    ? body.getPayment().getAmount()
+                    : liveTotalCost;
+
+            if (credentials.isEmpty()) {
+                String alert = txService.markReviewRequired(
+                        job,
+                        "CanBoSo đã nhận đơn `" + (remoteOrderCode != null ? remoteOrderCode : "?")
+                                + "` (status=" + (body.getOrder() != null ? body.getOrder().getStatus() : "?")
+                                + ") nhưng chưa trả danh sách tài khoản trong delivery.accounts — cần kiểm tra & giao thủ công.",
+                        remoteOrderCode, buyRes.rawBody());
+                if (alert != null) {
+                    supplierSyncService.sendAdminTelegramAlert("⚠️ *ĐƠN CANBOSO CHỜ XỬ LÝ THỦ CÔNG*\n\n" + alert);
+                }
+                return;
+            }
+
+            SupplierApiDtos.BuyOrderInfo orderInfo = new SupplierApiDtos.BuyOrderInfo();
+            orderInfo.setOrderGroup(remoteOrderCode);
+            orderInfo.setQuantity(body.getOrder() != null && body.getOrder().getQuantity() != null
+                    ? body.getOrder().getQuantity() : job.quantity());
+            orderInfo.setBonus(body.getOrder() != null && body.getOrder().getBonusQuantity() != null
+                    ? body.getOrder().getBonusQuantity() : 0);
+            orderInfo.setTotalItems(credentials.size());
+            orderInfo.setTotalPrice(actualCost);
+            orderInfo.setCurrency(body.getPayment() != null ? body.getPayment().getCurrency() : "VND");
+
+            SupplierApiDtos.BuyResponse normalized = new SupplierApiDtos.BuyResponse();
+            normalized.setSuccess(true);
+            normalized.setOrder(orderInfo);
+            normalized.setItems(credentials);
+            if (body.getPayment() != null && body.getPayment().getBalance() != null
+                    && !"USD".equalsIgnoreCase(body.getPayment().getCurrency())) {
+                normalized.setNewBalance(body.getPayment().getBalance());
+            }
+
+            txService.completeProductFulfillment(job, normalized, buyRes.rawBody());
+            return;
+        }
+
+        String supplierErr = buyRes.errorMessage() != null ? buyRes.errorMessage()
+                : (buyRes.body() != null && buyRes.body().getMessage() != null ? buyRes.body().getMessage() : "HTTP " + buyRes.statusCode());
+        SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                "CanBoSo POST /purchase từ chối (HTTP " + buyRes.statusCode() + "): " + supplierErr,
+                buyRes.rawBody(), remote);
+        notifyAfterRefund(refund);
     }
 
     private void handleQuangTrucBuyProductJob(SupplierFulfillmentTxService.ClaimedJob job, SupplierConfig supplier) {

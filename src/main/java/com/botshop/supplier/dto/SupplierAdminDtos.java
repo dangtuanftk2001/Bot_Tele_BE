@@ -139,6 +139,7 @@ public final class SupplierAdminDtos {
         private Long linkedProductId;
         private String linkedProductName;
         private BigDecimal linkedSellPriceVnd;
+        private Integer linkedProductCount;
     }
 
     @Data
@@ -152,6 +153,7 @@ public final class SupplierAdminDtos {
         private BigDecimal markupValue;
         private BigDecimal minProfit;
         private Boolean isActive;
+        private Boolean allowDuplicate;
     }
 
     @Data

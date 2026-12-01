@@ -257,7 +257,7 @@ class RoboticvnSupplierIntegrationTest {
         when(categoryRepository.findById(3L)).thenReturn(Optional.of(cat));
         when(roboticvnApiClient.getAllProductsFlattened(cfg))
                 .thenReturn(new SupplierApiClient.HttpCallResult<>(200, List.of(autoRp, manualRp), null, null, false));
-        when(productRepository.findBySupplierIdAndExternalVariantKey(2L, "var_auto")).thenReturn(Optional.empty());
+        when(productRepository.countBySupplierIdAndExternalVariantKey(2L, "var_auto")).thenReturn(0L);
         when(productRepository.existsBySlug(anyString())).thenReturn(false);
 
         SupplierAdminDtos.ImportRemoteProductsRequest req = new SupplierAdminDtos.ImportRemoteProductsRequest();

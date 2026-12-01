@@ -225,7 +225,7 @@ class QuangTrucSupplierIntegrationTest {
         when(categoryRepository.findById(5L)).thenReturn(Optional.of(cat));
         when(quangTrucApiClient.getProductsNormalized(cfg))
                 .thenReturn(new SupplierApiClient.HttpCallResult<>(200, mapped, null, null, false));
-        when(productRepository.findBySupplierIdAndExternalProductKey(3L, "chatgpt_slot")).thenReturn(Optional.empty());
+        when(productRepository.countBySupplierIdAndExternalProductKey(3L, "chatgpt_slot")).thenReturn(0L);
         when(productRepository.existsBySlug(anyString())).thenReturn(false);
 
         SupplierAdminDtos.ImportRemoteProductsRequest req = new SupplierAdminDtos.ImportRemoteProductsRequest();
@@ -237,12 +237,22 @@ class QuangTrucSupplierIntegrationTest {
         assertEquals(1, res.getImportedCount());
         assertEquals(0, res.getSkippedCount());
 
+        // Tạo gói thứ 2 trỏ chung mã sản phẩm nguồn với allowDuplicate = true
+        when(productRepository.countBySupplierIdAndExternalProductKey(3L, "chatgpt_slot")).thenReturn(1L);
+        req.setAllowDuplicate(true);
+        SupplierAdminDtos.ImportRemoteProductsResponse dupRes = adminService.importRemoteProducts(3L, req);
+        assertEquals(1, dupRes.getImportedCount());
+        assertEquals(List.of("ChatGPT Business [Slot] (Gói 2)"), dupRes.getImportedNames());
+
         ArgumentCaptor<Product> captor = ArgumentCaptor.forClass(Product.class);
-        verify(productRepository).save(captor.capture());
-        Product saved = captor.getValue();
+        verify(productRepository, times(2)).save(captor.capture());
+        Product saved = captor.getAllValues().get(0);
         assertEquals("chatgpt_slot", saved.getExternalProductKey());
         assertEquals(37, saved.getStockCount());
         assertEquals(0, new BigDecimal("414000").compareTo(saved.getPrice()));
+        Product savedSecond = captor.getAllValues().get(1);
+        assertEquals("chatgpt_slot", savedSecond.getExternalProductKey());
+        assertEquals("ChatGPT Business [Slot] (Gói 2)", savedSecond.getName());
         assertTrue(saved.getAttributes().containsKey("Hướng dẫn sử dụng"));
     }
 }

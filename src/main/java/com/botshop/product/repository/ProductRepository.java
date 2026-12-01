@@ -43,6 +43,13 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     @EntityGraph(attributePaths = {"category"})
     Optional<Product> findBySupplierIdAndExternalProductKey(Long supplierId, String externalProductKey);
 
+    boolean existsBySupplierIdAndExternalProductId(Long supplierId, Long externalProductId);
+    boolean existsBySupplierIdAndExternalVariantKey(Long supplierId, String externalVariantKey);
+    boolean existsBySupplierIdAndExternalProductKey(Long supplierId, String externalProductKey);
+    long countBySupplierIdAndExternalProductId(Long supplierId, Long externalProductId);
+    long countBySupplierIdAndExternalVariantKey(Long supplierId, String externalVariantKey);
+    long countBySupplierIdAndExternalProductKey(Long supplierId, String externalProductKey);
+
     long countBySupplierId(Long supplierId);
     long countBySupplierIdAndDeliveryModeIgnoreCase(Long supplierId, String deliveryMode);
     List<Product> findByDeliveryModeIgnoreCase(String deliveryMode);

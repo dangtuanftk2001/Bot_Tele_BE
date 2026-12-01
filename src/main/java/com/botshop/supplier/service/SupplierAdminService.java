@@ -497,14 +497,15 @@ public class SupplierAdminService {
                     + (res.errorMessage() != null ? res.errorMessage() : "HTTP " + res.statusCode()));
         }
 
-        Map<Long, Product> linkedByExtId = productRepository.findBySupplierId(config.getId()).stream()
+        Map<Long, List<Product>> linkedByExtId = productRepository.findBySupplierId(config.getId()).stream()
                 .filter(p -> "EXTERNAL_API".equalsIgnoreCase(p.getDeliveryMode()) && p.getExternalProductId() != null)
-                .collect(Collectors.toMap(Product::getExternalProductId, Function.identity(), (a, b) -> a));
+                .collect(Collectors.groupingBy(Product::getExternalProductId));
 
         List<SupplierAdminDtos.RemoteProductView> views = new ArrayList<>();
         for (SupplierApiDtos.RemoteProduct rp : res.body().getProducts()) {
             if (rp.getId() == null) continue;
-            Product linked = linkedByExtId.get(rp.getId());
+            List<Product> linkedList = linkedByExtId.getOrDefault(rp.getId(), List.of());
+            Product linked = linkedList.isEmpty() ? null : linkedList.get(0);
             BigDecimal suggestedPrice = pricingService.calculateProductSellPrice(null, config, rp.getPriceVnd());
             views.add(SupplierAdminDtos.RemoteProductView.builder()
                     .itemKey(String.valueOf(rp.getId()))
@@ -522,6 +523,7 @@ public class SupplierAdminService {
                     .linkedProductId(linked != null ? linked.getId() : null)
                     .linkedProductName(linked != null ? linked.getName() : null)
                     .linkedSellPriceVnd(linked != null ? linked.getPrice() : null)
+                    .linkedProductCount(linkedList.size())
                     .build());
         }
         return views;
@@ -553,16 +555,17 @@ public class SupplierAdminService {
     private List<SupplierAdminDtos.RemoteProductView> getRoboticvnRemoteProducts(SupplierConfig config, boolean refresh) {
         List<SupplierApiDtos.RemoteProduct> remoteList = loadRoboticvnCatalogCached(config, refresh);
 
-        Map<String, Product> linkedByVariant = productRepository.findBySupplierId(config.getId()).stream()
+        Map<String, List<Product>> linkedByVariant = productRepository.findBySupplierId(config.getId()).stream()
                 .filter(p -> "EXTERNAL_API".equalsIgnoreCase(p.getDeliveryMode())
                         && p.getExternalVariantKey() != null && !p.getExternalVariantKey().isBlank())
-                .collect(Collectors.toMap(Product::getExternalVariantKey, Function.identity(), (a, b) -> a));
+                .collect(Collectors.groupingBy(Product::getExternalVariantKey));
 
         List<SupplierAdminDtos.RemoteProductView> views = new ArrayList<>();
         for (SupplierApiDtos.RemoteProduct rp : remoteList) {
             String variantKey = rp.getExternalVariantKey();
             if (variantKey == null || variantKey.isBlank()) continue;
-            Product linked = linkedByVariant.get(variantKey);
+            List<Product> linkedList = linkedByVariant.getOrDefault(variantKey, List.of());
+            Product linked = linkedList.isEmpty() ? null : linkedList.get(0);
             BigDecimal suggestedPrice = rp.getPriceVnd() != null && rp.getPriceVnd().signum() > 0
                     ? pricingService.calculateProductSellPrice(null, config, rp.getPriceVnd())
                     : null;
@@ -583,6 +586,7 @@ public class SupplierAdminService {
                     .linkedProductId(linked != null ? linked.getId() : null)
                     .linkedProductName(linked != null ? linked.getName() : null)
                     .linkedSellPriceVnd(linked != null ? linked.getPrice() : null)
+                    .linkedProductCount(linkedList.size())
                     .build());
         }
         return views;
@@ -599,15 +603,16 @@ public class SupplierAdminService {
                     + (res.errorMessage() != null ? res.errorMessage() : "HTTP " + res.statusCode()));
         }
 
-        Map<String, Product> linkedByKey = productRepository.findBySupplierId(config.getId()).stream()
+        Map<String, List<Product>> linkedByKey = productRepository.findBySupplierId(config.getId()).stream()
                 .filter(p -> "EXTERNAL_API".equalsIgnoreCase(p.getDeliveryMode()) && p.resolveExternalProductKey() != null)
-                .collect(Collectors.toMap(Product::resolveExternalProductKey, Function.identity(), (a, b) -> a));
+                .collect(Collectors.groupingBy(Product::resolveExternalProductKey));
 
         List<SupplierAdminDtos.RemoteProductView> views = new ArrayList<>();
         for (SupplierApiDtos.RemoteProduct rp : res.body()) {
             String key = rp.getExternalProductKey();
             if (key == null || key.isBlank()) continue;
-            Product linked = linkedByKey.get(key);
+            List<Product> linkedList = linkedByKey.getOrDefault(key, List.of());
+            Product linked = linkedList.isEmpty() ? null : linkedList.get(0);
             BigDecimal suggestedPrice = rp.getPriceVnd() != null && rp.getPriceVnd().signum() > 0
                     ? pricingService.calculateProductSellPrice(null, config, rp.getPriceVnd())
                     : null;
@@ -625,6 +630,7 @@ public class SupplierAdminService {
                     .linkedProductId(linked != null ? linked.getId() : null)
                     .linkedProductName(linked != null ? linked.getName() : null)
                     .linkedSellPriceVnd(linked != null ? linked.getPrice() : null)
+                    .linkedProductCount(linkedList.size())
                     .build());
         }
         return views;
@@ -641,15 +647,16 @@ public class SupplierAdminService {
                     + (res.errorMessage() != null ? res.errorMessage() : "HTTP " + res.statusCode()));
         }
 
-        Map<String, Product> linkedByKey = productRepository.findBySupplierId(config.getId()).stream()
+        Map<String, List<Product>> linkedByKey = productRepository.findBySupplierId(config.getId()).stream()
                 .filter(p -> "EXTERNAL_API".equalsIgnoreCase(p.getDeliveryMode()) && p.resolveExternalProductKey() != null)
-                .collect(Collectors.toMap(Product::resolveExternalProductKey, Function.identity(), (a, b) -> a));
+                .collect(Collectors.groupingBy(Product::resolveExternalProductKey));
 
         List<SupplierAdminDtos.RemoteProductView> views = new ArrayList<>();
         for (SupplierApiDtos.RemoteProduct rp : res.body()) {
             String key = rp.getExternalProductKey();
             if (key == null || key.isBlank()) continue;
-            Product linked = linkedByKey.get(key);
+            List<Product> linkedList = linkedByKey.getOrDefault(key, List.of());
+            Product linked = linkedList.isEmpty() ? null : linkedList.get(0);
             BigDecimal suggestedPrice = rp.getPriceVnd() != null && rp.getPriceVnd().signum() > 0
                     ? pricingService.calculateProductSellPrice(null, config, rp.getPriceVnd())
                     : null;
@@ -670,6 +677,7 @@ public class SupplierAdminService {
                     .linkedProductId(linked != null ? linked.getId() : null)
                     .linkedProductName(linked != null ? linked.getName() : null)
                     .linkedSellPriceVnd(linked != null ? linked.getPrice() : null)
+                    .linkedProductCount(linkedList.size())
                     .build());
         }
         return views;
@@ -789,13 +797,15 @@ public class SupplierAdminService {
                 ? req.getPricingMode().trim().toUpperCase(Locale.ROOT)
                 : "INHERIT_SUPPLIER";
 
+        boolean allowDuplicate = Boolean.TRUE.equals(req.getAllowDuplicate());
         for (String variantKey : requestedVariantKeys) {
             SupplierApiDtos.RemoteProduct remote = remoteByVariant.get(variantKey);
             if (remote == null || remote.isManualUpgrade()) {
                 skipped++;
                 continue;
             }
-            if (productRepository.findBySupplierIdAndExternalVariantKey(config.getId(), variantKey).isPresent()) {
+            long existingCount = productRepository.countBySupplierIdAndExternalVariantKey(config.getId(), variantKey);
+            if (!allowDuplicate && existingCount > 0) {
                 skipped++;
                 continue;
             }
@@ -810,10 +820,13 @@ public class SupplierAdminService {
                     ? remote.getThumbnail().trim()
                     : null;
 
+            String baseName = remote.getName() != null ? remote.getName().trim() : ("Roboticvn " + variantKey);
+            String finalName = existingCount > 0 ? baseName + " (Gói " + (existingCount + 1) + ")" : baseName;
+
             Product product = Product.builder()
                     .category(category)
-                    .name(remote.getName() != null ? remote.getName().trim() : ("Roboticvn " + variantKey))
-                    .slug(generateUniqueSlug(remote.getName(), variantKey))
+                    .name(finalName)
+                    .slug(generateUniqueSlug(finalName, variantKey))
                     .description(remote.getDescription())
                     .imageUrl(safeImageUrl)
                     .deliveryMode("EXTERNAL_API")
@@ -868,13 +881,15 @@ public class SupplierAdminService {
                 ? req.getPricingMode().trim().toUpperCase(Locale.ROOT)
                 : "INHERIT_SUPPLIER";
 
+        boolean allowDuplicate = Boolean.TRUE.equals(req.getAllowDuplicate());
         for (String serviceKey : requestedKeys) {
             SupplierApiDtos.RemoteProduct remote = remoteByKey.get(serviceKey);
             if (remote == null) {
                 skipped++;
                 continue;
             }
-            if (productRepository.findBySupplierIdAndExternalProductKey(config.getId(), serviceKey).isPresent()) {
+            long existingCount = productRepository.countBySupplierIdAndExternalProductKey(config.getId(), serviceKey);
+            if (!allowDuplicate && existingCount > 0) {
                 skipped++;
                 continue;
             }
@@ -884,10 +899,13 @@ public class SupplierAdminService {
                 attributes.put("Hướng dẫn sử dụng", remote.getDeliveryInstructions().trim());
             }
 
+            String baseName = remote.getName() != null ? remote.getName().trim() : serviceKey;
+            String finalName = existingCount > 0 ? baseName + " (Gói " + (existingCount + 1) + ")" : baseName;
+
             Product product = Product.builder()
                     .category(category)
-                    .name(remote.getName() != null ? remote.getName().trim() : serviceKey)
-                    .slug(generateUniqueSlug(remote.getName(), serviceKey))
+                    .name(finalName)
+                    .slug(generateUniqueSlug(finalName, serviceKey))
                     .description(remote.getDescription())
                     .deliveryMode("EXTERNAL_API")
                     .supplierId(config.getId())
@@ -940,13 +958,15 @@ public class SupplierAdminService {
                 ? req.getPricingMode().trim().toUpperCase(Locale.ROOT)
                 : "INHERIT_SUPPLIER";
 
+        boolean allowDuplicate = Boolean.TRUE.equals(req.getAllowDuplicate());
         for (String productKey : requestedKeys) {
             SupplierApiDtos.RemoteProduct remote = remoteByKey.get(productKey);
             if (remote == null || remote.isManualUpgrade()) {
                 skipped++;
                 continue;
             }
-            if (productRepository.findBySupplierIdAndExternalProductKey(config.getId(), productKey).isPresent()) {
+            long existingCount = productRepository.countBySupplierIdAndExternalProductKey(config.getId(), productKey);
+            if (!allowDuplicate && existingCount > 0) {
                 skipped++;
                 continue;
             }
@@ -956,10 +976,13 @@ public class SupplierAdminService {
                     ? remote.getThumbnail().trim()
                     : null;
 
+            String baseName = remote.getName() != null ? remote.getName().trim() : ("CanBoSo " + productKey);
+            String finalName = existingCount > 0 ? baseName + " (Gói " + (existingCount + 1) + ")" : baseName;
+
             Product product = Product.builder()
                     .category(category)
-                    .name(remote.getName() != null ? remote.getName().trim() : ("CanBoSo " + productKey))
-                    .slug(generateUniqueSlug(remote.getName(), productKey))
+                    .name(finalName)
+                    .slug(generateUniqueSlug(finalName, productKey))
                     .description(remote.getDescription())
                     .imageUrl(safeImageUrl)
                     .deliveryMode("EXTERNAL_API")
@@ -1016,6 +1039,7 @@ public class SupplierAdminService {
                 ? req.getPricingMode().trim().toUpperCase(Locale.ROOT)
                 : "INHERIT_SUPPLIER";
 
+        boolean allowDuplicate = Boolean.TRUE.equals(req.getAllowDuplicate());
         for (String key : requestedKeys) {
             Long extId;
             try {
@@ -1029,15 +1053,19 @@ public class SupplierAdminService {
                 skipped++;
                 continue;
             }
-            if (productRepository.findBySupplierIdAndExternalProductId(config.getId(), extId).isPresent()) {
+            long existingCount = productRepository.countBySupplierIdAndExternalProductId(config.getId(), extId);
+            if (!allowDuplicate && existingCount > 0) {
                 skipped++;
                 continue;
             }
 
+            String baseName = remote.getName() != null ? remote.getName().trim() : ("Sản phẩm #" + extId);
+            String finalName = existingCount > 0 ? baseName + " (Gói " + (existingCount + 1) + ")" : baseName;
+
             Product product = Product.builder()
                     .category(category)
-                    .name(remote.getName() != null ? remote.getName().trim() : ("Sản phẩm #" + extId))
-                    .slug(generateUniqueSlug(remote.getName(), String.valueOf(extId)))
+                    .name(finalName)
+                    .slug(generateUniqueSlug(finalName, String.valueOf(extId)))
                     .description(remote.getDescription())
                     .deliveryMode("EXTERNAL_API")
                     .supplierId(config.getId())

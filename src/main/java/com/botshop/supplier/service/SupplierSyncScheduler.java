@@ -17,13 +17,15 @@ import java.util.concurrent.ConcurrentHashMap;
 public class SupplierSyncScheduler {
 
     private static final long ROBOTICVN_FULL_CATALOG_SCAN_INTERVAL_SEC = 300L; // 5 phút/lần cho Group 2
+    private static final long ROBOTICVN_FULL_CATALOG_INITIAL_DELAY_SEC = 60L;  // Chờ 60s sau khởi động mới quét full catalog
 
     private final SupplierConfigRepository supplierConfigRepository;
     private final SupplierSyncService supplierSyncService;
+    private final Instant startedAt = Instant.now();
     private final ConcurrentHashMap<Long, Instant> lastRunBySupplier = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Instant> lastRoboticvnFullScanBySupplier = new ConcurrentHashMap<>();
 
-    @Scheduled(fixedDelay = 30000)
+    @Scheduled(initialDelay = 15000, fixedDelay = 30000)
     public void scheduledSync() {
         List<SupplierConfig> activeSuppliers = supplierConfigRepository.findByIsActiveTrue();
         Instant now = Instant.now();
@@ -44,7 +46,8 @@ public class SupplierSyncScheduler {
                 }
             }
 
-            if (SupplierSyncService.isRoboticvn(supplier)) {
+            if (SupplierSyncService.isRoboticvn(supplier)
+                    && now.getEpochSecond() - startedAt.getEpochSecond() >= ROBOTICVN_FULL_CATALOG_INITIAL_DELAY_SEC) {
                 Instant lastFullScan = lastRoboticvnFullScanBySupplier.get(supplier.getId());
                 if (lastFullScan == null || now.getEpochSecond() - lastFullScan.getEpochSecond() >= ROBOTICVN_FULL_CATALOG_SCAN_INTERVAL_SEC) {
                     lastRoboticvnFullScanBySupplier.put(supplier.getId(), now);

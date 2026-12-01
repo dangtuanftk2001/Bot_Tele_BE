@@ -67,6 +67,10 @@ public class VietQrQuickLinkImageProvider implements PaymentQrImageProvider {
     }
 
     @EventListener(ApplicationReadyEvent.class)
+    public void scheduleWarmUpSvgConversion() {
+        java.util.concurrent.CompletableFuture.runAsync(this::warmUpSvgConversion);
+    }
+
     public void warmUpSvgConversion() {
         long startedAt = System.nanoTime();
         try {

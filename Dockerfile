@@ -17,4 +17,4 @@ FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 VOLUME /tmp
 COPY --from=builder /app/target/be-bot-tele-0.0.1-SNAPSHOT.jar app.jar
-ENTRYPOINT ["java", "-Duser.timezone=Asia/Ho_Chi_Minh", "-Xmx256m", "-Xms128m", "-XX:TieredStopAtLevel=1", "-jar", "/app/app.jar"]
+ENTRYPOINT ["java", "-Duser.timezone=Asia/Ho_Chi_Minh", "-Xmx352m", "-Xms128m", "-XX:TieredStopAtLevel=1", "-jar", "/app/app.jar"]

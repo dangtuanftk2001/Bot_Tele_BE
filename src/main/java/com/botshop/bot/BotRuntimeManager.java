@@ -105,6 +105,10 @@ public class BotRuntimeManager {
 
     @SuppressWarnings("unchecked")
     private boolean reconcileRemoteState(BotConfigEntity activeConfig, String plainToken) {
+        // Ở chế độ WEBHOOK, startOrSwitchBot() sẽ gọi setWebhook trực tiếp ngay sau đây — bỏ qua getWebhookInfo + setWebhook trùng lặp.
+        if (activeConfig.getMode() == BotMode.WEBHOOK) {
+            return true;
+        }
         try {
             SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
             factory.setConnectTimeout(5000);
@@ -125,14 +129,6 @@ public class BotRuntimeManager {
                     log.info("Cleaning up lingering remote webhook for long polling mode on startup...");
                     BotShopTelegramBot tempBot = botFactory.createBot(plainToken, activeConfig.getBotUsername());
                     return executeRemoteDeleteWebhook(tempBot);
-                } else if (activeConfig.getMode() == BotMode.WEBHOOK) {
-                    if (!hasRemoteWebhook || !remoteUrl.equals(activeConfig.getWebhookUrl())) {
-                        log.info("Re-synchronizing webhook URL on startup to: {}", activeConfig.getWebhookUrl());
-                        String plainSecret = activeConfig.getWebhookSecretEncrypted() != null 
-                                ? cryptoService.decrypt(activeConfig.getWebhookSecretEncrypted()) : null;
-                        BotShopTelegramBot tempBot = botFactory.createBot(plainToken, activeConfig.getBotUsername());
-                        return executeRemoteSetWebhook(tempBot, activeConfig.getWebhookUrl(), plainSecret);
-                    }
                 }
                 return true;
             }

@@ -13,6 +13,7 @@ import com.botshop.payment.entity.PaymentConfig;
 import com.botshop.payment.repository.PaymentConfigRepository;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
+import com.botshop.supplier.client.LeHaiApiClient;
 import com.botshop.wallet.service.WalletService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -162,13 +163,26 @@ public class CheckoutProcessor {
             if (!parsed.invalidTokens().isEmpty()) {
                 throw new BusinessException("Danh sách email nhận lời mời có địa chỉ không hợp lệ");
             }
-            if (parsed.validEmails().size() > com.botshop.supplier.client.QuangTrucApiClient.MAX_EMAILS_PER_ORDER) {
-                throw new BusinessException("Mỗi đơn hàng chỉ hỗ trợ tối đa "
-                        + com.botshop.supplier.client.QuangTrucApiClient.MAX_EMAILS_PER_ORDER + " email");
-            }
-            if (parsed.validEmails().size() != quantity) {
-                throw new BusinessException("Số lượng email nhận lời mời (" + parsed.validEmails().size()
-                        + ") không khớp số lượng đặt mua (" + quantity + ")");
+            java.util.Map<String, String> attrs = product.getAttributes();
+            boolean isLeHaiBusiness = attrs != null
+                    && "chatgpt_business".equalsIgnoreCase(attrs.get(LeHaiApiClient.ATTR_PURCHASE_TYPE));
+            boolean isSingleCustomerEmail = !isLeHaiBusiness && attrs != null
+                    && "true".equalsIgnoreCase(attrs.get(LeHaiApiClient.ATTR_REQUIRES_CUSTOMER_EMAIL));
+            if (isSingleCustomerEmail) {
+                if (parsed.validEmails().size() != 1) {
+                    throw new BusinessException("Sản phẩm này chỉ yêu cầu đúng 1 địa chỉ email khách hàng");
+                }
+            } else {
+                int maxEmails = isLeHaiBusiness
+                        ? 100
+                        : com.botshop.supplier.client.QuangTrucApiClient.MAX_EMAILS_PER_ORDER;
+                if (parsed.validEmails().size() > maxEmails) {
+                    throw new BusinessException("Mỗi đơn hàng chỉ hỗ trợ tối đa " + maxEmails + " email");
+                }
+                if (parsed.validEmails().size() != quantity) {
+                    throw new BusinessException("Số lượng email nhận lời mời (" + parsed.validEmails().size()
+                            + ") không khớp số lượng đặt mua (" + quantity + ")");
+                }
             }
             order.setInviteEmails(String.join("\n", parsed.validEmails()));
         }

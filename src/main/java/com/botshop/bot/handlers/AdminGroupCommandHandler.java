@@ -424,7 +424,7 @@ public class AdminGroupCommandHandler {
                         📦 *TRỢ LÝ GROUP 2 — NGUỒN API & KHO HÀNG*
                         ━━━━━━━━━━━━━━━━━━
                         *Lệnh chính của Group này:*
-                        • `/nguon` — Số dư ví & trạng thái TunVnMMO, Roboticvn, QuangTruc, CanBoSo
+                        • `/nguon` — Số dư ví & trạng thái TunVnMMO, Roboticvn, QuangTruc, CanBoSo, LeHaiPremium
                         • `/quetkho` — Ép đồng bộ tồn kho, giá & số dư tất cả nguồn API ngay lập tức
                         • `/hangmoi [từ khóa]` _(VD: `/hangmoi chatgpt`)_ — Tra tồn kho & giá vốn trên mọi nguồn _(gồm cả SP chưa bán)_
                         • Hoặc nhắn thẳng: _"số dư nguồn"_, _"quét kho"_, _"tìm nguồn chatgpt"_

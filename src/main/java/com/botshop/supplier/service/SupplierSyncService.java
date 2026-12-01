@@ -7,6 +7,7 @@ import com.botshop.notification.service.NotificationService;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
 import com.botshop.supplier.client.CanBoSoApiClient;
+import com.botshop.supplier.client.LeHaiApiClient;
 import com.botshop.supplier.client.QuangTrucApiClient;
 import com.botshop.supplier.client.RoboticvnApiClient;
 import com.botshop.supplier.client.SupplierApiClient;
@@ -46,6 +47,7 @@ public class SupplierSyncService {
     private final QuangTrucApiClient quangTrucApiClient;
     private final SupplierCatalogStockAlertService catalogStockAlertService;
     private final CanBoSoApiClient canBoSoApiClient;
+    private final LeHaiApiClient leHaiApiClient;
 
     public SupplierSyncService(SupplierConfigRepository supplierConfigRepository,
             ProductRepository productRepository,
@@ -55,7 +57,7 @@ public class SupplierSyncService {
             BotMessageSender messageSender,
             BotConfig botConfig) {
         this(supplierConfigRepository, productRepository, apiClient, pricingService,
-                notificationService, messageSender, botConfig, null, null, null, null, null);
+                notificationService, messageSender, botConfig, null, null, null, null, null, null);
     }
 
     public SupplierSyncService(SupplierConfigRepository supplierConfigRepository,
@@ -67,7 +69,7 @@ public class SupplierSyncService {
             BotConfig botConfig,
             BroadcastService broadcastService) {
         this(supplierConfigRepository, productRepository, apiClient, pricingService,
-                notificationService, messageSender, botConfig, broadcastService, null, null, null, null);
+                notificationService, messageSender, botConfig, broadcastService, null, null, null, null, null);
     }
 
     public SupplierSyncService(SupplierConfigRepository supplierConfigRepository,
@@ -80,7 +82,7 @@ public class SupplierSyncService {
             BroadcastService broadcastService,
             RoboticvnApiClient roboticvnApiClient) {
         this(supplierConfigRepository, productRepository, apiClient, pricingService,
-                notificationService, messageSender, botConfig, broadcastService, roboticvnApiClient, null, null, null);
+                notificationService, messageSender, botConfig, broadcastService, roboticvnApiClient, null, null, null, null);
     }
 
     public SupplierSyncService(SupplierConfigRepository supplierConfigRepository,
@@ -95,7 +97,7 @@ public class SupplierSyncService {
             QuangTrucApiClient quangTrucApiClient) {
         this(supplierConfigRepository, productRepository, apiClient, pricingService,
                 notificationService, messageSender, botConfig, broadcastService, roboticvnApiClient, quangTrucApiClient,
-                null, null);
+                null, null, null);
     }
 
     public SupplierSyncService(SupplierConfigRepository supplierConfigRepository,
@@ -111,7 +113,24 @@ public class SupplierSyncService {
             SupplierCatalogStockAlertService catalogStockAlertService) {
         this(supplierConfigRepository, productRepository, apiClient, pricingService,
                 notificationService, messageSender, botConfig, broadcastService, roboticvnApiClient, quangTrucApiClient,
-                catalogStockAlertService, null);
+                catalogStockAlertService, null, null);
+    }
+
+    public SupplierSyncService(SupplierConfigRepository supplierConfigRepository,
+            ProductRepository productRepository,
+            SupplierApiClient apiClient,
+            SupplierPricingService pricingService,
+            NotificationService notificationService,
+            BotMessageSender messageSender,
+            BotConfig botConfig,
+            BroadcastService broadcastService,
+            RoboticvnApiClient roboticvnApiClient,
+            QuangTrucApiClient quangTrucApiClient,
+            SupplierCatalogStockAlertService catalogStockAlertService,
+            CanBoSoApiClient canBoSoApiClient) {
+        this(supplierConfigRepository, productRepository, apiClient, pricingService,
+                notificationService, messageSender, botConfig, broadcastService, roboticvnApiClient, quangTrucApiClient,
+                catalogStockAlertService, canBoSoApiClient, null);
     }
 
     @Autowired
@@ -126,7 +145,8 @@ public class SupplierSyncService {
             @Autowired(required = false) RoboticvnApiClient roboticvnApiClient,
             @Autowired(required = false) QuangTrucApiClient quangTrucApiClient,
             @Autowired(required = false) SupplierCatalogStockAlertService catalogStockAlertService,
-            @Autowired(required = false) CanBoSoApiClient canBoSoApiClient) {
+            @Autowired(required = false) CanBoSoApiClient canBoSoApiClient,
+            @Autowired(required = false) LeHaiApiClient leHaiApiClient) {
         this.supplierConfigRepository = supplierConfigRepository;
         this.productRepository = productRepository;
         this.apiClient = apiClient;
@@ -139,6 +159,7 @@ public class SupplierSyncService {
         this.quangTrucApiClient = quangTrucApiClient;
         this.catalogStockAlertService = catalogStockAlertService;
         this.canBoSoApiClient = canBoSoApiClient;
+        this.leHaiApiClient = leHaiApiClient;
     }
 
     private record CachedProducts(Instant fetchedAt, Map<String, SupplierApiDtos.RemoteProduct> byKey) {
@@ -165,6 +186,10 @@ public class SupplierSyncService {
         return config != null && CanBoSoApiClient.PROVIDER_TYPE.equalsIgnoreCase(config.getProviderType());
     }
 
+    public static boolean isLeHai(SupplierConfig config) {
+        return config != null && LeHaiApiClient.PROVIDER_TYPE.equalsIgnoreCase(config.getProviderType());
+    }
+
     public static String lookupKeyOf(Product product, SupplierConfig config) {
         if (product == null)
             return null;
@@ -173,7 +198,7 @@ public class SupplierSyncService {
                     ? product.getExternalVariantKey().trim()
                     : null;
         }
-        if (isQuangTruc(config) || isCanBoSo(config)) {
+        if (isQuangTruc(config) || isCanBoSo(config) || isLeHai(config)) {
             return product.resolveExternalProductKey();
         }
         if (product.getExternalProductId() != null) {
@@ -291,6 +316,32 @@ public class SupplierSyncService {
                 error = "Lỗi đồng bộ sản phẩm CanBoSo: "
                         + (prodRes.errorMessage() != null ? prodRes.errorMessage() : "Không rõ");
                 log.warn("CanBoSo supplier #{} product sync failed: {}", supplierId, error);
+            }
+        } else if (isLeHai(config)) {
+            if (leHaiApiClient == null) {
+                return new SyncSummary(0, 0, null, "Chưa kích hoạt LeHaiApiClient");
+            }
+            SupplierApiClient.HttpCallResult<SupplierApiDtos.BalanceResponse> balRes = leHaiApiClient
+                    .getBalance(config);
+            if (balRes.is2xx() && balRes.body() != null && balRes.body().isSuccess()) {
+                balanceBody = balRes.body();
+            } else {
+                error = "Lỗi kiểm tra ví LeHaiPremium: "
+                        + (balRes.errorMessage() != null ? balRes.errorMessage() : "Không rõ");
+            }
+            SupplierApiClient.HttpCallResult<List<SupplierApiDtos.RemoteProduct>> prodRes = leHaiApiClient
+                    .getProductsNormalized(config);
+            if (prodRes.is2xx() && prodRes.body() != null) {
+                remoteByKey = prodRes.body().stream()
+                        .filter(p -> p.resolveRemoteKey() != null)
+                        .collect(
+                                Collectors.toMap(SupplierApiDtos.RemoteProduct::resolveRemoteKey, p -> p, (a, b) -> a));
+                liveProductCache.put(supplierId, new CachedProducts(Instant.now(), remoteByKey));
+                productsFetchedOk = true;
+            } else {
+                error = "Lỗi đồng bộ sản phẩm LeHaiPremium: "
+                        + (prodRes.errorMessage() != null ? prodRes.errorMessage() : "Không rõ");
+                log.warn("LeHaiPremium supplier #{} product sync failed: {}", supplierId, error);
             }
         } else {
             SupplierApiClient.HttpCallResult<SupplierApiDtos.ProductsResponse> prodRes = apiClient.getProducts(config);
@@ -481,6 +532,8 @@ public class SupplierSyncService {
                 int oldStock = product.getStockCount() != null ? product.getStockCount() : 0;
                 BigDecimal oldCost = product.getSupplierCostPrice();
                 BigDecimal oldSell = product.getPrice();
+                Map<String, String> oldAttrs = product.getAttributes() != null
+                        ? new HashMap<>(product.getAttributes()) : null;
                 boolean updatedPrice = applyRemoteProductToLocal(product, config, remote, now);
                 if (updatedPrice) {
                     priceChanged++;
@@ -490,6 +543,7 @@ public class SupplierSyncService {
                 boolean changed = updatedPrice
                         || restockQueued
                         || !Objects.equals(oldStock, product.getStockCount())
+                        || !Objects.equals(oldAttrs, product.getAttributes())
                         || (oldCost == null ? product.getSupplierCostPrice() != null
                                 : (product.getSupplierCostPrice() == null
                                         || oldCost.compareTo(product.getSupplierCostPrice()) != 0))
@@ -562,6 +616,19 @@ public class SupplierSyncService {
         product.setSupplierDiscountPrice(remote.getDiscountPriceVnd());
         product.setLastStockSyncedAt(now);
 
+        if (isLeHai(config) || remote.getPurchaseType() != null) {
+            Map<String, String> attrs = product.getAttributes() != null
+                    ? new HashMap<>(product.getAttributes())
+                    : new HashMap<>();
+            String pType = remote.getPurchaseType() != null && !remote.getPurchaseType().isBlank()
+                    ? remote.getPurchaseType().trim().toLowerCase(Locale.ROOT)
+                    : "instant";
+            attrs.put(LeHaiApiClient.ATTR_PURCHASE_TYPE, pType);
+            attrs.put(LeHaiApiClient.ATTR_REQUIRES_CUSTOMER_EMAIL,
+                    String.valueOf(remote.isRequiresCustomerEmail() || remote.isRequiresCustomerEmails()));
+            product.setAttributes(attrs);
+        }
+
         if (remote.getPriceVnd() == null || remote.getPriceVnd().signum() <= 0) {
             return false;
         }
@@ -601,6 +668,8 @@ public class SupplierSyncService {
             remote = fetchQuangTrucRemoteProduct(config, product.resolveExternalProductKey(), bypassCache);
         } else if (isCanBoSo(config)) {
             remote = fetchCanBoSoRemoteProduct(config, product.resolveExternalProductKey(), bypassCache);
+        } else if (isLeHai(config)) {
+            remote = fetchLeHaiRemoteProduct(config, product.resolveExternalProductKey(), bypassCache);
         } else {
             if (product.getExternalProductId() == null) {
                 return product;
@@ -772,6 +841,24 @@ public class SupplierSyncService {
         if (config == null || canBoSoApiClient == null || productIdKey == null || productIdKey.isBlank()) {
             return null;
         }
+        return fetchNormalizedRemoteProduct(config, productIdKey, bypassCache,
+                () -> canBoSoApiClient.getProductsNormalized(config));
+    }
+
+    public SupplierApiDtos.RemoteProduct fetchLeHaiRemoteProduct(
+            SupplierConfig config, String productIdKey, boolean bypassCache) {
+        if (config == null || leHaiApiClient == null || productIdKey == null || productIdKey.isBlank()) {
+            return null;
+        }
+        return fetchNormalizedRemoteProduct(config, productIdKey, bypassCache,
+                () -> leHaiApiClient.getProductsNormalized(config));
+    }
+
+    private SupplierApiDtos.RemoteProduct fetchNormalizedRemoteProduct(
+            SupplierConfig config,
+            String productIdKey,
+            boolean bypassCache,
+            java.util.function.Supplier<SupplierApiClient.HttpCallResult<List<SupplierApiDtos.RemoteProduct>>> loader) {
         String key = productIdKey.trim();
         if (!bypassCache) {
             CachedProducts cached = liveProductCache.get(config.getId());
@@ -780,8 +867,7 @@ public class SupplierSyncService {
                 return cached.byKey().get(key);
             }
         }
-        SupplierApiClient.HttpCallResult<List<SupplierApiDtos.RemoteProduct>> res = canBoSoApiClient
-                .getProductsNormalized(config);
+        SupplierApiClient.HttpCallResult<List<SupplierApiDtos.RemoteProduct>> res = loader.get();
         if (res.is2xx() && res.body() != null) {
             Map<String, SupplierApiDtos.RemoteProduct> byKey = res.body().stream()
                     .filter(p -> p.resolveRemoteKey() != null)

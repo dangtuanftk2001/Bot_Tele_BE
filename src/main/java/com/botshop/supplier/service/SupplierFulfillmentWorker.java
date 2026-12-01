@@ -3,10 +3,12 @@ package com.botshop.supplier.service;
 import com.botshop.bot.BotMessageSender;
 import com.botshop.bot.MenuBuilder;
 import com.botshop.supplier.client.CanBoSoApiClient;
+import com.botshop.supplier.client.LeHaiApiClient;
 import com.botshop.supplier.client.QuangTrucApiClient;
 import com.botshop.supplier.client.RoboticvnApiClient;
 import com.botshop.supplier.client.SupplierApiClient;
 import com.botshop.supplier.dto.CanBoSoApiDtos;
+import com.botshop.supplier.dto.LeHaiApiDtos;
 import com.botshop.supplier.dto.QuangTrucApiDtos;
 import com.botshop.supplier.dto.RoboticvnApiDtos;
 import com.botshop.supplier.dto.SupplierApiDtos;
@@ -34,6 +36,7 @@ public class SupplierFulfillmentWorker {
     private final RoboticvnApiClient roboticvnApiClient;
     private final QuangTrucApiClient quangTrucApiClient;
     private final CanBoSoApiClient canBoSoApiClient;
+    private final LeHaiApiClient leHaiApiClient;
 
     public SupplierFulfillmentWorker(SupplierFulfillmentTxService txService,
                                      SupplierConfigRepository supplierConfigRepository,
@@ -41,7 +44,7 @@ public class SupplierFulfillmentWorker {
                                      SupplierPricingService pricingService,
                                      SupplierSyncService supplierSyncService,
                                      BotMessageSender messageSender) {
-        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, null, null, null);
+        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, null, null, null, null);
     }
 
     public SupplierFulfillmentWorker(SupplierFulfillmentTxService txService,
@@ -51,7 +54,7 @@ public class SupplierFulfillmentWorker {
                                      SupplierSyncService supplierSyncService,
                                      BotMessageSender messageSender,
                                      RoboticvnApiClient roboticvnApiClient) {
-        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, roboticvnApiClient, null, null);
+        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, roboticvnApiClient, null, null, null);
     }
 
     public SupplierFulfillmentWorker(SupplierFulfillmentTxService txService,
@@ -62,7 +65,19 @@ public class SupplierFulfillmentWorker {
                                      BotMessageSender messageSender,
                                      RoboticvnApiClient roboticvnApiClient,
                                      QuangTrucApiClient quangTrucApiClient) {
-        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, roboticvnApiClient, quangTrucApiClient, null);
+        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, roboticvnApiClient, quangTrucApiClient, null, null);
+    }
+
+    public SupplierFulfillmentWorker(SupplierFulfillmentTxService txService,
+                                     SupplierConfigRepository supplierConfigRepository,
+                                     SupplierApiClient apiClient,
+                                     SupplierPricingService pricingService,
+                                     SupplierSyncService supplierSyncService,
+                                     BotMessageSender messageSender,
+                                     RoboticvnApiClient roboticvnApiClient,
+                                     QuangTrucApiClient quangTrucApiClient,
+                                     CanBoSoApiClient canBoSoApiClient) {
+        this(txService, supplierConfigRepository, apiClient, pricingService, supplierSyncService, messageSender, roboticvnApiClient, quangTrucApiClient, canBoSoApiClient, null);
     }
 
     @Autowired
@@ -74,7 +89,8 @@ public class SupplierFulfillmentWorker {
                                      BotMessageSender messageSender,
                                      @Autowired(required = false) RoboticvnApiClient roboticvnApiClient,
                                      @Autowired(required = false) QuangTrucApiClient quangTrucApiClient,
-                                     @Autowired(required = false) CanBoSoApiClient canBoSoApiClient) {
+                                     @Autowired(required = false) CanBoSoApiClient canBoSoApiClient,
+                                     @Autowired(required = false) LeHaiApiClient leHaiApiClient) {
         this.txService = txService;
         this.supplierConfigRepository = supplierConfigRepository;
         this.apiClient = apiClient;
@@ -84,6 +100,7 @@ public class SupplierFulfillmentWorker {
         this.roboticvnApiClient = roboticvnApiClient;
         this.quangTrucApiClient = quangTrucApiClient;
         this.canBoSoApiClient = canBoSoApiClient;
+        this.leHaiApiClient = leHaiApiClient;
     }
 
     @Scheduled(fixedDelay = 3000)
@@ -133,6 +150,10 @@ public class SupplierFulfillmentWorker {
         }
         if (CanBoSoApiClient.PROVIDER_TYPE.equalsIgnoreCase(supplier.getProviderType())) {
             handleCanBoSoBuyProductJob(job, supplier);
+            return;
+        }
+        if (LeHaiApiClient.PROVIDER_TYPE.equalsIgnoreCase(supplier.getProviderType())) {
+            handleLeHaiBuyProductJob(job, supplier);
             return;
         }
         if (job.externalProductId() == null || job.quantity() == null || job.quantity() <= 0) {
@@ -568,6 +589,272 @@ public class SupplierFulfillmentWorker {
                 "CanBoSo POST /purchase từ chối (HTTP " + buyRes.statusCode() + "): " + supplierErr,
                 buyRes.rawBody(), remote);
         notifyAfterRefund(refund);
+    }
+
+    private void handleLeHaiBuyProductJob(SupplierFulfillmentTxService.ClaimedJob job, SupplierConfig supplier) {
+        if (leHaiApiClient == null) {
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    "LeHaiApiClient chưa được khởi tạo", null, null);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        // Phase 2 (chatgpt_business): Đã tạo đơn bên LeHaiPremium -> poll GET /api/telegram-buyer/chatgpt-business/orders/{order_code}
+        if (job.externalOrderRef() != null && !job.externalOrderRef().isBlank()) {
+            SupplierApiClient.HttpCallResult<LeHaiApiDtos.ChatGptBusinessOrderResponse> detailRes =
+                    leHaiApiClient.getChatGptBusinessOrder(supplier, job.externalOrderRef());
+            if (!detailRes.is2xx() || detailRes.body() == null || !detailRes.body().isSuccess()) {
+                txService.rescheduleLeHaiPolling(job,
+                        "Poll LeHai GET /chatgpt-business/orders/" + job.externalOrderRef()
+                                + " lỗi: " + detailRes.errorMessage());
+                return;
+            }
+            LeHaiApiDtos.ChatGptBusinessOrderResponse orderRes = detailRes.body();
+            String st = orderRes.getStatus() != null ? orderRes.getStatus().trim().toLowerCase() : "";
+            boolean isTerminal = Boolean.TRUE.equals(orderRes.getTerminal())
+                    || "completed".equals(st) || "manual_review".equals(st)
+                    || "refunded".equals(st) || "failed".equals(st);
+            if (!isTerminal) {
+                txService.rescheduleLeHaiPolling(job, null);
+                return;
+            }
+            if ("VND".equalsIgnoreCase(orderRes.getWalletCurrency()) && orderRes.getBalance() != null) {
+                supplierSyncService.updateCachedBalance(job.supplierId(), orderRes.getBalance());
+            }
+            BigDecimal actualCost = job.actualCostVnd() != null
+                    ? job.actualCostVnd()
+                    : ("VND".equalsIgnoreCase(orderRes.getWalletCurrency()) ? orderRes.getAmount() : null);
+            SupplierFulfillmentTxService.RefundOutcome refund =
+                    txService.completeLeHaiChatGptBusinessOrderDone(job, orderRes, actualCost, detailRes.rawBody());
+            notifyAfterRefund(refund);
+            if ("manual_review".equals(st)) {
+                supplierSyncService.sendAdminTelegramAlert("⚠️ *ĐƠN LEHAIPREMIUM MANUAL_REVIEW*\n\n"
+                        + "• *Mã đơn:* `" + job.orderCode() + "`\n"
+                        + "• *Mã nguồn:* `" + job.externalOrderRef() + "`\n"
+                        + "• *Chi tiết:* " + (orderRes.getMessage() != null ? orderRes.getMessage() : "Cần kiểm tra thủ công trên LeHaiPremium"));
+            }
+            return;
+        }
+
+        // Phase 1: Kiểm tra nóng tồn kho & giá bán trước khi gọi API mua
+        String productKey = job.externalProductKey();
+        if (productKey == null || productKey.isBlank() || job.quantity() == null || job.quantity() <= 0) {
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    "Thiếu externalProductKey hoặc quantity cho đơn LeHaiPremium " + job.orderCode(), null, null);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        SupplierApiDtos.RemoteProduct remote = supplierSyncService.fetchLeHaiRemoteProduct(supplier, productKey, true);
+        if (remote == null) {
+            if (job.attemptCount() < 2) {
+                txService.scheduleRetry(job, 4, "Không lấy được danh sách sản phẩm từ LeHaiPremium để kiểm tra giá");
+                return;
+            }
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    "Không tìm thấy sản phẩm LeHaiPremium \"" + productKey + "\" hoặc API không phản hồi", null, null);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        int liveStock = remote.getStock() != null ? remote.getStock() : 0;
+        if (liveStock < job.quantity()) {
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    String.format("Sản phẩm LeHaiPremium \"%s\" (%s) chỉ còn %d/%d",
+                            remote.getName(), productKey, liveStock, job.quantity()),
+                    null, remote);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        BigDecimal liveUnitCost = resolveEffectiveRemoteUnitPrice(remote, job.quantity());
+        BigDecimal liveTotalCost = liveUnitCost != null
+                ? liveUnitCost.multiply(BigDecimal.valueOf(job.quantity()))
+                : null;
+        if (pricingService.isPriceIncreaseBlocked(supplier, liveTotalCost, job.expectedMaxCostVnd(), job.soldTotalVnd())) {
+            String adminDetail = String.format(
+                    "Giá nguồn LeHaiPremium \"%s\" (%s) vừa tăng! Giá vốn dự kiến: %,dđ → Giá mới: %,dđ (Giá bán đơn: %,dđ). Đã chặn mua & cập nhật lại giá.",
+                    remote.getName(), productKey,
+                    job.expectedMaxCostVnd() != null ? job.expectedMaxCostVnd().longValue() : 0L,
+                    liveTotalCost != null ? liveTotalCost.longValue() : 0L,
+                    job.soldTotalVnd() != null ? job.soldTotalVnd().longValue() : 0L);
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    adminDetail, null, remote);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        boolean isChatGptBusiness = "chatgpt_business".equalsIgnoreCase(remote.getPurchaseType())
+                || remote.isRequiresCustomerEmails();
+        String idemKey = "botshop-lehai-" + job.orderCode();
+
+        if (isChatGptBusiness) {
+            List<String> emails = QuangTrucApiClient.splitStoredEmails(job.inviteEmails());
+            if (emails.size() != job.quantity()) {
+                SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                        job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                        "Thiếu hoặc sai số lượng email mời ChatGPT Business cho đơn LeHaiPremium " + job.orderCode()
+                                + " (cần " + job.quantity() + ", nhận " + emails.size() + ")",
+                        null, remote);
+                notifyAfterRefund(refund);
+                return;
+            }
+            SupplierApiClient.HttpCallResult<LeHaiApiDtos.ChatGptBusinessOrderResponse> createRes =
+                    leHaiApiClient.createChatGptBusinessOrder(supplier, productKey, emails, idemKey);
+            if (handleLeHaiTransientOrReviewFailure(job, createRes, remote, "POST /chatgpt-business/orders")) {
+                return;
+            }
+            if (createRes.is2xx() && createRes.body() != null && createRes.body().isSuccess()
+                    && createRes.body().getOrderCode() != null && !createRes.body().getOrderCode().isBlank()) {
+                LeHaiApiDtos.ChatGptBusinessOrderResponse body = createRes.body();
+                if ("VND".equalsIgnoreCase(body.getWalletCurrency()) && body.getBalance() != null) {
+                    supplierSyncService.updateCachedBalance(job.supplierId(), body.getBalance());
+                }
+                BigDecimal actualCost = ("VND".equalsIgnoreCase(body.getWalletCurrency()) && body.getAmount() != null)
+                        ? body.getAmount()
+                        : liveTotalCost;
+                if (Boolean.TRUE.equals(body.getTerminal())) {
+                    SupplierFulfillmentTxService.RefundOutcome refund =
+                            txService.completeLeHaiChatGptBusinessOrderDone(job, body, actualCost, createRes.rawBody());
+                    notifyAfterRefund(refund);
+                } else {
+                    txService.transitionProductDeliveryToPolling(job, body.getOrderCode().trim(), actualCost, createRes.rawBody());
+                }
+                return;
+            }
+            String supplierErr = createRes.errorMessage() != null ? createRes.errorMessage()
+                    : (createRes.body() != null && createRes.body().getDetail() != null ? createRes.body().getDetail() : "HTTP " + createRes.statusCode());
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    "LeHaiPremium POST /chatgpt-business/orders từ chối (HTTP " + createRes.statusCode() + "): " + supplierErr,
+                    createRes.rawBody(), remote);
+            notifyAfterRefund(refund);
+            return;
+        }
+
+        // Luồng instant: POST /api/telegram-buyer/purchase
+        String customerEmail = null;
+        if (remote.isRequiresCustomerEmail()) {
+            List<String> stored = QuangTrucApiClient.splitStoredEmails(job.inviteEmails());
+            if (stored.isEmpty()) {
+                SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                        job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                        "Thiếu customer_email cho sản phẩm LeHaiPremium \"" + productKey + "\"", null, remote);
+                notifyAfterRefund(refund);
+                return;
+            }
+            customerEmail = stored.get(0);
+        }
+
+        SupplierApiClient.HttpCallResult<LeHaiApiDtos.PurchaseResponse> buyRes =
+                leHaiApiClient.purchaseInstant(supplier, productKey, job.quantity(), customerEmail, idemKey);
+        if (handleLeHaiTransientOrReviewFailure(job, buyRes, remote, "POST /purchase")) {
+            return;
+        }
+
+        if (buyRes.is2xx() && buyRes.body() != null && buyRes.body().isSuccess()) {
+            LeHaiApiDtos.PurchaseResponse body = buyRes.body();
+            List<String> credentials = LeHaiApiClient.formatDeliveredAccounts(body.getDeliveredAccounts());
+            String remoteOrderCode = body.getOrderCode();
+            BigDecimal actualCost = ("VND".equalsIgnoreCase(body.getWalletCurrency()) && body.getAmount() != null)
+                    ? body.getAmount()
+                    : liveTotalCost;
+
+            if (credentials.isEmpty()) {
+                String alert = txService.markReviewRequired(
+                        job,
+                        "LeHaiPremium đã nhận đơn `" + (remoteOrderCode != null ? remoteOrderCode : "?")
+                                + "` nhưng chưa trả tài khoản trong deliveredAccounts — cần kiểm tra & giao thủ công.",
+                        remoteOrderCode, buyRes.rawBody());
+                if (alert != null) {
+                    supplierSyncService.sendAdminTelegramAlert("⚠️ *ĐƠN LEHAIPREMIUM CHỜ XỬ LÝ THỦ CÔNG*\n\n" + alert);
+                }
+                return;
+            }
+
+            SupplierApiDtos.BuyOrderInfo orderInfo = new SupplierApiDtos.BuyOrderInfo();
+            orderInfo.setOrderGroup(remoteOrderCode);
+            orderInfo.setQuantity(body.getQuantity() != null ? body.getQuantity() : job.quantity());
+            orderInfo.setBonus(body.getBonusQuantity() != null ? body.getBonusQuantity() : 0);
+            orderInfo.setTotalItems(credentials.size());
+            orderInfo.setTotalPrice(actualCost);
+            orderInfo.setCurrency(body.getWalletCurrency() != null ? body.getWalletCurrency() : "VND");
+
+            SupplierApiDtos.BuyResponse normalized = new SupplierApiDtos.BuyResponse();
+            normalized.setSuccess(true);
+            normalized.setOrder(orderInfo);
+            normalized.setItems(credentials);
+            if ("VND".equalsIgnoreCase(body.getWalletCurrency()) && body.getBalance() != null) {
+                normalized.setNewBalance(body.getBalance());
+            }
+
+            txService.completeProductFulfillment(job, normalized, buyRes.rawBody());
+            return;
+        }
+
+        String supplierErr = buyRes.errorMessage() != null ? buyRes.errorMessage()
+                : (buyRes.body() != null && buyRes.body().getDetail() != null ? buyRes.body().getDetail() : "HTTP " + buyRes.statusCode());
+        SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                "LeHaiPremium POST /purchase từ chối (HTTP " + buyRes.statusCode() + "): " + supplierErr,
+                buyRes.rawBody(), remote);
+        notifyAfterRefund(refund);
+    }
+
+    private boolean handleLeHaiTransientOrReviewFailure(
+            SupplierFulfillmentTxService.ClaimedJob job,
+            SupplierApiClient.HttpCallResult<?> res,
+            SupplierApiDtos.RemoteProduct remote,
+            String endpointLabel) {
+        String errCode = LeHaiApiClient.extractErrorCode(res.rawBody());
+        if ("DELIVERY_REQUIRES_REVIEW".equalsIgnoreCase(errCode)) {
+            String alert = txService.markReviewRequired(
+                    job,
+                    "LeHaiPremium " + endpointLabel + " trả mã DELIVERY_REQUIRES_REVIEW (" + res.errorMessage()
+                            + "). Cần kiểm tra đơn bên nguồn trước khi xử lý.",
+                    null, res.rawBody());
+            if (alert != null) {
+                supplierSyncService.sendAdminTelegramAlert("⚠️ *CẦN KIỂM TRA ĐƠN LEHAIPREMIUM (REVIEW)*\n\n" + alert);
+            }
+            return true;
+        }
+        boolean retryable = res.transportUncertain()
+                || res.statusCode() == 429 || res.statusCode() == 502 || res.statusCode() == 503 || res.statusCode() == 504
+                || LeHaiApiClient.isRetryableErrorCode(errCode);
+        if (!retryable) {
+            return false;
+        }
+        if (job.attemptCount() < 3) {
+            int delaySec = res.statusCode() == 429 ? 15 : 5;
+            txService.scheduleRetry(job, delaySec,
+                    "LeHaiPremium " + endpointLabel + " tạm lỗi ("
+                            + (res.errorMessage() != null ? res.errorMessage() : "HTTP " + res.statusCode())
+                            + "), tự thử lại cùng idempotency_key");
+            return true;
+        }
+        boolean uncertain = res.transportUncertain() || "PURCHASE_IN_PROGRESS".equalsIgnoreCase(errCode);
+        if (!uncertain) {
+            SupplierFulfillmentTxService.RefundOutcome refund = txService.autoRefundOnSupplierFailure(
+                    job, SupplierFulfillmentTxService.CUSTOMER_SUPPLIER_ERROR_REASON,
+                    "LeHaiPremium " + endpointLabel + " báo HTTP " + res.statusCode() + " sau 3 lần thử: " + res.errorMessage(),
+                    res.rawBody(), remote);
+            notifyAfterRefund(refund);
+            return true;
+        }
+        String alert = txService.markReviewRequired(
+                job,
+                "Timeout / PURCHASE_IN_PROGRESS khi gọi LeHaiPremium " + endpointLabel + " (" + res.errorMessage()
+                        + "). Kiểm tra đơn hàng bên LeHaiPremium trước khi xử lý.",
+                null, res.rawBody());
+        if (alert != null) {
+            supplierSyncService.sendAdminTelegramAlert("⚠️ *CẦN KIỂM TRA ĐƠN LEHAIPREMIUM (TIMEOUT)*\n\n" + alert);
+        }
+        return true;
     }
 
     private void handleQuangTrucBuyProductJob(SupplierFulfillmentTxService.ClaimedJob job, SupplierConfig supplier) {

@@ -13,6 +13,7 @@ import com.botshop.order.repository.OrderRepository;
 import com.botshop.order.service.DeliveryContentBuilder;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
+import com.botshop.supplier.dto.LeHaiApiDtos;
 import com.botshop.supplier.dto.QuangTrucApiDtos;
 import com.botshop.supplier.dto.SupplierApiDtos;
 import com.botshop.supplier.entity.SupplierConfig;
@@ -454,15 +455,27 @@ public class SupplierFulfillmentTxService {
 
     @Transactional
     public void rescheduleQuangTrucPolling(ClaimedJob job, String errorNote) {
+        rescheduleAsyncInvitePolling(job,
+                "Đơn mời email QuangTruc (" + job.externalOrderRef()
+                        + ") quá thời gian chờ hoàn tất sau 60 lần kiểm tra. Vui lòng kiểm tra /api/v1/orders trên nguồn!",
+                errorNote);
+    }
+
+    @Transactional
+    public void rescheduleLeHaiPolling(ClaimedJob job, String errorNote) {
+        rescheduleAsyncInvitePolling(job,
+                "Đơn mời email ChatGPT Business LeHaiPremium (" + job.externalOrderRef()
+                        + ") quá thời gian chờ hoàn tất sau 60 lần kiểm tra. Vui lòng kiểm tra trạng thái đơn trên LeHaiPremium!",
+                errorNote);
+    }
+
+    private void rescheduleAsyncInvitePolling(ClaimedJob job, String timeoutMessage, String errorNote) {
         SupplierFulfillmentOutbox outbox = lockOwnedOutbox(job.outboxId(), job.lockToken());
         if (outbox == null) return;
 
         int nextCount = (outbox.getAttemptCount() != null ? outbox.getAttemptCount() : 0) + 1;
-        if (nextCount >= 60) { // ~5 phút (QuangTruc ~15s/email, tối đa 20 email)
-            markReviewRequiredLocked(outbox, job.orderId(),
-                    "Đơn mời email QuangTruc (" + outbox.getExternalOrderRef()
-                            + ") quá thời gian chờ hoàn tất sau 60 lần kiểm tra. Vui lòng kiểm tra /api/v1/orders trên nguồn!",
-                    null);
+        if (nextCount >= 60) {
+            markReviewRequiredLocked(outbox, job.orderId(), timeoutMessage, null);
             return;
         }
         outbox.setStatus("POLLING");
@@ -702,6 +715,230 @@ public class SupplierFulfillmentTxService {
         outbox.setLockedUntil(null);
         fulfillmentRepository.save(outbox);
         return null;
+    }
+
+    @Transactional
+    public RefundOutcome completeLeHaiChatGptBusinessOrderDone(ClaimedJob job,
+                                                               LeHaiApiDtos.ChatGptBusinessOrderResponse orderRes,
+                                                               BigDecimal actualCostVnd,
+                                                               String rawResponse) {
+        SupplierFulfillmentOutbox outbox = lockOwnedOutbox(job.outboxId(), job.lockToken());
+        if (outbox == null) return null;
+
+        OrderTable order = orderRepository.findByIdForUpdate(job.orderId()).orElse(null);
+        if (order == null) return null;
+
+        OrderItem item = job.orderItemId() != null ? orderItemRepository.findById(job.orderItemId()).orElse(null) : null;
+        Product product = item != null ? item.getProduct() : null;
+        Long customerTgId = resolveCustomerTelegramId(order);
+
+        String status = orderRes.getStatus() != null ? orderRes.getStatus().trim().toLowerCase() : "";
+        if ("manual_review".equals(status)) {
+            markReviewRequiredLocked(outbox, order.getId(),
+                    "Đơn ChatGPT Business LeHaiPremium (" + orderRes.getOrderCode()
+                            + ") báo manual_review: " + (orderRes.getMessage() != null ? orderRes.getMessage() : "Cần kiểm tra thủ công"),
+                    rawResponse);
+            return null;
+        }
+
+        List<LeHaiApiDtos.ChatGptBusinessInvitation> invitations = orderRes.getInvitations() != null
+                ? orderRes.getInvitations()
+                : List.of();
+        int invitedCount = 0;
+        int failedCount = 0;
+        int manualReviewCount = 0;
+        for (LeHaiApiDtos.ChatGptBusinessInvitation inv : invitations) {
+            String ist = inv.getStatus() != null ? inv.getStatus().trim().toLowerCase() : "";
+            if ("invited".equals(ist)) {
+                invitedCount++;
+            } else if ("manual_review".equals(ist)) {
+                manualReviewCount++;
+            } else if ("failed".equals(ist)) {
+                failedCount++;
+            }
+        }
+        int totalEntries = invitations.size();
+        if (totalEntries == 0) {
+            int qty = job.quantity() != null ? job.quantity() : 1;
+            if ("completed".equals(status)) {
+                invitedCount = qty;
+                totalEntries = qty;
+            } else if ("refunded".equals(status) || "failed".equals(status)) {
+                failedCount = qty;
+                totalEntries = qty;
+            }
+        }
+
+        if (invitedCount == 0 && manualReviewCount > 0) {
+            markReviewRequiredLocked(outbox, order.getId(),
+                    "Đơn ChatGPT Business LeHaiPremium (" + orderRes.getOrderCode() + ") có lời mời ở trạng thái manual_review.",
+                    rawResponse);
+            return null;
+        }
+
+        if (invitedCount == 0 && (failedCount > 0 || "refunded".equals(status) || "failed".equals(status))) {
+            String detail = "LeHaiPremium không mời được email nào (orderCode=" + orderRes.getOrderCode()
+                    + ", status=" + status + ", msg=" + (orderRes.getMessage() != null ? orderRes.getMessage() : "") + ")";
+            return refundOrderLocked(outbox, order, CUSTOMER_SUPPLIER_ERROR_REASON, detail, rawResponse, null);
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        if (product != null && item != null) {
+            for (LeHaiApiDtos.ChatGptBusinessInvitation inv : invitations) {
+                if (!"invited".equalsIgnoreCase(inv.getStatus())) continue;
+                String email = inv.getEmail() != null ? inv.getEmail().trim().toLowerCase() : "";
+                if (email.isBlank()) continue;
+                Account acc = Account.builder()
+                        .product(product)
+                        .accountData(List.of(email))
+                        .credentialFingerprint(null)
+                        .status("SOLD")
+                        .orderItem(item)
+                        .importSource("EXTERNAL_API")
+                        .soldAt(now)
+                        .build();
+                accountRepository.save(acc);
+            }
+        }
+
+        BigDecimal partialRefund = BigDecimal.ZERO;
+        if (failedCount > 0 && manualReviewCount == 0 && totalEntries > 0 && customerTgId != null
+                && order.getTotalAmount() != null && order.getTotalAmount().signum() > 0) {
+            partialRefund = order.getTotalAmount()
+                    .multiply(BigDecimal.valueOf(failedCount))
+                    .divide(BigDecimal.valueOf(totalEntries), 0, RoundingMode.CEILING);
+            if (partialRefund.compareTo(order.getTotalAmount()) > 0) {
+                partialRefund = order.getTotalAmount();
+            }
+            if (partialRefund.signum() > 0) {
+                walletService.refundToWallet(
+                        customerTgId,
+                        partialRefund,
+                        order,
+                        "PARTIAL_REFUND_LH_" + order.getId(),
+                        "Hoàn tiền email mời thất bại đơn " + order.getOrderCode() + " (" + failedCount + "/" + totalEntries + " email)"
+                );
+                decreaseCustomerSpent(customerTgId, partialRefund);
+                appendAdminNote(order, String.format(
+                        "[LEHAI MỜI LỖI 1 PHẦN] Thành công %d/%d email. Đã tự hoàn %,dđ vào ví khách.",
+                        invitedCount, totalEntries, partialRefund.longValue()));
+                notificationService.createNotification(
+                        "Đơn LeHaiPremium giao một phần",
+                        String.format("Đơn %s (remote %s): %d thành công, %d thất bại. Đã tự hoàn %,dđ vào ví khách.",
+                                order.getOrderCode(), orderRes.getOrderCode(), invitedCount, failedCount, partialRefund.longValue()),
+                        "SUPPLIER",
+                        order.getOrderCode()
+                );
+                dispatchPostCommitAdminAlert(String.format(
+                        "⚠️ *ĐƠN LEHAIPREMIUM GIAO MỘT PHẦN*\n\n"
+                                + "• *Mã đơn:* `%s`\n"
+                                + "• *Mã nguồn:* `%s`\n"
+                                + "• *Kết quả:* %d thành công, *%d thất bại*\n"
+                                + "• *Tự hoàn ví khách:* *%,dđ*",
+                        order.getOrderCode(),
+                        orderRes.getOrderCode() != null ? orderRes.getOrderCode() : "—",
+                        invitedCount,
+                        failedCount,
+                        partialRefund.longValue()));
+            }
+        } else if (manualReviewCount > 0) {
+            appendAdminNote(order, String.format(
+                    "[LEHAI CẦN KIỂM TRA] %d/%d email mời cần duyệt tay (manual_review).",
+                    manualReviewCount, totalEntries));
+            dispatchPostCommitAdminAlert(String.format(
+                    "⚠️ *ĐƠN LEHAIPREMIUM CÓ EMAIL MANUAL_REVIEW*\n\n"
+                            + "• *Mã đơn:* `%s`\n"
+                            + "• *Mã nguồn:* `%s`\n"
+                            + "• *Kết quả:* %d đã mời, *%d manual_review*, %d thất bại",
+                    order.getOrderCode(),
+                    orderRes.getOrderCode() != null ? orderRes.getOrderCode() : "—",
+                    invitedCount, manualReviewCount, failedCount));
+        }
+
+        BigDecimal effectiveCost = actualCostVnd != null ? actualCostVnd : orderRes.getAmount();
+        if (effectiveCost != null && failedCount > 0 && manualReviewCount == 0 && totalEntries > 0) {
+            effectiveCost = effectiveCost.multiply(BigDecimal.valueOf(invitedCount))
+                    .divide(BigDecimal.valueOf(totalEntries), 0, RoundingMode.HALF_UP);
+        }
+
+        order.setExternalOrderRef(orderRes.getOrderCode());
+        if (effectiveCost != null) {
+            order.setSupplierCostTotal(effectiveCost);
+            order.setCostTotal(effectiveCost);
+            if (item != null) {
+                item.setCostTotal(effectiveCost);
+                orderItemRepository.save(item);
+            }
+        }
+        order.setStatus("DELIVERY_PENDING");
+        orderRepository.save(order);
+
+        StringBuilder html = new StringBuilder();
+        html.append("📧 <b>KẾT QUẢ GỬI LỜI MỜI CHATGPT BUSINESS</b>\n\n");
+        html.append(deliveryContentBuilder.orderHeader(order));
+        if (!invitations.isEmpty()) {
+            for (LeHaiApiDtos.ChatGptBusinessInvitation inv : invitations) {
+                String ist = inv.getStatus() != null ? inv.getStatus().trim().toLowerCase() : "";
+                boolean ok = "invited".equals(ist);
+                boolean review = "manual_review".equals(ist);
+                html.append(ok ? "✅ " : (review ? "⏳ " : "❌ "))
+                        .append("<code>").append(escapeHtml(inv.getEmail() != null ? inv.getEmail() : "")).append("</code>")
+                        .append(ok ? " — Đã gửi lời mời" : (review ? " — Đang xử lý thủ công" : " — Thất bại"))
+                        .append("\n");
+            }
+        } else if (order.getInviteEmails() != null) {
+            html.append("✅ Đã gửi lời mời tới: <code>").append(escapeHtml(order.getInviteEmails())).append("</code>\n");
+        }
+        html.append("\n📌 <b>Hướng dẫn:</b> Vui lòng kiểm tra hộp thư đến (và mục Spam/Quảng cáo) của email trên để bấm <b>Chấp nhận lời mời</b> vào Workspace ChatGPT Business.\n");
+        if (partialRefund.signum() > 0) {
+            html.append("\n💰 <b>Hoàn tiền phần lỗi:</b> +")
+                    .append(String.format("%,d", partialRefund.longValue()))
+                    .append("đ đã được cộng vào <b>Ví Bot</b> của bạn.\n");
+        }
+
+        if (customerTgId != null) {
+            DeliveryOutbox deliveryOutbox = deliveryOutboxRepository.findByOrderId(order.getId())
+                    .orElseGet(() -> DeliveryOutbox.builder()
+                            .orderId(order.getId())
+                            .customerTelegramId(customerTgId)
+                            .credentialContent(html.toString())
+                            .status("PENDING")
+                            .build());
+            deliveryOutbox.setCredentialContent(html.toString());
+            deliveryOutbox.setStatus("PENDING");
+            deliveryOutboxRepository.save(deliveryOutbox);
+        } else {
+            order.setStatus("DELIVERY_REVIEW_REQUIRED");
+            orderRepository.save(order);
+        }
+
+        outbox.setStatus("SUCCEEDED");
+        outbox.setExternalOrderRef(orderRes.getOrderCode());
+        if (effectiveCost != null) {
+            outbox.setActualCostVnd(effectiveCost);
+        }
+        outbox.setRawResponse(truncate(rawResponse, 8000));
+        outbox.setLastError(null);
+        outbox.setLockToken(null);
+        outbox.setLockedUntil(null);
+        fulfillmentRepository.save(outbox);
+        return null;
+    }
+
+    private void dispatchPostCommitAdminAlert(String alertText) {
+        if (supplierSyncService == null || alertText == null) return;
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            java.util.concurrent.CompletableFuture.runAsync(
+                                    () -> supplierSyncService.sendAdminTelegramAlert(alertText));
+                        }
+                    });
+        } else {
+            supplierSyncService.sendAdminTelegramAlert(alertText);
+        }
     }
 
     @Transactional

@@ -189,6 +189,7 @@ public class OrderBotHandler {
 
             Product product = productRepository.findById(session.getProductId()).orElse(null);
             boolean isQuangTruc = isQuangTrucProduct(product);
+            EmailRequirement emailRequirement = resolveEmailRequirement(product);
             int maxApiQty = isQuangTruc ? com.botshop.supplier.client.QuangTrucApiClient.MAX_EMAILS_PER_ORDER : 100;
             if (product != null && "EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode()) && quantity > maxApiQty) {
                 messageSender.sendMessageToUser(sender, chatId,
@@ -229,20 +230,27 @@ public class OrderBotHandler {
             session.setVoucherCode(null);
             session.setInviteEmails(null);
 
-            // Nguồn QuangTruc (mời email ChatGPT Business): bắt buộc hỏi email khách trước khi chọn phương thức thanh toán
-            if (isQuangTruc) {
+            // Nguồn QuangTruc / LeHai (ChatGPT Business hoặc requiresCustomerEmail): bắt buộc hỏi email khách trước khi chọn thanh toán
+            if (emailRequirement != EmailRequirement.NONE) {
                 session.setState(SessionState.AWAITING_INVITE_EMAILS);
                 session.setCheckoutNonce(null);
                 sessionService.updateSession(chatId, session);
 
                 String safeName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : "ChatGPT Business");
-                String promptText = quantity == 1
-                        ? "📧 **NHẬP EMAIL NHẬN LỜI MỜI**\n\n"
-                                + "Sản phẩm **" + safeName + "** sẽ gửi lời mời trực tiếp vào Email của bạn.\n"
-                                + "👉 Vui lòng nhắn **1 địa chỉ Email** *(VD: `tenban@gmail.com`)*:"
-                        : "📧 **NHẬP DANH SÁCH " + quantity + " EMAIL NHẬN LỜI MỜI**\n\n"
-                                + "Sản phẩm **" + safeName + "** cần **đúng " + quantity + " địa chỉ Email** không trùng nhau (mỗi email 1 ghế).\n"
-                                + "👉 Gửi mỗi dòng 1 email hoặc ngăn cách bằng dấu phẩy:";
+                String promptText;
+                if (emailRequirement == EmailRequirement.SINGLE_CUSTOMER_EMAIL) {
+                    promptText = "📧 **NHẬP EMAIL NHẬN SẢN PHẨM**\n\n"
+                            + "Sản phẩm **" + safeName + "** yêu cầu **1 địa chỉ Email** của bạn để xử lý đơn hàng.\n"
+                            + "👉 Vui lòng nhắn **1 địa chỉ Email** *(VD: `tenban@gmail.com`)*:";
+                } else {
+                    promptText = quantity == 1
+                            ? "📧 **NHẬP EMAIL NHẬN LỜI MỜI**\n\n"
+                                    + "Sản phẩm **" + safeName + "** sẽ gửi lời mời trực tiếp vào Email của bạn.\n"
+                                    + "👉 Vui lòng nhắn **1 địa chỉ Email** *(VD: `tenban@gmail.com`)*:"
+                            : "📧 **NHẬP DANH SÁCH " + quantity + " EMAIL NHẬN LỜI MỜI**\n\n"
+                                    + "Sản phẩm **" + safeName + "** cần **đúng " + quantity + " địa chỉ Email** không trùng nhau (mỗi email 1 ghế).\n"
+                                    + "👉 Gửi mỗi dòng 1 email hoặc ngăn cách bằng dấu phẩy:";
+                }
 
                 InlineKeyboardMarkup cancelMarkup = new InlineKeyboardMarkup();
                 cancelMarkup.setKeyboard(List.of(List.of(
@@ -292,6 +300,18 @@ public class OrderBotHandler {
             return;
         }
         int expectedQty = session.getQuantity();
+        EmailRequirement emailRequirement = resolveEmailRequirement(product);
+        if (emailRequirement == EmailRequirement.SINGLE_CUSTOMER_EMAIL) {
+            if (parsed.validEmails().size() != 1) {
+                messageSender.sendMessageToUser(sender, chatId,
+                        "⚠️ Sản phẩm này chỉ nhận **đúng 1 địa chỉ Email** khách hàng.\n"
+                                + "👉 Vui lòng nhắn lại **1 email** *(VD: `tenban@gmail.com`)*:");
+                return;
+            }
+            session.setInviteEmails(parsed.validEmails().get(0));
+            showPaymentMethodSelection(sender, chatId, product, expectedQty, session, null);
+            return;
+        }
         if (parsed.validEmails().size() != expectedQty) {
             messageSender.sendMessageToUser(sender, chatId,
                     "⚠️ Bạn đang chọn mua **" + expectedQty + "** slot nhưng đã gửi **"
@@ -419,6 +439,40 @@ public class OrderBotHandler {
             Integer sentMsgId = messageSender.sendMessageWithMarkup(sender, chatId, text, markupInline);
             sessionService.trackBrowseMessage(chatId, sentMsgId);
         }
+    }
+
+    private enum EmailRequirement {
+        NONE,
+        MULTI_INVITE_EMAILS,
+        SINGLE_CUSTOMER_EMAIL
+    }
+
+    private EmailRequirement resolveEmailRequirement(Product product) {
+        if (product == null || !"EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())
+                || product.getSupplierId() == null || supplierConfigRepository == null) {
+            return EmailRequirement.NONE;
+        }
+        var cfgOpt = supplierConfigRepository.findById(product.getSupplierId());
+        if (cfgOpt.isEmpty()) {
+            return EmailRequirement.NONE;
+        }
+        String provider = cfgOpt.get().getProviderType();
+        if (com.botshop.supplier.client.QuangTrucApiClient.PROVIDER_TYPE.equalsIgnoreCase(provider)) {
+            return EmailRequirement.MULTI_INVITE_EMAILS;
+        }
+        if (com.botshop.supplier.client.LeHaiApiClient.PROVIDER_TYPE.equalsIgnoreCase(provider)) {
+            java.util.Map<String, String> attrs = product.getAttributes();
+            if (attrs != null) {
+                String pType = attrs.get(com.botshop.supplier.client.LeHaiApiClient.ATTR_PURCHASE_TYPE);
+                if ("chatgpt_business".equalsIgnoreCase(pType)) {
+                    return EmailRequirement.MULTI_INVITE_EMAILS;
+                }
+                if ("true".equalsIgnoreCase(attrs.get(com.botshop.supplier.client.LeHaiApiClient.ATTR_REQUIRES_CUSTOMER_EMAIL))) {
+                    return EmailRequirement.SINGLE_CUSTOMER_EMAIL;
+                }
+            }
+        }
+        return EmailRequirement.NONE;
     }
 
     private boolean isQuangTrucProduct(Product product) {
@@ -613,7 +667,8 @@ public class OrderBotHandler {
             return customerRepository.save(newCustomer);
         });
 
-        if (isQuangTrucProduct(product) && (session.getInviteEmails() == null || session.getInviteEmails().isBlank())) {
+        if (resolveEmailRequirement(product) != EmailRequirement.NONE
+                && (session.getInviteEmails() == null || session.getInviteEmails().isBlank())) {
             messageSender.sendMessageToUser(sender, chatId, "❌ Thiếu địa chỉ email nhận lời mời. Vui lòng đặt lại đơn hàng.");
             return;
         }
@@ -748,7 +803,8 @@ public class OrderBotHandler {
             return customerRepository.save(newCustomer);
         });
 
-        if (isQuangTrucProduct(product) && (session.getInviteEmails() == null || session.getInviteEmails().isBlank())) {
+        if (resolveEmailRequirement(product) != EmailRequirement.NONE
+                && (session.getInviteEmails() == null || session.getInviteEmails().isBlank())) {
             messageSender.sendMessageToUser(sender, chatId, "❌ Thiếu địa chỉ email nhận lời mời. Vui lòng đặt lại đơn hàng.");
             return;
         }

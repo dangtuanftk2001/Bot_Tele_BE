@@ -9,6 +9,7 @@ import com.botshop.common.security.StepUpAuthService;
 import com.botshop.product.entity.Product;
 import com.botshop.product.repository.ProductRepository;
 import com.botshop.supplier.client.CanBoSoApiClient;
+import com.botshop.supplier.client.LeHaiApiClient;
 import com.botshop.supplier.client.QuangTrucApiClient;
 import com.botshop.supplier.client.RoboticvnApiClient;
 import com.botshop.supplier.client.SupplierApiClient;
@@ -40,6 +41,7 @@ public class SupplierAdminService {
     public static final String PROVIDER_ROBOTICVN = RoboticvnApiClient.PROVIDER_TYPE;
     public static final String PROVIDER_QUANGTRUC = QuangTrucApiClient.PROVIDER_TYPE;
     public static final String PROVIDER_CANBOSO = CanBoSoApiClient.PROVIDER_TYPE;
+    public static final String PROVIDER_LEHAIPREMIUM = LeHaiApiClient.PROVIDER_TYPE;
     private static final long ROBOTICVN_CATALOG_CACHE_TTL_MS = 180_000L; // 3 phút để tiết kiệm giới hạn 120 req/phút
 
     private record CachedCatalog(Instant fetchedAt, List<SupplierApiDtos.RemoteProduct> products) {}
@@ -57,6 +59,7 @@ public class SupplierAdminService {
     private final QuangTrucApiClient quangTrucApiClient;
     private final TransactionTemplate transactionTemplate;
     private final CanBoSoApiClient canBoSoApiClient;
+    private final LeHaiApiClient leHaiApiClient;
 
     public SupplierAdminService(SupplierConfigRepository supplierConfigRepository,
                                 ProductRepository productRepository,
@@ -113,6 +116,23 @@ public class SupplierAdminService {
                 transactionTemplate, null);
     }
 
+    public SupplierAdminService(SupplierConfigRepository supplierConfigRepository,
+                                ProductRepository productRepository,
+                                CategoryRepository categoryRepository,
+                                SupplierApiClient apiClient,
+                                SupplierPricingService pricingService,
+                                SupplierSyncService syncService,
+                                CryptoService cryptoService,
+                                StepUpAuthService stepUpAuthService,
+                                RoboticvnApiClient roboticvnApiClient,
+                                QuangTrucApiClient quangTrucApiClient,
+                                TransactionTemplate transactionTemplate,
+                                CanBoSoApiClient canBoSoApiClient) {
+        this(supplierConfigRepository, productRepository, categoryRepository, apiClient,
+                pricingService, syncService, cryptoService, stepUpAuthService, roboticvnApiClient, quangTrucApiClient,
+                transactionTemplate, canBoSoApiClient, null);
+    }
+
     @Autowired
     public SupplierAdminService(SupplierConfigRepository supplierConfigRepository,
                                 ProductRepository productRepository,
@@ -125,7 +145,8 @@ public class SupplierAdminService {
                                 @Autowired(required = false) RoboticvnApiClient roboticvnApiClient,
                                 @Autowired(required = false) QuangTrucApiClient quangTrucApiClient,
                                 @Autowired(required = false) TransactionTemplate transactionTemplate,
-                                @Autowired(required = false) CanBoSoApiClient canBoSoApiClient) {
+                                @Autowired(required = false) CanBoSoApiClient canBoSoApiClient,
+                                @Autowired(required = false) LeHaiApiClient leHaiApiClient) {
         this.supplierConfigRepository = supplierConfigRepository;
         this.productRepository = productRepository;
         this.categoryRepository = categoryRepository;
@@ -138,6 +159,7 @@ public class SupplierAdminService {
         this.quangTrucApiClient = quangTrucApiClient;
         this.transactionTemplate = transactionTemplate;
         this.canBoSoApiClient = canBoSoApiClient;
+        this.leHaiApiClient = leHaiApiClient;
     }
 
     @Transactional
@@ -176,13 +198,16 @@ public class SupplierAdminService {
         boolean isRoboticvn = PROVIDER_ROBOTICVN.equals(providerType);
         boolean isQuangTruc = PROVIDER_QUANGTRUC.equals(providerType);
         boolean isCanBoSo = PROVIDER_CANBOSO.equals(providerType);
+        boolean isLeHai = PROVIDER_LEHAIPREMIUM.equals(providerType);
         String defaultName = isRoboticvn
                 ? "Roboticvn API"
-                : (isQuangTruc ? "QuangTruc ChatGPT API" : (isCanBoSo ? "CanBoSo API" : "TunVnMMO API"));
+                : (isQuangTruc ? "QuangTruc ChatGPT API"
+                        : (isCanBoSo ? "CanBoSo API" : (isLeHai ? "LeHaiPremium API" : "TunVnMMO API")));
         String defaultUrl = isRoboticvn
                 ? RoboticvnApiClient.DEFAULT_BASE_URL
                 : (isQuangTruc ? QuangTrucApiClient.DEFAULT_BASE_URL
-                        : (isCanBoSo ? CanBoSoApiClient.DEFAULT_BASE_URL : "https://tunvnmmo.duckdns.org"));
+                        : (isCanBoSo ? CanBoSoApiClient.DEFAULT_BASE_URL
+                                : (isLeHai ? LeHaiApiClient.DEFAULT_BASE_URL : "https://tunvnmmo.duckdns.org")));
 
         String name = (req != null && req.getName() != null && !req.getName().isBlank())
                 ? req.getName().trim()
@@ -425,6 +450,14 @@ public class SupplierAdminService {
                         .build();
             }
             res = canBoSoApiClient.getBalanceWithPlainKey(baseUrl, plainKey, timeoutMs);
+        } else if (PROVIDER_LEHAIPREMIUM.equalsIgnoreCase(effectiveProvider)) {
+            if (leHaiApiClient == null) {
+                return SupplierAdminDtos.TestConnectionResponse.builder()
+                        .success(false)
+                        .message("LeHaiApiClient chưa được cấu hình")
+                        .build();
+            }
+            res = leHaiApiClient.getBalanceWithPlainKey(baseUrl, plainKey, timeoutMs);
         } else {
             res = apiClient.getBalanceWithPlainKey(baseUrl, plainKey, timeoutMs);
         }
@@ -489,6 +522,9 @@ public class SupplierAdminService {
         }
         if (PROVIDER_CANBOSO.equalsIgnoreCase(config.getProviderType())) {
             return getCanBoSoRemoteProducts(config);
+        }
+        if (PROVIDER_LEHAIPREMIUM.equalsIgnoreCase(config.getProviderType())) {
+            return getLeHaiRemoteProducts(config);
         }
 
         SupplierApiClient.HttpCallResult<SupplierApiDtos.ProductsResponse> res = apiClient.getProducts(config);
@@ -646,13 +682,30 @@ public class SupplierAdminService {
             throw new BusinessException("Không thể tải sản phẩm từ CanBoSo: "
                     + (res.errorMessage() != null ? res.errorMessage() : "HTTP " + res.statusCode()));
         }
+        return toKeyedRemoteProductViews(config, res.body());
+    }
 
+    private List<SupplierAdminDtos.RemoteProductView> getLeHaiRemoteProducts(SupplierConfig config) {
+        if (leHaiApiClient == null) {
+            throw new BusinessException("LeHaiApiClient chưa được khởi tạo");
+        }
+        SupplierApiClient.HttpCallResult<List<SupplierApiDtos.RemoteProduct>> res =
+                leHaiApiClient.getProductsNormalized(config);
+        if (!res.is2xx() || res.body() == null) {
+            throw new BusinessException("Không thể tải sản phẩm từ LeHaiPremium: "
+                    + (res.errorMessage() != null ? res.errorMessage() : "HTTP " + res.statusCode()));
+        }
+        return toKeyedRemoteProductViews(config, res.body());
+    }
+
+    private List<SupplierAdminDtos.RemoteProductView> toKeyedRemoteProductViews(
+            SupplierConfig config, List<SupplierApiDtos.RemoteProduct> remoteProducts) {
         Map<String, List<Product>> linkedByKey = productRepository.findBySupplierId(config.getId()).stream()
                 .filter(p -> "EXTERNAL_API".equalsIgnoreCase(p.getDeliveryMode()) && p.resolveExternalProductKey() != null)
                 .collect(Collectors.groupingBy(Product::resolveExternalProductKey));
 
         List<SupplierAdminDtos.RemoteProductView> views = new ArrayList<>();
-        for (SupplierApiDtos.RemoteProduct rp : res.body()) {
+        for (SupplierApiDtos.RemoteProduct rp : remoteProducts) {
             String key = rp.getExternalProductKey();
             if (key == null || key.isBlank()) continue;
             List<Product> linkedList = linkedByKey.getOrDefault(key, List.of());
@@ -673,6 +726,9 @@ public class SupplierAdminService {
                     .thumbnail(rp.getThumbnail())
                     .resellerNotes(rp.getResellerNotes())
                     .manualUpgrade(rp.isManualUpgrade())
+                    .purchaseType(rp.getPurchaseType())
+                    .requiresCustomerEmail(rp.isRequiresCustomerEmail())
+                    .requiresCustomerEmails(rp.isRequiresCustomerEmails())
                     .suggestedSellPriceVnd(suggestedPrice)
                     .linkedProductId(linked != null ? linked.getId() : null)
                     .linkedProductName(linked != null ? linked.getName() : null)
@@ -754,6 +810,18 @@ public class SupplierAdminService {
             }
             List<SupplierApiDtos.RemoteProduct> cbProducts = res.body();
             return executeInTransaction(() -> persistImportedCanBoSoProducts(config, req, requestedKeys, cbProducts));
+        }
+        if (PROVIDER_LEHAIPREMIUM.equalsIgnoreCase(config.getProviderType())) {
+            if (leHaiApiClient == null) {
+                throw new BusinessException("LeHaiApiClient chưa được khởi tạo");
+            }
+            SupplierApiClient.HttpCallResult<List<SupplierApiDtos.RemoteProduct>> res =
+                    leHaiApiClient.getProductsNormalized(config);
+            if (!res.is2xx() || res.body() == null) {
+                throw new BusinessException("Không thể tải danh sách sản phẩm LeHaiPremium: " + res.errorMessage());
+            }
+            List<SupplierApiDtos.RemoteProduct> lhProducts = res.body();
+            return executeInTransaction(() -> persistImportedLeHaiProducts(config, req, requestedKeys, lhProducts));
         }
 
         SupplierApiClient.HttpCallResult<SupplierApiDtos.ProductsResponse> res = apiClient.getProducts(config);
@@ -945,6 +1013,24 @@ public class SupplierAdminService {
             SupplierAdminDtos.ImportRemoteProductsRequest req,
             List<String> requestedKeys,
             List<SupplierApiDtos.RemoteProduct> remoteProducts) {
+        return persistImportedKeyedProducts(config, req, requestedKeys, remoteProducts, "CanBoSo ", false);
+    }
+
+    private SupplierAdminDtos.ImportRemoteProductsResponse persistImportedLeHaiProducts(
+            SupplierConfig config,
+            SupplierAdminDtos.ImportRemoteProductsRequest req,
+            List<String> requestedKeys,
+            List<SupplierApiDtos.RemoteProduct> remoteProducts) {
+        return persistImportedKeyedProducts(config, req, requestedKeys, remoteProducts, "LeHai ", true);
+    }
+
+    private SupplierAdminDtos.ImportRemoteProductsResponse persistImportedKeyedProducts(
+            SupplierConfig config,
+            SupplierAdminDtos.ImportRemoteProductsRequest req,
+            List<String> requestedKeys,
+            List<SupplierApiDtos.RemoteProduct> remoteProducts,
+            String fallbackPrefix,
+            boolean saveLeHaiMetadata) {
         Category category = resolveTargetCategory(req.getCategoryId());
         Map<String, SupplierApiDtos.RemoteProduct> remoteByKey = remoteProducts.stream()
                 .filter(p -> p.getExternalProductKey() != null && !p.getExternalProductKey().isBlank())
@@ -976,8 +1062,22 @@ public class SupplierAdminService {
                     ? remote.getThumbnail().trim()
                     : null;
 
-            String baseName = remote.getName() != null ? remote.getName().trim() : ("CanBoSo " + productKey);
+            String baseName = remote.getName() != null ? remote.getName().trim() : (fallbackPrefix + productKey);
             String finalName = existingCount > 0 ? baseName + " (Gói " + (existingCount + 1) + ")" : baseName;
+
+            Map<String, String> attrs = new HashMap<>();
+            String accountFormat = "Thông tin tài khoản";
+            if (saveLeHaiMetadata) {
+                String pType = remote.getPurchaseType() != null && !remote.getPurchaseType().isBlank()
+                        ? remote.getPurchaseType().trim().toLowerCase(Locale.ROOT)
+                        : "instant";
+                attrs.put(LeHaiApiClient.ATTR_PURCHASE_TYPE, pType);
+                attrs.put(LeHaiApiClient.ATTR_REQUIRES_CUSTOMER_EMAIL,
+                        String.valueOf(remote.isRequiresCustomerEmail() || remote.isRequiresCustomerEmails()));
+                if ("chatgpt_business".equalsIgnoreCase(pType) || remote.isRequiresCustomerEmails()) {
+                    accountFormat = "Email mời ChatGPT Business";
+                }
+            }
 
             Product product = Product.builder()
                     .category(category)
@@ -996,10 +1096,10 @@ public class SupplierAdminService {
                     .supplierDiscountPrice(remote.getDiscountPriceVnd())
                     .stockCount(remote.getStock() != null ? Math.max(0, remote.getStock()) : 0)
                     .lastStockSyncedAt(now)
-                    .accountFormat("Thông tin tài khoản")
+                    .accountFormat(accountFormat)
                     .displayType("RAW")
                     .isActive(req.getIsActive() != null ? req.getIsActive() : true)
-                    .attributes(new HashMap<>())
+                    .attributes(attrs)
                     .build();
 
             BigDecimal sellPrice = pricingService.calculateProductSellPrice(product, config, remote.getPriceVnd());
@@ -1152,10 +1252,11 @@ public class SupplierAdminService {
         if (rawType != null && !rawType.isBlank()) {
             String upper = rawType.trim().toUpperCase(Locale.ROOT);
             if (PROVIDER_ROBOTICVN.equals(upper) || PROVIDER_TUNVNMMO.equals(upper)
-                    || PROVIDER_QUANGTRUC.equals(upper) || PROVIDER_CANBOSO.equals(upper)) {
+                    || PROVIDER_QUANGTRUC.equals(upper) || PROVIDER_CANBOSO.equals(upper)
+                    || PROVIDER_LEHAIPREMIUM.equals(upper)) {
                 return upper;
             }
-            throw new BusinessException("Loại nguồn API không được hỗ trợ: " + rawType + " (chỉ hỗ trợ TUNVNMMO, ROBOTICVN, QUANGTRUC, CANBOSO)");
+            throw new BusinessException("Loại nguồn API không được hỗ trợ: " + rawType + " (chỉ hỗ trợ TUNVNMMO, ROBOTICVN, QUANGTRUC, CANBOSO, LEHAIPREMIUM)");
         }
         if (rawBaseUrl != null) {
             String lower = rawBaseUrl.toLowerCase(Locale.ROOT);
@@ -1167,6 +1268,9 @@ public class SupplierAdminService {
             }
             if (lower.contains("canboso")) {
                 return PROVIDER_CANBOSO;
+            }
+            if (lower.contains("lehaipremium") || lower.contains("lehai")) {
+                return PROVIDER_LEHAIPREMIUM;
             }
         }
         return PROVIDER_TUNVNMMO;

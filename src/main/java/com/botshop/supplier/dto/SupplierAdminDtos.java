@@ -135,6 +135,9 @@ public final class SupplierAdminDtos {
         private String deliveryInstructions;
         private String resellerNotes;
         private boolean manualUpgrade;
+        private String purchaseType;
+        private boolean requiresCustomerEmail;
+        private boolean requiresCustomerEmails;
         private BigDecimal suggestedSellPriceVnd;
         private Long linkedProductId;
         private String linkedProductName;

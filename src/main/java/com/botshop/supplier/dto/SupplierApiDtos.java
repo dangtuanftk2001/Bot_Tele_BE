@@ -63,6 +63,9 @@ public final class SupplierApiDtos {
         private String deliveryInstructions;
         private String resellerNotes;
         private boolean manualUpgrade;
+        private String purchaseType;
+        private boolean requiresCustomerEmail;
+        private boolean requiresCustomerEmails;
 
         public String resolveRemoteKey() {
             if (externalVariantKey != null && !externalVariantKey.isBlank()) {

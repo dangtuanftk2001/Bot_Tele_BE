@@ -726,9 +726,8 @@ public class UsdtPaymentService {
             }
         }
 
-        BigDecimal txScaled = tx.amountUsdt().setScale(4, RoundingMode.HALF_UP);
-        BigDecimal expectedScaled = req.getExpectedUsdtAmount().setScale(4, RoundingMode.HALF_UP);
-        if (txScaled.compareTo(expectedScaled) == 0) {
+        // So sánh chính xác giá trị token, tuyệt đối KHÔNG dùng HALF_UP làm tròn lên để xác nhận thanh toán!
+        if (tx.amountUsdt().compareTo(req.getExpectedUsdtAmount()) == 0) {
             return MatchKind.EXACT_OR_OVERPAID;
         }
 

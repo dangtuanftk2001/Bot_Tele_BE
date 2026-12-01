@@ -42,6 +42,9 @@ public class AuthService {
     private final SensitiveActionRateLimiter rateLimiter;
     private final Clock clock;
 
+    @Autowired(required = false)
+    private RefreshSessionService refreshSessionService;
+
     // In-memory cache for OTPs
     // Key: username (lowercase), Value: OtpData
     private final Map<String, OtpData> otpCache = new ConcurrentHashMap<>();
@@ -176,9 +179,12 @@ public class AuthService {
                 .orElseThrow(() -> new BusinessException("Mã OTP không hợp lệ hoặc không tồn tại."));
 
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
-        // Reset mật khẩu (thường do nghi lộ) phải thu hồi mọi phiên cũ
+        // Reset mật khẩu (thường do nghi lộ) phải thu hồi mọi phiên cũ & refresh family
         user.bumpTokenVersion();
         userRepository.save(user);
+        if (refreshSessionService != null) {
+            refreshSessionService.revokeAllForUser(user.getId());
+        }
 
         rateLimiter.reset(verifyLimitKey);
     }

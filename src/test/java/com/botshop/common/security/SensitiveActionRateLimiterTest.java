@@ -133,4 +133,15 @@ class SensitiveActionRateLimiterTest {
                 rateLimiter.checkAllowed("LOGIN_USER_admin", 20, "Tài khoản tạm khóa đăng nhập"));
         assertEquals("Tài khoản tạm khóa đăng nhập", ex.getMessage());
     }
+
+    @Test
+    void activeUnexpiredKeys_shouldBeStrictlyBoundedByMaxTrackedKeys() {
+        SensitiveActionRateLimiter bounded = new SensitiveActionRateLimiter(clock, 50);
+        for (int i = 0; i < 250; i++) {
+            clock.advance(Duration.ofMillis(10));
+            bounded.recordFailedAttempt("attacker_" + i);
+            assertTrue(bounded.trackedKeyCount() <= 50, "Map size must never exceed MAX_TRACKED_KEYS");
+        }
+        assertEquals(50, bounded.trackedKeyCount());
+    }
 }

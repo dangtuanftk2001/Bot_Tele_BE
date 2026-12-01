@@ -14,9 +14,14 @@ public record IncomingUsdtTx(
         UsdtNetwork network,
         BigDecimal amountUsdt,
         Instant timestamp,
-        String note
+        String note,
+        Long blockNumber
 ) {
+    public IncomingUsdtTx(String txHash, String rawTxHash, UsdtNetwork network, BigDecimal amountUsdt, Instant timestamp, String note) {
+        this(txHash, rawTxHash, network, amountUsdt, timestamp, note, null);
+    }
+
     public IncomingUsdtTx(String txHash, UsdtNetwork network, BigDecimal amountUsdt, Instant timestamp, String note) {
-        this(txHash, txHash, network, amountUsdt, timestamp, note);
+        this(txHash, txHash, network, amountUsdt, timestamp, note, null);
     }
 }

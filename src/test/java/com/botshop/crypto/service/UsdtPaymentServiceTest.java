@@ -26,11 +26,14 @@ class UsdtPaymentServiceTest {
                 .build();
 
         IncomingUsdtTx exactTx = new IncomingUsdtTx("0xabc", UsdtNetwork.BEP20, new BigDecimal("1.009500"), Instant.now(), null);
+        IncomingUsdtTx halfUpBaitTx = new IncomingUsdtTx("0xbait", UsdtNetwork.BEP20, new BigDecimal("1.009460"), Instant.now(), null);
         IncomingUsdtTx wrongAmountTx = new IncomingUsdtTx("0xdef", UsdtNetwork.BEP20, new BigDecimal("1.009400"), Instant.now(), null);
         IncomingUsdtTx wrongNetworkTx = new IncomingUsdtTx("0xghi", UsdtNetwork.TRC20, new BigDecimal("1.009500"), Instant.now(), null);
         IncomingUsdtTx oldTx = new IncomingUsdtTx("0xjkl", UsdtNetwork.BEP20, new BigDecimal("1.009500"), Instant.now().minusSeconds(600), null);
 
         assertTrue(UsdtPaymentService.matches(req, exactTx));
+        // Tuyệt đối không làm tròn HALF_UP (1.00946 không được khớp thành 1.0095)
+        assertFalse(UsdtPaymentService.matches(req, halfUpBaitTx));
         assertFalse(UsdtPaymentService.matches(req, wrongAmountTx));
         assertFalse(UsdtPaymentService.matches(req, wrongNetworkTx));
         assertFalse(UsdtPaymentService.matches(req, oldTx));

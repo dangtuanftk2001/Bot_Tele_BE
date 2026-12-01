@@ -10,7 +10,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -25,7 +24,7 @@ import java.util.*;
  * Quét giao dịch USDT TRC20 (mạng TRON) gửi vào ví cá nhân qua TronGrid API.
  * - Finality: only_confirmed=true (chỉ đọc block đã solidified >= 19 SR trên TRON).
  * - Multi-Transfer: định danh duy nhất TRC20:{txId}:{eventIdx} cho giao dịch batch.
- * - Checkpoint: hỗ trợ min_timestamp từ trc20LastScannedTs để phục hồi downtime > 45 phút.
+ * - Checkpoint & Pagination: hỗ trợ min_timestamp + phân trang meta.links.next tối đa MAX_PAGES_PER_CYCLE trang/chu kỳ.
  */
 @Slf4j
 @Component
@@ -34,8 +33,10 @@ public class Trc20UsdtScanner {
     public static final String USDT_TRC20_CONTRACT = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t";
     private static final String TRONGRID_BASE = "https://api.trongrid.io";
     private static final int USDT_DECIMALS = 6;
-    private static final BigDecimal DECIMALS_DIVISOR = BigDecimal.TEN.pow(USDT_DECIMALS);
     private static final int MAX_RETRIES = 2;
+    private static final int MAX_PAGES_PER_CYCLE = 5;
+    private static final int DEFAULT_PAGE_LIMIT = 100;
+    private static final long INITIAL_BOOTSTRAP_LOOKBACK_MS = 15 * 60 * 1000L;
 
     public record Trc20ScanResult(List<IncomingUsdtTx> transfers, Long maxTimestampMs) {}
 
@@ -61,6 +62,10 @@ public class Trc20UsdtScanner {
     }
 
     public Trc20ScanResult scanIncomingTransfers(UsdtPaymentConfig config) {
+        return scanIncomingTransfers(config, null);
+    }
+
+    public Trc20ScanResult scanIncomingTransfers(UsdtPaymentConfig config, Instant earliestCreatedAt) {
         if (config == null || !config.isTrc20Ready()) {
             return new Trc20ScanResult(List.of(), null);
         }
@@ -71,23 +76,39 @@ public class Trc20UsdtScanner {
         }
 
         try {
-            Long minTs = config.getTrc20LastScannedTs() != null && config.getTrc20LastScannedTs() > 60_000L
-                    ? config.getTrc20LastScannedTs() - 60_000L
-                    : null;
-            int limit = minTs != null ? 200 : 50;
+            long minTs = resolveMinTimestamp(config.getTrc20LastScannedTs(), earliestCreatedAt);
+            String initialUrl = buildTrc20Url(wallet, DEFAULT_PAGE_LIMIT, minTs);
 
-            JsonNode data = fetchTrc20JsonWithRetry(wallet, config.getTrongridApiKey(), limit, minTs);
-            if (data == null || !data.isArray()) {
+            List<JsonNode> rawItems = new ArrayList<>();
+            String nextUrl = initialUrl;
+            int page = 0;
+            while (nextUrl != null && page < MAX_PAGES_PER_CYCLE) {
+                page++;
+                JsonNode root = fetchTrc20PageWithRetry(nextUrl, config.getTrongridApiKey());
+                JsonNode data = root.get("data");
+                if (data == null || !data.isArray() || data.isEmpty()) {
+                    break;
+                }
+                for (JsonNode item : data) {
+                    rawItems.add(item);
+                }
+                String candidateNext = root.path("meta").path("links").path("next").asText("");
+                nextUrl = (!candidateNext.isBlank() && candidateNext.startsWith(TRONGRID_BASE + "/"))
+                        ? candidateNext
+                        : null;
+            }
+
+            if (rawItems.isEmpty()) {
                 return new Trc20ScanResult(List.of(), config.getTrc20LastScannedTs());
             }
 
-            List<IncomingUsdtTx> results = new ArrayList<>();
+            Map<String, IncomingUsdtTx> deduped = new LinkedHashMap<>();
             Map<String, Integer> perTxOrdinal = new HashMap<>();
             long maxSeenTs = config.getTrc20LastScannedTs() != null ? config.getTrc20LastScannedTs() : 0L;
 
-            // Duyệt từ cuối lên đầu (cũ -> mới) để thứ tự ordinal ổn định trong cùng 1 transaction_id
-            for (int i = data.size() - 1; i >= 0; i--) {
-                JsonNode item = data.get(i);
+            // Duyệt từ cũ -> mới để thứ tự ordinal ổn định trong cùng 1 transaction_id
+            for (int i = rawItems.size() - 1; i >= 0; i--) {
+                JsonNode item = rawItems.get(i);
                 String txId = item.path("transaction_id").asText("").trim();
                 String toAddr = item.path("to").asText("");
                 String rawVal = item.path("value").asText("");
@@ -114,8 +135,11 @@ public class Trc20UsdtScanner {
                         continue;
                     }
                 }
+                if (blockTs <= 0L) {
+                    continue;
+                }
 
-                BigDecimal amount = new BigDecimal(rawVal).divide(DECIMALS_DIVISOR, 6, RoundingMode.DOWN);
+                BigDecimal amount = new BigDecimal(rawVal).movePointLeft(USDT_DECIMALS).stripTrailingZeros();
                 if (amount.signum() <= 0) {
                     continue;
                 }
@@ -123,14 +147,24 @@ public class Trc20UsdtScanner {
                         ? item.path("event_index").asInt(0)
                         : perTxOrdinal.merge(txId, 0, (oldVal, init) -> oldVal + 1);
                 String eventId = "TRC20:" + txId + ":" + ordinal;
-                Instant ts = blockTs > 0 ? Instant.ofEpochMilli(blockTs) : Instant.now();
-                results.add(new IncomingUsdtTx(eventId, txId, UsdtNetwork.TRC20, amount, ts, null));
+                Instant ts = Instant.ofEpochMilli(blockTs);
+                deduped.putIfAbsent(eventId, new IncomingUsdtTx(eventId, txId, UsdtNetwork.TRC20, amount, ts, null, null));
             }
-            return new Trc20ScanResult(results, maxSeenTs > 0L ? maxSeenTs : null);
+            return new Trc20ScanResult(new ArrayList<>(deduped.values()), maxSeenTs > 0L ? maxSeenTs : null);
         } catch (Exception e) {
-            log.warn("Lỗi quét USDT TRC20 (TronGrid): {}", e.getMessage());
+            log.warn("Lỗi quét USDT TRC20 (TronGrid, giữ nguyên checkpoint): {}", e.getMessage());
             return new Trc20ScanResult(List.of(), null);
         }
+    }
+
+    private long resolveMinTimestamp(Long checkpointTsMs, Instant earliestCreatedAt) {
+        if (checkpointTsMs != null && checkpointTsMs > 60_000L) {
+            return checkpointTsMs - 60_000L;
+        }
+        if (earliestCreatedAt != null) {
+            return Math.max(0L, earliestCreatedAt.toEpochMilli() - 180_000L);
+        }
+        return Math.max(0L, System.currentTimeMillis() - INITIAL_BOOTSTRAP_LOOKBACK_MS);
     }
 
     public String testConnection(String walletAddress, String apiKey) {
@@ -139,7 +173,8 @@ public class Trc20UsdtScanner {
             throw new IllegalArgumentException("Địa chỉ ví TRON (TRC20) không hợp lệ (phải bắt đầu bằng T và dài 34 ký tự).");
         }
         try {
-            JsonNode data = fetchTrc20JsonWithRetry(normalized, apiKey, 5, null);
+            JsonNode root = fetchTrc20PageWithRetry(buildTrc20Url(normalized, 5, null), apiKey);
+            JsonNode data = root.get("data");
             int count = (data != null && data.isArray()) ? data.size() : 0;
             return "Kết nối TronGrid thành công (Finality only_confirmed=true, đọc được "
                     + count + " giao dịch USDT TRC20 gần nhất của ví " + normalized + ")";
@@ -148,11 +183,11 @@ public class Trc20UsdtScanner {
         }
     }
 
-    private JsonNode fetchTrc20JsonWithRetry(String wallet, String apiKey, int limit, Long minTimestampMs) throws Exception {
+    private JsonNode fetchTrc20PageWithRetry(String fullUrl, String apiKey) throws Exception {
         Exception lastErr = null;
         for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
             try {
-                return fetchTrc20Json(wallet, apiKey, limit, minTimestampMs);
+                return fetchTrc20Page(fullUrl, apiKey);
             } catch (Exception e) {
                 lastErr = e;
                 if (attempt < MAX_RETRIES) {
@@ -168,7 +203,7 @@ public class Trc20UsdtScanner {
         throw lastErr;
     }
 
-    private JsonNode fetchTrc20Json(String wallet, String apiKey, int limit, Long minTimestampMs) throws Exception {
+    private String buildTrc20Url(String wallet, int limit, Long minTimestampMs) {
         StringBuilder urlBuilder = new StringBuilder(TRONGRID_BASE)
                 .append("/v1/accounts/")
                 .append(URLEncoder.encode(wallet, StandardCharsets.UTF_8))
@@ -177,9 +212,12 @@ public class Trc20UsdtScanner {
         if (minTimestampMs != null && minTimestampMs > 0L) {
             urlBuilder.append("&min_timestamp=").append(minTimestampMs);
         }
+        return urlBuilder.toString();
+    }
 
+    private JsonNode fetchTrc20Page(String fullUrl, String apiKey) throws Exception {
         HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
-                .uri(URI.create(urlBuilder.toString()))
+                .uri(URI.create(fullUrl))
                 .timeout(Duration.ofSeconds(10))
                 .header("Accept", "application/json")
                 .GET();
@@ -196,7 +234,7 @@ public class Trc20UsdtScanner {
         if (root.has("success") && !root.get("success").asBoolean(true)) {
             throw new IllegalStateException(root.path("error").asText("TronGrid trả về success=false"));
         }
-        return root.get("data");
+        return root;
     }
 
     public static String normalizeTronAddress(String raw) {

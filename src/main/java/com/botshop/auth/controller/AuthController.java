@@ -6,6 +6,7 @@ import com.botshop.auth.dto.RegisterRequest;
 import com.botshop.auth.dto.ForgotPasswordRequest;
 import com.botshop.auth.dto.ResetPasswordRequest;
 import com.botshop.auth.service.AuthService;
+import com.botshop.auth.service.RefreshSessionService;
 import com.botshop.common.security.SensitiveActionRateLimiter;
 import com.botshop.user.User;
 import com.botshop.user.UserRepository;
@@ -15,27 +16,34 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
+
+import java.time.Duration;
+import java.util.Locale;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController {
+
+    public static final String REFRESH_COOKIE_NAME = "botshop_refresh_token";
+    private static final String REFRESH_COOKIE_PATH = "/api/v1/auth";
 
     @Autowired
     private AuthenticationManager authenticationManager;
 
     @Autowired
     private UserRepository userRepository;
-
-    @Autowired
-    private PasswordEncoder passwordEncoder;
 
     @Autowired
     private SecurityUtil securityUtil;
@@ -46,17 +54,24 @@ public class AuthController {
     @Autowired
     private SensitiveActionRateLimiter rateLimiter;
 
+    @Autowired
+    private RefreshSessionService refreshSessionService;
+
+    @Value("${app.auth.cookie-secure:false}")
+    private boolean cookieSecure;
+
+    @Value("${app.auth.cookie-same-site:Lax}")
+    private String cookieSameSite;
+
+    @Value("${app.jwt.refreshExpirationMs:604800000}")
+    private long refreshExpirationMs;
+
     @PostMapping("/login")
     public ResponseEntity<?> authenticateUser(@Valid @RequestBody LoginRequest loginRequest,
             HttpServletRequest request) {
 
-        // Hai lớp khóa:
-        // - Lớp IP+username (5 lần): kẻ spam từ một IP tự khóa chính mình trước khi kịp khóa admin thật.
-        //   IP lấy từ X-Forwarded-For (forward-headers-strategy=framework) nên có thể bị giả mạo,
-        //   vì vậy lớp này KHÔNG đủ để chống brute-force.
-        // - Lớp username (20 lần): không giả mạo được, chặn brute-force kể cả khi đổi IP giả mỗi request.
         String normalizedUsername = loginRequest.getUsername() != null
-                ? loginRequest.getUsername().trim().toLowerCase(java.util.Locale.ROOT)
+                ? loginRequest.getUsername().trim().toLowerCase(Locale.ROOT)
                 : "";
         String ipKey = "LOGIN_IP_" + request.getRemoteAddr() + "_" + normalizedUsername;
         String userKey = "LOGIN_USER_" + normalizedUsername;
@@ -81,15 +96,14 @@ public class AuthController {
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
 
-        // Fetch user from DB to embed information into Token
         User user = userRepository.findByUsername(loginRequest.getUsername()).orElseThrow();
-
         String accessToken = securityUtil.createAccessToken(user.getUsername(), user);
-        String refreshToken = securityUtil.createRefreshToken(user.getUsername(), user);
+        String rawRefreshToken = refreshSessionService.issueNewSession(user);
 
+        // Refresh Token chỉ được truyền qua HttpOnly Cookie, KHÔNG trả về trong JSON body (chống XSS đọc localStorage)
         AuthResponse response = new AuthResponse(
                 accessToken,
-                refreshToken,
+                null,
                 "Bearer",
                 user.getId(),
                 user.getUsername(),
@@ -99,56 +113,72 @@ public class AuthController {
                 user.getCreatedAt()
         );
 
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, buildRefreshCookie(rawRefreshToken).toString())
+                .body(response);
     }
 
     @PostMapping("/refresh")
-    public ResponseEntity<?> refreshToken(@RequestBody java.util.Map<String, String> request) {
-        String refreshToken = request.get("refreshToken");
-        if (refreshToken == null || refreshToken.isBlank()) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", "Refresh token is required"));
+    public ResponseEntity<?> refreshToken(
+            @CookieValue(name = REFRESH_COOKIE_NAME, required = false) String cookieRefreshToken
+    ) {
+        if (cookieRefreshToken == null || cookieRefreshToken.isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .header(HttpHeaders.SET_COOKIE, clearRefreshCookie().toString())
+                    .body(Map.of("message", "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại"));
         }
 
         try {
-            // 1. Giải mã & xác minh chữ ký + thời hạn của token
-            org.springframework.security.oauth2.jwt.Jwt jwt = securityUtil.checkValidRefreshToken(refreshToken);
+            RefreshSessionService.RotationResult rotated = refreshSessionService.rotateSession(cookieRefreshToken);
+            User user = rotated.user();
+            String newAccessToken = securityUtil.createAccessToken(user.getUsername(), user);
 
-            // 2. Chống dùng nhầm: Bắt buộc claim "type" phải là "refresh"
-            String tokenType = jwt.getClaimAsString("type");
-            if (!"refresh".equals(tokenType)) {
-                return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
-                    .body(java.util.Map.of("message", "Invalid token type"));
-            }
-
-            // 3. Lấy thông tin user từ DB
-            String username = jwt.getSubject();
-            User user = userRepository.findByUsername(username)
-                    .orElseThrow(() -> new RuntimeException("User not found"));
-
-            // 4. Kiểm tra tài khoản còn hoạt động không
-            if (!Boolean.TRUE.equals(user.getIsActive()) || Boolean.TRUE.equals(user.getIsDeleted())) {
-                return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN)
-                    .body(java.util.Map.of("message", "Tài khoản đã bị khóa hoặc vô hiệu hóa"));
-            }
-
-            // 4b. Token bị thu hồi (đổi mật khẩu / đổi quyền / khóa) -> không cấp access token mới
-            if (!user.matchesTokenVersion(SecurityUtil.tokenVersionClaim(jwt))) {
-                return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
-                    .body(java.util.Map.of("message", "Phiên đăng nhập đã bị thu hồi, vui lòng đăng nhập lại"));
-            }
-
-            // 5. Cấp Access Token mới (30 phút)
-            String newAccessToken = securityUtil.createAccessToken(username, user);
-            return ResponseEntity.ok(java.util.Map.of("token", newAccessToken));
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.SET_COOKIE, buildRefreshCookie(rotated.newRefreshToken()).toString())
+                    .body(Map.of(
+                            "token", newAccessToken,
+                            "user", Map.of(
+                                    "id", user.getId(),
+                                    "username", user.getUsername(),
+                                    "fullName", user.getFullName() != null ? user.getFullName() : "",
+                                    "role", user.getRole().name()
+                            )
+                    ));
+        } catch (RefreshSessionService.InvalidRefreshSessionException ex) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .header(HttpHeaders.SET_COOKIE, clearRefreshCookie().toString())
+                    .body(Map.of("message", ex.getMessage()));
         } catch (Exception e) {
-            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
-                .body(java.util.Map.of("message", "Refresh token không hợp lệ hoặc đã hết hạn"));
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .header(HttpHeaders.SET_COOKIE, clearRefreshCookie().toString())
+                    .body(Map.of("message", "Refresh token không hợp lệ hoặc đã hết hạn"));
         }
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<?> logout(
+            @CookieValue(name = REFRESH_COOKIE_NAME, required = false) String cookieRefreshToken,
+            @RequestParam(defaultValue = "false") boolean allSessions
+    ) {
+        refreshSessionService.revokeByRawToken(cookieRefreshToken);
+        if (allSessions) {
+            Long currentUserId = SecurityUtil.getCurrentUserId();
+            if (currentUserId != null) {
+                userRepository.findById(currentUserId).ifPresent(u -> {
+                    u.bumpTokenVersion();
+                    userRepository.save(u);
+                    refreshSessionService.revokeAllForUser(currentUserId);
+                });
+            }
+        }
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, clearRefreshCookie().toString())
+                .body(Map.of("message", "Đã đăng xuất an toàn"));
     }
 
     @PostMapping("/register")
     public ResponseEntity<?> registerUser(@Valid @RequestBody RegisterRequest registerRequest) {
-        return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN)
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body("Chức năng đăng ký tài khoản công khai đã bị khóa vì lý do an ninh. Vui lòng liên hệ Admin.");
     }
 
@@ -162,5 +192,25 @@ public class AuthController {
     public ResponseEntity<?> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
         authService.resetPassword(request);
         return ResponseEntity.ok().build();
+    }
+
+    private ResponseCookie buildRefreshCookie(String rawToken) {
+        ResponseCookie.ResponseCookieBuilder builder = ResponseCookie.from(REFRESH_COOKIE_NAME, rawToken)
+                .httpOnly(true)
+                .secure(cookieSecure)
+                .path(REFRESH_COOKIE_PATH)
+                .maxAge(Duration.ofMillis(Math.max(60_000L, refreshExpirationMs)))
+                .sameSite(cookieSameSite);
+        return builder.build();
+    }
+
+    private ResponseCookie clearRefreshCookie() {
+        return ResponseCookie.from(REFRESH_COOKIE_NAME, "")
+                .httpOnly(true)
+                .secure(cookieSecure)
+                .path(REFRESH_COOKIE_PATH)
+                .maxAge(Duration.ZERO)
+                .sameSite(cookieSameSite)
+                .build();
     }
 }

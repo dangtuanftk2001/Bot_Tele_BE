@@ -8,12 +8,12 @@ spring:
       pool:
         size: ${SCHEDULING_POOL_SIZE:4}
   datasource:
-    url: jdbc:mysql://${DB_HOST:localhost}:3306/${DB_NAME:botshop}?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    url: jdbc:mysql://${DB_HOST:localhost}:3306/${DB_NAME:botshop}?useSSL=${DB_USE_SSL:false}&requireSSL=${DB_REQUIRE_SSL:false}&serverTimezone=UTC&allowPublicKeyRetrieval=${DB_ALLOW_PUBLIC_KEY_RETRIEVAL:true}
     # Không có default: thiếu biến môi trường thì app dừng khi khởi động, không lặng lẽ dùng root/mật khẩu mặc định.
     # Local dùng profile dev (application-dev.yml tự khai báo).
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
-    driver-class-name: com.mysql.cj.jdbc.Driver
+    driver-class-name: com.mysql.cj.Driver
     hikari:
       # Giữ pool gọn cho Render + TiDB Cloud Serverless, cho phép điều chỉnh qua biến môi trường.
       maximum-pool-size: ${DB_POOL_MAX_SIZE:8}
@@ -64,13 +64,17 @@ app:
     secret: ${JWT_SECRET}
     expirationMs: ${JWT_EXPIRATION_MS:1800000}
     refreshExpirationMs: ${JWT_REFRESH_EXPIRATION_MS:604800000}
+  auth:
+    cookie-secure: ${AUTH_COOKIE_SECURE:false}
+    cookie-same-site: ${AUTH_COOKIE_SAME_SITE:Lax}
   security:
     encryption-key: ${ENCRYPTION_KEY:}
   usdt:
     poll-interval-ms: ${APP_USDT_POLL_INTERVAL_MS:25000}
+    bep20-fallback-rpcs: ${APP_USDT_BEP20_FALLBACK_RPCS:}
   cors:
-    # Prod: CORS_ALLOWED_ORIGINS=https://<domain-fe-admin> (nhiều domain cách nhau dấu phẩy)
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:*}
+    # Giới hạn mặc định localhost cho Dev; Production bắt buộc đặt CORS_ALLOWED_ORIGINS=https://<domain-fe-admin>
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
 
 springdoc:
   api-docs:
@@ -80,3 +84,25 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
     enabled: ${SPRINGDOC_ENABLED:true}
+
+---
+# Production security posture (kích hoạt khi SPRING_PROFILES_ACTIVE=prod hoặc production; file application-prod.yml nằm trong .gitignore)
+spring:
+  config:
+    activate:
+      on-profile: prod | production
+  datasource:
+    url: jdbc:mysql://${DB_HOST}:${DB_PORT:3306}/${DB_NAME}?useSSL=true&requireSSL=true&verifyServerCertificate=${DB_VERIFY_SERVER_CERT:true}&enabledTLSProtocols=TLSv1.2,TLSv1.3&serverTimezone=UTC&allowPublicKeyRetrieval=false
+
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  auth:
+    cookie-secure: ${AUTH_COOKIE_SECURE:true}
+    cookie-same-site: ${AUTH_COOKIE_SAME_SITE:None}
+
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:false}
+  swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:false}

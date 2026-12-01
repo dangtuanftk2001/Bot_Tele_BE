@@ -53,7 +53,7 @@ public class SecurityConfig {
     @Value("${app.jwt.secret}")
     private String jwtSecret;
 
-    @Value("${app.cors.allowed-origins:*}")
+    @Value("${app.cors.allowed-origins:http://localhost:5173,http://127.0.0.1:5173}")
     private String allowedOrigins;
 
     public SecurityConfig(CustomUserDetailsService userDetailsService, JwtAuthenticationEntryPoint unauthorizedHandler,
@@ -117,12 +117,6 @@ public class SecurityConfig {
                             if (header != null && header.startsWith("Bearer ")) {
                                 return header.substring(7);
                             }
-                            if (path != null && path.contains("/notifications/stream")) {
-                                String tokenParam = request.getParameter("token");
-                                if (tokenParam != null && !tokenParam.isEmpty()) {
-                                    return tokenParam;
-                                }
-                            }
                             return null;
                         })
                         .jwt(jwt -> jwt
@@ -138,14 +132,20 @@ public class SecurityConfig {
     public UrlBasedCorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowCredentials(true);
-        // Prod: đặt CORS_ALLOWED_ORIGINS=https://<domain-fe-admin> (nhiều domain cách nhau dấu phẩy)
-        Arrays.stream(allowedOrigins.split(","))
+        java.util.List<String> parsedOrigins = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
                 .filter(origin -> !origin.isEmpty())
-                .forEach(config::addAllowedOriginPattern);
-        config.addAllowedHeader("*");
-        config.addAllowedMethod("*");
-        
+                .toList();
+        if (parsedOrigins.isEmpty() || parsedOrigins.stream().anyMatch(o -> o.contains("*"))) {
+            throw new IllegalStateException(
+                    "CORS_ALLOWED_ORIGINS không được rỗng hoặc chứa wildcard (*) khi allowCredentials=true.");
+        }
+        parsedOrigins.forEach(config::addAllowedOrigin);
+        config.setAllowedHeaders(Arrays.asList(
+                "Authorization", "Content-Type", "X-Requested-With", "Accept", "Cache-Control", "Origin"));
+        config.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        config.setMaxAge(3600L);
+
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);
         return source;

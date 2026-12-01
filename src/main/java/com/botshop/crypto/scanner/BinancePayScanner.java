@@ -20,15 +20,13 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 
 /**
  * Quét lịch sử nhận tiền USDT nội bộ qua Binance Pay bằng Binance API Key (chỉ quyền Enable Reading).
  * - Production Security: kiểm tra /sapi/v1/account/apiRestrictions (cấm bật Withdraw/Trade,
  *   và bắt buộc bật IP Whitelist khi chạy môi trường Production).
- * - Checkpoint: hỗ trợ startTime từ binanceLastScannedTs để phục hồi downtime > 45 phút.
+ * - Checkpoint & Pagination: phân trang cửa sổ [startTime, endTime] tối đa MAX_PAGES_PER_CYCLE trang để không bỏ sót khi downtime dài.
  */
 @Slf4j
 @Component
@@ -36,6 +34,9 @@ public class BinancePayScanner {
 
     private static final String BINANCE_API_BASE = "https://api.binance.com";
     private static final int MAX_RETRIES = 2;
+    private static final int MAX_PAGES_PER_CYCLE = 5;
+    private static final int PAGE_LIMIT = 100;
+    private static final long INITIAL_BOOTSTRAP_LOOKBACK_MS = 15 * 60 * 1000L;
     private static final long PERMISSION_CHECK_CACHE_TTL_MS = 10 * 60 * 1000L; // 10 phút
 
     public record BinanceScanResult(List<IncomingUsdtTx> transfers, Long maxTimestampMs) {}
@@ -89,6 +90,10 @@ public class BinancePayScanner {
     }
 
     public BinanceScanResult scanIncomingTransfers(UsdtPaymentConfig config) {
+        return scanIncomingTransfers(config, null);
+    }
+
+    public BinanceScanResult scanIncomingTransfers(UsdtPaymentConfig config, Instant earliestCreatedAt) {
         if (config == null || !config.isBinanceReady()) {
             return new BinanceScanResult(List.of(), null);
         }
@@ -98,52 +103,75 @@ public class BinancePayScanner {
 
             verifyApiKeySafetyCached(apiKey, apiSecret);
 
-            Long startTimeMs = config.getBinanceLastScannedTs() != null && config.getBinanceLastScannedTs() > 60_000L
-                    ? config.getBinanceLastScannedTs() - 60_000L
-                    : null;
-            int limit = startTimeMs != null ? 100 : 50;
+            long startTimeMs = resolveStartTime(config.getBinanceLastScannedTs(), earliestCreatedAt);
+            Long endTimeMs = null;
 
-            JsonNode data = fetchPayTransactionsWithRetry(apiKey, apiSecret, limit, startTimeMs);
-            if (data == null || !data.isArray()) {
-                return new BinanceScanResult(List.of(), config.getBinanceLastScannedTs());
-            }
-
-            List<IncomingUsdtTx> results = new ArrayList<>();
+            Map<String, IncomingUsdtTx> deduped = new LinkedHashMap<>();
             long maxSeenTs = config.getBinanceLastScannedTs() != null ? config.getBinanceLastScannedTs() : 0L;
 
-            for (JsonNode item : data) {
-                String currency = item.path("currency").asText("");
-                if (!"USDT".equalsIgnoreCase(currency)) {
-                    continue;
+            for (int page = 0; page < MAX_PAGES_PER_CYCLE; page++) {
+                JsonNode data = fetchPayTransactionsWithRetry(apiKey, apiSecret, PAGE_LIMIT, startTimeMs, endTimeMs);
+                if (data == null || !data.isArray() || data.isEmpty()) {
+                    break;
                 }
-                String rawAmount = item.path("amount").asText("");
-                if (rawAmount.isBlank()) {
-                    continue;
+
+                long oldestTsInPage = Long.MAX_VALUE;
+                for (JsonNode item : data) {
+                    long tsMs = item.path("transactionTime").asLong(0L);
+                    if (tsMs > maxSeenTs) {
+                        maxSeenTs = tsMs;
+                    }
+                    if (tsMs > 0L && tsMs < oldestTsInPage) {
+                        oldestTsInPage = tsMs;
+                    }
+
+                    String currency = item.path("currency").asText("");
+                    if (!"USDT".equalsIgnoreCase(currency)) {
+                        continue;
+                    }
+                    String rawAmount = item.path("amount").asText("");
+                    if (rawAmount.isBlank()) {
+                        continue;
+                    }
+                    BigDecimal amount = new BigDecimal(rawAmount).stripTrailingZeros();
+                    if (amount.signum() <= 0) {
+                        continue;
+                    }
+                    String orderId = item.path("orderId").asText("");
+                    String txId = item.path("transactionId").asText("");
+                    String uniqueId = !orderId.isBlank() ? orderId : txId;
+                    if (uniqueId.isBlank() || tsMs <= 0L) {
+                        continue;
+                    }
+                    Instant ts = Instant.ofEpochMilli(tsMs);
+                    String note = item.path("note").asText(null);
+                    String eventId = "BINANCE:" + uniqueId;
+                    deduped.putIfAbsent(eventId, new IncomingUsdtTx(eventId, uniqueId, UsdtNetwork.BINANCE, amount, ts, note, null));
                 }
-                BigDecimal amount = new BigDecimal(rawAmount);
-                if (amount.signum() <= 0) {
-                    continue;
+
+                if (data.size() < PAGE_LIMIT || oldestTsInPage == Long.MAX_VALUE || oldestTsInPage <= startTimeMs) {
+                    break;
                 }
-                String orderId = item.path("orderId").asText("");
-                String txId = item.path("transactionId").asText("");
-                String uniqueId = !orderId.isBlank() ? orderId : txId;
-                if (uniqueId.isBlank()) {
-                    continue;
-                }
-                long tsMs = item.path("transactionTime").asLong(0L);
-                if (tsMs > maxSeenTs) {
-                    maxSeenTs = tsMs;
-                }
-                Instant ts = tsMs > 0 ? Instant.ofEpochMilli(tsMs) : Instant.now();
-                String note = item.path("note").asText(null);
-                String eventId = "BINANCE:" + uniqueId;
-                results.add(new IncomingUsdtTx(eventId, uniqueId, UsdtNetwork.BINANCE, amount, ts, note));
+                endTimeMs = oldestTsInPage - 1L;
             }
-            return new BinanceScanResult(results, maxSeenTs > 0L ? maxSeenTs : null);
+
+            List<IncomingUsdtTx> sorted = new ArrayList<>(deduped.values());
+            sorted.sort(Comparator.comparing(IncomingUsdtTx::timestamp));
+            return new BinanceScanResult(sorted, maxSeenTs > 0L ? maxSeenTs : null);
         } catch (Exception e) {
-            log.warn("Lỗi quét lịch sử Binance Pay: {}", e.getMessage());
+            log.warn("Lỗi quét lịch sử Binance Pay (giữ nguyên checkpoint): {}", e.getMessage());
             return new BinanceScanResult(List.of(), null);
         }
+    }
+
+    private long resolveStartTime(Long checkpointTsMs, Instant earliestCreatedAt) {
+        if (checkpointTsMs != null && checkpointTsMs > 60_000L) {
+            return checkpointTsMs - 60_000L;
+        }
+        if (earliestCreatedAt != null) {
+            return Math.max(0L, earliestCreatedAt.toEpochMilli() - 180_000L);
+        }
+        return Math.max(0L, System.currentTimeMillis() - INITIAL_BOOTSTRAP_LOOKBACK_MS);
     }
 
     private void verifyApiKeySafetyCached(String apiKey, String apiSecret) throws Exception {
@@ -175,7 +203,7 @@ public class BinancePayScanner {
             boolean ipRestricted = restrictions != null && restrictions.path("ipRestrict").asBoolean(false);
             String ipNote = ipRestricted ? "IP Whitelist: BẬT" : "IP Whitelist: CHƯA BẬT (chỉ cho phép ở môi trường Dev)";
 
-            JsonNode data = fetchPayTransactionsWithRetry(cleanKey, cleanSecret, 5, null);
+            JsonNode data = fetchPayTransactionsWithRetry(cleanKey, cleanSecret, 5, null, null);
             int count = (data != null && data.isArray()) ? data.size() : 0;
             return "Kết nối Binance Pay thành công (" + ipNote + ", Read-Only OK, đọc được "
                     + count + " giao dịch gần nhất, Pay ID: " + payId.trim() + ")";
@@ -215,9 +243,15 @@ public class BinancePayScanner {
         }
     }
 
-    private JsonNode fetchPayTransactionsWithRetry(String apiKey, String apiSecret, int limit, Long startTimeMs) throws Exception {
-        String params = "limit=" + limit + (startTimeMs != null && startTimeMs > 0L ? "&startTime=" + startTimeMs : "");
-        JsonNode root = callSignedGetWithRetry(apiKey, apiSecret, "/sapi/v1/pay/transactions", params);
+    private JsonNode fetchPayTransactionsWithRetry(String apiKey, String apiSecret, int limit, Long startTimeMs, Long endTimeMs) throws Exception {
+        StringBuilder params = new StringBuilder("limit=").append(limit);
+        if (startTimeMs != null && startTimeMs > 0L) {
+            params.append("&startTime=").append(startTimeMs);
+        }
+        if (endTimeMs != null && endTimeMs > 0L) {
+            params.append("&endTime=").append(endTimeMs);
+        }
+        JsonNode root = callSignedGetWithRetry(apiKey, apiSecret, "/sapi/v1/pay/transactions", params.toString());
         if (root.has("success") && !root.get("success").asBoolean(true)) {
             throw new IllegalStateException(root.path("message").asText("Binance trả về success=false"));
         }

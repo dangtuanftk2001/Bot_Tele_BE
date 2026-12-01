@@ -47,7 +47,7 @@ public class UsdtPaymentConfig {
 
     @Builder.Default
     @Column(name = "bep20_rpc_url", length = 500)
-    private String bep20RpcUrl = "https://1rpc.io/bnb";
+    private String bep20RpcUrl = "https://bsc-rpc.publicnode.com";
 
     @Builder.Default
     @Column(name = "trc20_enabled", nullable = false)

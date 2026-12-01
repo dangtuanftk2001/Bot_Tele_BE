@@ -4,10 +4,12 @@ import com.botshop.bot.BotMessageSender;
 import com.botshop.common.exception.BusinessException;
 import com.botshop.common.security.SensitiveActionRateLimiter;
 import com.botshop.crypto.dto.UsdtConfigDtos.UsdtConfigSaveRequest;
+import com.botshop.crypto.entity.UsdtIncomingTx;
 import com.botshop.crypto.entity.UsdtPaymentConfig;
 import com.botshop.crypto.entity.UsdtPaymentRequest;
 import com.botshop.crypto.model.IncomingUsdtTx;
 import com.botshop.crypto.model.UsdtNetwork;
+import com.botshop.crypto.repository.UsdtIncomingTxRepository;
 import com.botshop.crypto.repository.UsdtPaymentConfigRepository;
 import com.botshop.crypto.repository.UsdtPaymentRequestRepository;
 import com.botshop.crypto.scanner.Bep20UsdtScanner;
@@ -122,10 +124,8 @@ class UsdtPaymentIntegrationTest {
     }
 
     @Test
-    void schedulerRoutesAmbiguousTwoCustomerMatchToManualReviewWithoutAutoCredit() {
-        Bep20UsdtScanner bep20 = mock(Bep20UsdtScanner.class);
-        Trc20UsdtScanner trc20 = mock(Trc20UsdtScanner.class);
-        BinancePayScanner binance = mock(BinancePayScanner.class);
+    void workerRoutesAmbiguousTwoCustomerMatchToManualReviewWithoutAutoCredit() {
+        UsdtIncomingTxRepository inboxRepo = mock(UsdtIncomingTxRepository.class);
         UsdtPaymentService spySvc = spy(paymentService);
 
         UsdtPaymentRequest customer1Expired = UsdtPaymentRequest.builder()
@@ -151,30 +151,34 @@ class UsdtPaymentIntegrationTest {
                 .createdAt(LocalDateTime.now().minusMinutes(2))
                 .build();
 
-        when(requestRepo.findByStatusOrderByCreatedAtAsc("PENDING")).thenReturn(List.of(customer2Pending));
-        when(requestRepo.findByStatusAndExpiresAtAfterOrderByCreatedAtAsc(eq("EXPIRED"), any())).thenReturn(List.of(customer1Expired));
-        when(requestRepo.findByStatusAndExpiresAtAfterOrderByCreatedAtAsc(eq("MANUALLY_CONFIRMED"), any())).thenReturn(List.of());
-        when(bep20.scanIncomingTransfers(any(), any())).thenReturn(new Bep20UsdtScanner.Bep20ScanResult(
-                List.of(new IncomingUsdtTx("BEP20:0xambig:0", "0xambig", UsdtNetwork.BEP20, new BigDecimal("1.0042"), Instant.now(), null)),
-                12345L
-        ));
+        UsdtIncomingTx inbox = UsdtIncomingTx.builder()
+                .id(501L)
+                .eventId("BEP20:0xambig:0")
+                .rawTxHash("0xambig")
+                .network("BEP20")
+                .amountUsdt(new BigDecimal("1.0042"))
+                .txTimestamp(LocalDateTime.now())
+                .status("NEW")
+                .build();
 
-        UsdtPaymentPollingScheduler scheduler = new UsdtPaymentPollingScheduler(
-                requestRepo, spySvc, configService, bep20, trc20, binance);
-        scheduler.pollPendingUsdtPayments();
+        when(inboxRepo.findClaimableForUpdate(any(), any())).thenReturn(List.of(inbox)).thenReturn(List.of());
+        when(inboxRepo.findByIdForUpdate(501L)).thenReturn(Optional.of(inbox));
+        when(requestRepo.findMatchCandidatesForNetwork(eq("BEP20"), anyCollection(), any(), any()))
+                .thenReturn(List.of(customer1Expired, customer2Pending));
 
-        // Must NOT settle/credit either customer! Must route to manual review + save checkpoint!
+        UsdtInboxMatchingWorker worker = new UsdtInboxMatchingWorker(inboxRepo, requestRepo, spySvc, null);
+        worker.processPendingInbox();
+
+        // Must NOT settle/credit either customer! Must route to manual review!
         verify(spySvc, never()).settleMatchedTransaction(anyLong(), any(), any());
+        assertEquals("REVIEW_REQUIRED", inbox.getStatus());
         verify(webhookEventRepo).saveAndFlush(argThat((PaymentWebhookEvent ev) ->
                 "REVIEW_REQUIRED".equals(ev.getStatus()) && "AMBIGUOUS_USDT_OWNER".equals(ev.getErrorCode())));
-        verify(configService).updateScanCheckpoint(UsdtNetwork.BEP20, 12345L);
     }
 
     @Test
-    void schedulerRoutesUnmatchedWrongDecimalTransferToManualReview() {
-        Bep20UsdtScanner bep20 = mock(Bep20UsdtScanner.class);
-        Trc20UsdtScanner trc20 = mock(Trc20UsdtScanner.class);
-        BinancePayScanner binance = mock(BinancePayScanner.class);
+    void workerRoutesUnmatchedWrongDecimalTransferToManualReview() {
+        UsdtIncomingTxRepository inboxRepo = mock(UsdtIncomingTxRepository.class);
         UsdtPaymentService spySvc = spy(paymentService);
 
         UsdtPaymentRequest pendingReq = UsdtPaymentRequest.builder()
@@ -189,19 +193,26 @@ class UsdtPaymentIntegrationTest {
                 .createdAt(LocalDateTime.now().minusMinutes(3))
                 .build();
 
-        when(requestRepo.findByStatusOrderByCreatedAtAsc("PENDING")).thenReturn(List.of(pendingReq));
-        when(requestRepo.findByStatusAndExpiresAtAfterOrderByCreatedAtAsc(anyString(), any())).thenReturn(List.of());
-        // Customer sent 5.0000 USDT forgetting the .0042 suffix!
-        when(bep20.scanIncomingTransfers(any(), any())).thenReturn(new Bep20UsdtScanner.Bep20ScanResult(
-                List.of(new IncomingUsdtTx("BEP20:0xround:0", "0xround", UsdtNetwork.BEP20, new BigDecimal("5.0000"), Instant.now(), null)),
-                12399L
-        ));
+        UsdtIncomingTx inbox = UsdtIncomingTx.builder()
+                .id(502L)
+                .eventId("BEP20:0xround:0")
+                .rawTxHash("0xround")
+                .network("BEP20")
+                .amountUsdt(new BigDecimal("5.0000"))
+                .txTimestamp(LocalDateTime.now())
+                .status("NEW")
+                .build();
 
-        UsdtPaymentPollingScheduler scheduler = new UsdtPaymentPollingScheduler(
-                requestRepo, spySvc, configService, bep20, trc20, binance);
-        scheduler.pollPendingUsdtPayments();
+        when(inboxRepo.findClaimableForUpdate(any(), any())).thenReturn(List.of(inbox)).thenReturn(List.of());
+        when(inboxRepo.findByIdForUpdate(502L)).thenReturn(Optional.of(inbox));
+        when(requestRepo.findMatchCandidatesForNetwork(eq("BEP20"), anyCollection(), any(), any()))
+                .thenReturn(List.of(pendingReq));
+
+        UsdtInboxMatchingWorker worker = new UsdtInboxMatchingWorker(inboxRepo, requestRepo, spySvc, null);
+        worker.processPendingInbox();
 
         verify(spySvc, never()).settleMatchedTransaction(anyLong(), any(), any());
+        assertEquals("REVIEW_REQUIRED", inbox.getStatus());
         verify(webhookEventRepo).saveAndFlush(argThat((PaymentWebhookEvent ev) ->
                 "REVIEW_REQUIRED".equals(ev.getStatus()) && "UNMATCHED_USDT_TRANSFER".equals(ev.getErrorCode())));
     }

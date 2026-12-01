@@ -53,7 +53,7 @@ public class UsdtPaymentRequest {
     @Column(name = "expected_usdt_amount", nullable = false, precision = 19, scale = 4)
     private BigDecimal expectedUsdtAmount;
 
-    @Column(name = "received_usdt_amount", precision = 19, scale = 6)
+    @Column(name = "received_usdt_amount", precision = 36, scale = 18)
     private BigDecimal receivedUsdtAmount;
 
     /** PENDING | PAID | EXPIRED | CANCELLED | UNDERPAID | LATE_CREDITED | MANUALLY_CONFIRMED | REVIEW_REQUIRED */

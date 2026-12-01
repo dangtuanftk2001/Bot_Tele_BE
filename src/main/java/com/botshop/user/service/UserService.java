@@ -35,6 +35,9 @@ public class UserService {
     private final com.botshop.account.repository.AccountImportLogRepository accountImportLogRepository;
     private final com.botshop.notification.repository.UserNotificationReadRepository userNotificationReadRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.botshop.auth.service.RefreshSessionService refreshSessionService;
+
     public UserService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
@@ -244,6 +247,9 @@ public class UserService {
 
         if (securityChanged) {
             user.bumpTokenVersion();
+            if (refreshSessionService != null) {
+                refreshSessionService.revokeAllForUser(user.getId());
+            }
         }
 
         return mapToDTO(userRepository.save(user));
@@ -286,6 +292,9 @@ public class UserService {
         targetUser.setDeletedAt(LocalDateTime.now());
         targetUser.setUsername(oldUsername + "_DEL_" + System.currentTimeMillis());
         userRepository.save(targetUser);
+        if (refreshSessionService != null) {
+            refreshSessionService.revokeAllForUser(targetUser.getId());
+        }
 
         log.info("Tài khoản [{}] (ID: {}) đã được chuyển vào Thùng rác", oldUsername, id);
     }
@@ -373,6 +382,9 @@ public class UserService {
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         user.bumpTokenVersion();
         userRepository.save(user);
+        if (refreshSessionService != null) {
+            refreshSessionService.revokeAllForUser(user.getId());
+        }
     }
 
     private UserDTO mapToDTO(User user) {

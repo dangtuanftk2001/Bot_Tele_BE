@@ -70,6 +70,8 @@ class SecurityHardeningRegressionTest {
                 "JWT MUST NOT be read from URL query parameters");
 
         String appYml = Files.readString(Path.of("src/main/resources/application.yml"));
+        assertTrue(appYml.contains("driver-class-name: com.mysql.cj.jdbc.Driver"),
+                "MySQL driver class name must be com.mysql.cj.jdbc.Driver");
         assertTrue(appYml.contains("on-profile: prod | production"),
                 "Production profile rules must live in tracked application.yml");
         assertTrue(appYml.contains("useSSL=true&requireSSL=true"),

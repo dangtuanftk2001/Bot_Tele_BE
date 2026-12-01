@@ -39,7 +39,11 @@ public class BinancePayScanner {
     private static final long INITIAL_BOOTSTRAP_LOOKBACK_MS = 15 * 60 * 1000L;
     private static final long PERMISSION_CHECK_CACHE_TTL_MS = 10 * 60 * 1000L; // 10 phút
 
-    public record BinanceScanResult(List<IncomingUsdtTx> transfers, Long maxTimestampMs) {}
+    public record BinanceScanResult(List<IncomingUsdtTx> transfers, Long maxTimestampMs, boolean success) {
+        public BinanceScanResult(List<IncomingUsdtTx> transfers, Long maxTimestampMs) {
+            this(transfers, maxTimestampMs, maxTimestampMs != null);
+        }
+    }
 
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
@@ -157,10 +161,10 @@ public class BinancePayScanner {
 
             List<IncomingUsdtTx> sorted = new ArrayList<>(deduped.values());
             sorted.sort(Comparator.comparing(IncomingUsdtTx::timestamp));
-            return new BinanceScanResult(sorted, maxSeenTs > 0L ? maxSeenTs : null);
+            return new BinanceScanResult(sorted, maxSeenTs > 0L ? maxSeenTs : null, true);
         } catch (Exception e) {
             log.warn("Lỗi quét lịch sử Binance Pay (giữ nguyên checkpoint): {}", e.getMessage());
-            return new BinanceScanResult(List.of(), null);
+            return new BinanceScanResult(List.of(), null, false);
         }
     }
 

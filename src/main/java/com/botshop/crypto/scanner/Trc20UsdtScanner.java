@@ -38,7 +38,11 @@ public class Trc20UsdtScanner {
     private static final int DEFAULT_PAGE_LIMIT = 100;
     private static final long INITIAL_BOOTSTRAP_LOOKBACK_MS = 15 * 60 * 1000L;
 
-    public record Trc20ScanResult(List<IncomingUsdtTx> transfers, Long maxTimestampMs) {}
+    public record Trc20ScanResult(List<IncomingUsdtTx> transfers, Long maxTimestampMs, boolean success) {
+        public Trc20ScanResult(List<IncomingUsdtTx> transfers, Long maxTimestampMs) {
+            this(transfers, maxTimestampMs, maxTimestampMs != null);
+        }
+    }
 
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
@@ -99,7 +103,7 @@ public class Trc20UsdtScanner {
             }
 
             if (rawItems.isEmpty()) {
-                return new Trc20ScanResult(List.of(), config.getTrc20LastScannedTs());
+                return new Trc20ScanResult(List.of(), config.getTrc20LastScannedTs(), true);
             }
 
             Map<String, IncomingUsdtTx> deduped = new LinkedHashMap<>();
@@ -150,10 +154,10 @@ public class Trc20UsdtScanner {
                 Instant ts = Instant.ofEpochMilli(blockTs);
                 deduped.putIfAbsent(eventId, new IncomingUsdtTx(eventId, txId, UsdtNetwork.TRC20, amount, ts, null, null));
             }
-            return new Trc20ScanResult(new ArrayList<>(deduped.values()), maxSeenTs > 0L ? maxSeenTs : null);
+            return new Trc20ScanResult(new ArrayList<>(deduped.values()), maxSeenTs > 0L ? maxSeenTs : null, true);
         } catch (Exception e) {
             log.warn("Lỗi quét USDT TRC20 (TronGrid, giữ nguyên checkpoint): {}", e.getMessage());
-            return new Trc20ScanResult(List.of(), null);
+            return new Trc20ScanResult(List.of(), null, false);
         }
     }
 

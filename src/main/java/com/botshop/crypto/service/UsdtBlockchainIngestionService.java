@@ -23,7 +23,7 @@ import java.time.ZoneId;
 import java.util.List;
 
 /**
- * Giai đoạn 1 (Ingestion): Quét blockchain/sàn cho mọi cổng USDT đang bật — KHÔNG phụ thuộc việc có đơn PENDING hay không.
+ * Giai đoạn 1 (Ingestion): Quét blockchain/sàn cho từng cổng USDT đang bật.
  * Đảm bảo Inbox-Before-Checkpoint trong CÙNG MỘT transaction database:
  * - Mọi giao dịch đọc được phải lưu bền vững vào `usdt_incoming_tx_inbox` thành công.
  * - Sau đó mới cập nhật checkpoint (`last_scanned_block` / `last_scanned_ts`).
@@ -32,6 +32,8 @@ import java.util.List;
 @Slf4j
 @Service
 public class UsdtBlockchainIngestionService {
+
+    public record NetworkIngestionOutcome(boolean ready, boolean success, int insertedCount) {}
 
     private final UsdtPaymentConfigRepository configRepository;
     private final UsdtIncomingTxRepository inboxRepository;
@@ -60,35 +62,74 @@ public class UsdtBlockchainIngestionService {
         this.transactionTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
     }
 
+    public UsdtPaymentConfig loadConfig() {
+        return configRepository.findFirstByOrderByIdAsc().orElse(null);
+    }
+
     public int ingestEnabledNetworks() {
-        UsdtPaymentConfig config = configRepository.findFirstByOrderByIdAsc().orElse(null);
+        UsdtPaymentConfig config = loadConfig();
         if (config == null || !Boolean.TRUE.equals(config.getIsEnabled())) {
             return 0;
         }
 
         int totalInserted = 0;
-        if (config.isBep20Ready()) {
-            Instant earliestHint = findEarliestPendingCreatedAt(UsdtNetwork.BEP20);
-            Bep20UsdtScanner.Bep20ScanResult res = bep20Scanner.scanIncomingTransfers(config, earliestHint);
-            if (res.lastSafeBlock() != null) {
-                totalInserted += persistBatchAndAdvanceCheckpoint(UsdtNetwork.BEP20, res.transfers(), res.lastSafeBlock());
-            }
-        }
-        if (config.isTrc20Ready()) {
-            Instant earliestHint = findEarliestPendingCreatedAt(UsdtNetwork.TRC20);
-            Trc20UsdtScanner.Trc20ScanResult res = trc20Scanner.scanIncomingTransfers(config, earliestHint);
-            if (res.maxTimestampMs() != null) {
-                totalInserted += persistBatchAndAdvanceCheckpoint(UsdtNetwork.TRC20, res.transfers(), res.maxTimestampMs());
-            }
-        }
-        if (config.isBinanceReady()) {
-            Instant earliestHint = findEarliestPendingCreatedAt(UsdtNetwork.BINANCE);
-            BinancePayScanner.BinanceScanResult res = binanceScanner.scanIncomingTransfers(config, earliestHint);
-            if (res.maxTimestampMs() != null) {
-                totalInserted += persistBatchAndAdvanceCheckpoint(UsdtNetwork.BINANCE, res.transfers(), res.maxTimestampMs());
+        for (UsdtNetwork network : UsdtNetwork.values()) {
+            if (isNetworkReady(config, network)) {
+                Instant earliestHint = findEarliestPendingCreatedAt(network);
+                totalInserted += ingestNetwork(config, network, earliestHint).insertedCount();
             }
         }
         return totalInserted;
+    }
+
+    public NetworkIngestionOutcome ingestNetwork(UsdtPaymentConfig config, UsdtNetwork network, Instant earliestHint) {
+        if (config == null || !Boolean.TRUE.equals(config.getIsEnabled()) || network == null || !isNetworkReady(config, network)) {
+            return new NetworkIngestionOutcome(false, true, 0);
+        }
+
+        return switch (network) {
+            case BEP20 -> {
+                Bep20UsdtScanner.Bep20ScanResult res = bep20Scanner.scanIncomingTransfers(config, earliestHint);
+                if (!res.success() && res.lastSafeBlock() == null) {
+                    yield new NetworkIngestionOutcome(true, false, 0);
+                }
+                int inserted = (res.lastSafeBlock() != null || !res.transfers().isEmpty())
+                        ? persistBatchAndAdvanceCheckpoint(UsdtNetwork.BEP20, res.transfers(), res.lastSafeBlock())
+                        : 0;
+                yield new NetworkIngestionOutcome(true, res.success() || res.lastSafeBlock() != null, inserted);
+            }
+            case TRC20 -> {
+                Trc20UsdtScanner.Trc20ScanResult res = trc20Scanner.scanIncomingTransfers(config, earliestHint);
+                if (!res.success() && res.maxTimestampMs() == null) {
+                    yield new NetworkIngestionOutcome(true, false, 0);
+                }
+                int inserted = (res.maxTimestampMs() != null || !res.transfers().isEmpty())
+                        ? persistBatchAndAdvanceCheckpoint(UsdtNetwork.TRC20, res.transfers(), res.maxTimestampMs())
+                        : 0;
+                yield new NetworkIngestionOutcome(true, res.success() || res.maxTimestampMs() != null, inserted);
+            }
+            case BINANCE -> {
+                BinancePayScanner.BinanceScanResult res = binanceScanner.scanIncomingTransfers(config, earliestHint);
+                if (!res.success() && res.maxTimestampMs() == null) {
+                    yield new NetworkIngestionOutcome(true, false, 0);
+                }
+                int inserted = (res.maxTimestampMs() != null || !res.transfers().isEmpty())
+                        ? persistBatchAndAdvanceCheckpoint(UsdtNetwork.BINANCE, res.transfers(), res.maxTimestampMs())
+                        : 0;
+                yield new NetworkIngestionOutcome(true, res.success() || res.maxTimestampMs() != null, inserted);
+            }
+        };
+    }
+
+    public static boolean isNetworkReady(UsdtPaymentConfig config, UsdtNetwork network) {
+        if (config == null || !Boolean.TRUE.equals(config.getIsEnabled()) || network == null) {
+            return false;
+        }
+        return switch (network) {
+            case BEP20 -> config.isBep20Ready();
+            case TRC20 -> config.isTrc20Ready();
+            case BINANCE -> config.isBinanceReady();
+        };
     }
 
     /**

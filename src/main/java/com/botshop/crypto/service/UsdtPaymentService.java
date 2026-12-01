@@ -71,6 +71,10 @@ public class UsdtPaymentService {
     @Autowired(required = false)
     private BotLocaleService localeService;
 
+    @Autowired(required = false)
+    @Lazy
+    private UsdtPaymentPollingScheduler pollingScheduler;
+
     public UsdtPaymentService(
             UsdtPaymentConfigService configService,
             UsdtPaymentRequestRepository requestRepository,
@@ -146,7 +150,7 @@ public class UsdtPaymentService {
         BigDecimal vndAmount = baseUsdt.multiply(rate).setScale(0, RoundingMode.DOWN);
         int timeoutMin = resolveTimeoutMinutes(cfg);
 
-        return insertWithUniqueAmountRetry(network, baseUsdt, uniqueUsdt -> {
+        UsdtPaymentRequest created = insertWithUniqueAmountRetry(network, baseUsdt, uniqueUsdt -> {
             long pendingDeposits = requestRepository.countByCustomerTelegramIdAndStatusAndPurpose(chatId, "PENDING", PURPOSE_DEPOSIT);
             if (pendingDeposits >= MAX_PENDING_DEPOSITS_PER_CUSTOMER) {
                 throw new BusinessException("Bạn đang có " + pendingDeposits + " yêu cầu nạp USDT đang chờ thanh toán. Vui lòng hoàn tất hoặc hủy bớt trước khi tạo mới.");
@@ -166,6 +170,8 @@ public class UsdtPaymentService {
                     .build();
             return requestRepository.saveAndFlush(req);
         });
+        notifyNewPendingRequestAfterCommit(network);
+        return created;
     }
 
     public UsdtPaymentRequest createOrderPaymentRequest(long chatId, OrderTable order, UsdtNetwork network) {
@@ -181,7 +187,7 @@ public class UsdtPaymentService {
         int timeoutMin = resolveTimeoutMinutes(cfg);
         final BigDecimal finalBaseUsdt = baseUsdt;
 
-        return insertWithUniqueAmountRetry(network, finalBaseUsdt, uniqueUsdt -> {
+        UsdtPaymentRequest created = insertWithUniqueAmountRetry(network, finalBaseUsdt, uniqueUsdt -> {
             UsdtPaymentRequest req = UsdtPaymentRequest.builder()
                     .requestCode("USDT_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT))
                     .purpose(PURPOSE_ORDER)
@@ -198,6 +204,8 @@ public class UsdtPaymentService {
                     .build();
             return requestRepository.saveAndFlush(req);
         });
+        notifyNewPendingRequestAfterCommit(network);
+        return created;
     }
 
     private UsdtPaymentRequest insertWithUniqueAmountRetry(
@@ -836,6 +844,12 @@ public class UsdtPaymentService {
     private static String truncateHash(String txHash) {
         if (txHash == null) return "";
         return txHash.length() > 16 ? txHash.substring(0, 10) + "..." + txHash.substring(txHash.length() - 6) : txHash;
+    }
+
+    private void notifyNewPendingRequestAfterCommit(UsdtNetwork network) {
+        if (pollingScheduler != null && network != null) {
+            afterCommit(() -> pollingScheduler.onNewPendingRequest(network));
+        }
     }
 
     private static void afterCommit(Runnable action) {

@@ -40,6 +40,22 @@ public interface UsdtPaymentRequestRepository extends JpaRepository<UsdtPaymentR
 
     List<UsdtPaymentRequest> findByStatusAndExpiresAtBefore(String status, LocalDateTime now);
 
+    /**
+     * Tổng hợp nhu cầu quét theo từng mạng trong duy nhất 1 câu truy vấn DB:
+     * row = [network, pendingCount, recentExpiredWithoutTxCount, earliestPendingCreatedAt].
+     */
+    @Query("""
+            SELECT r.network,
+                   SUM(CASE WHEN r.status = 'PENDING' THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN r.status = 'EXPIRED' AND r.expiresAt >= :recoveryCutoff AND (r.txHash IS NULL OR r.txHash = '') THEN 1 ELSE 0 END),
+                   MIN(CASE WHEN r.status = 'PENDING' THEN r.createdAt ELSE null END)
+            FROM UsdtPaymentRequest r
+            WHERE r.status = 'PENDING'
+               OR (r.status = 'EXPIRED' AND r.expiresAt >= :recoveryCutoff AND (r.txHash IS NULL OR r.txHash = ''))
+            GROUP BY r.network
+            """)
+    List<Object[]> summarizeNetworkPollingDemand(@Param("recoveryCutoff") LocalDateTime recoveryCutoff);
+
     List<UsdtPaymentRequest> findByStatusAndExpiresAtAfterOrderByCreatedAtAsc(String status, LocalDateTime cutoff);
 
     List<UsdtPaymentRequest> findByNetworkAndStatusInAndCreatedAtAfter(String network, List<String> statuses, LocalDateTime cutoff);

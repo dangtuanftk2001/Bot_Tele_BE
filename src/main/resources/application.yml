@@ -71,6 +71,10 @@ app:
     encryption-key: ${ENCRYPTION_KEY:}
   usdt:
     poll-interval-ms: ${APP_USDT_POLL_INTERVAL_MS:25000}
+    active-interval-ms: ${APP_USDT_ACTIVE_INTERVAL_MS:25000}
+    recovery-interval-ms: ${APP_USDT_RECOVERY_INTERVAL_MS:60000}
+    idle-interval-ms: ${APP_USDT_IDLE_INTERVAL_MS:300000}
+    recovery-window-minutes: ${APP_USDT_RECOVERY_WINDOW_MINUTES:15}
     bep20-fallback-rpcs: ${APP_USDT_BEP20_FALLBACK_RPCS:}
   cors:
     # Giới hạn mặc định localhost cho Dev; Production bắt buộc đặt CORS_ALLOWED_ORIGINS=https://<domain-fe-admin>

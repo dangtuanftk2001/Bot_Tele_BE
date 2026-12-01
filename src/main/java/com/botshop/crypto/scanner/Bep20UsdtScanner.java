@@ -75,7 +75,11 @@ public class Bep20UsdtScanner {
         UNCONFIRMED_OR_MISSING
     }
 
-    public record Bep20ScanResult(List<IncomingUsdtTx> transfers, Long lastSafeBlock) {}
+    public record Bep20ScanResult(List<IncomingUsdtTx> transfers, Long lastSafeBlock, boolean success) {
+        public Bep20ScanResult(List<IncomingUsdtTx> transfers, Long lastSafeBlock) {
+            this(transfers, lastSafeBlock, lastSafeBlock != null);
+        }
+    }
 
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
@@ -256,7 +260,7 @@ public class Bep20UsdtScanner {
                         .filter(tx -> tx.blockNumber() == null || tx.blockNumber() <= effectiveCheckpoint)
                         .toList();
                 Long returnedCheckpoint = effectiveCheckpoint >= startBlock ? effectiveCheckpoint : null;
-                return new Bep20ScanResult(safeTransfers, returnedCheckpoint);
+                return new Bep20ScanResult(safeTransfers, returnedCheckpoint, true);
             } catch (Exception e) {
                 lastError = e;
                 log.debug("BEP20 RPC {} thất bại, chuyển node dự phòng: {}", rpcUrl, e.getMessage());
@@ -265,7 +269,7 @@ public class Bep20UsdtScanner {
         if (lastError != null) {
             log.warn("Không thể quét BEP20 trên tất cả RPC node (giữ nguyên checkpoint): {}", lastError.getMessage());
         }
-        return new Bep20ScanResult(List.of(), null);
+        return new Bep20ScanResult(List.of(), null, false);
     }
 
     private long resolveStartBlock(long safeToBlock, Long checkpointBlock, Instant earliestPendingCreatedAt) {

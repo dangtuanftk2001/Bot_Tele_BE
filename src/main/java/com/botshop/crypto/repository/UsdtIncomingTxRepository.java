@@ -18,6 +18,8 @@ public interface UsdtIncomingTxRepository extends JpaRepository<UsdtIncomingTx, 
 
     boolean existsByEventId(String eventId);
 
+    boolean existsByStatusIn(java.util.Collection<String> statuses);
+
     Optional<UsdtIncomingTx> findByEventId(String eventId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

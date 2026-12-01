@@ -61,6 +61,13 @@ public class UsdtBotHandler {
     private final NotificationService notificationService;
     private final SupplierSyncService supplierSyncService;
 
+    @Autowired(required = false)
+    private com.botshop.bot.i18n.BotLocaleService localeService;
+
+    private boolean isEn(long chatId) {
+        return localeService != null && localeService.isEnglish(chatId);
+    }
+
     @Autowired
     public UsdtBotHandler(
             UsdtPaymentService usdtPaymentService,
@@ -101,10 +108,13 @@ public class UsdtBotHandler {
      * Màn hình chọn cổng nạp USDT (giống ảnh mẫu: Pay with BEP20 / Pay with TRON(TRX) / Pay with Binance).
      */
     public void sendDepositUsdtNetworkMenu(AbsSender sender, long chatId, Long editMessageId) {
+        boolean en = isEn(chatId);
         UsdtPaymentConfig cfg = usdtPaymentService.getActiveConfig();
         List<UsdtNetwork> networks = usdtPaymentService.getAvailableNetworks();
         if (networks.isEmpty()) {
-            messageSender.sendMessageToUser(sender, chatId, "⚠️ Thanh toán USDT hiện đang tạm tắt.");
+            messageSender.sendMessageToUser(sender, chatId, en
+                    ? "⚠️ USDT payments are currently disabled."
+                    : "⚠️ Thanh toán USDT hiện đang tạm tắt.");
             return;
         }
 
@@ -115,17 +125,21 @@ public class UsdtBotHandler {
                 : new BigDecimal("25500");
         BigDecimal approxUsdt = balanceVnd.divide(rate, 2, RoundingMode.DOWN);
 
-        String text = "💵 **NẠP USDT VÀO VÍ**\n\n"
-                + "💰 Số dư hiện tại: **" + String.format("%,d", balanceVnd.longValue()) + "đ** _(~" + approxUsdt.toPlainString() + " USDT)_\n"
-                + "💱 Tỷ giá quy đổi: **1 USDT = " + String.format("%,d", rate.longValue()) + "đ**\n\n"
-                + "Chọn phương thức thanh toán:";
+        String text = en
+                ? "💵 **DEPOSIT USDT TO WALLET**\n\n"
+                        + "💰 USDT Balance: **" + approxUsdt.toPlainString() + " USDT**\n\n"
+                        + "Choose a payment method:"
+                : "💵 **NẠP USDT VÀO VÍ**\n\n"
+                        + "💰 Số dư hiện tại: **" + String.format("%,d", balanceVnd.longValue()) + "đ** _(~" + approxUsdt.toPlainString() + " USDT)_\n"
+                        + "💱 Tỷ giá quy đổi: **1 USDT = " + String.format("%,d", rate.longValue()) + "đ**\n\n"
+                        + "Chọn phương thức thanh toán:";
 
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rows = new ArrayList<>();
         for (UsdtNetwork net : networks) {
             rows.add(List.of(buildNetworkButton(net, USDT_DEP_NET_PREFIX + net.getCode())));
         }
-        rows.add(List.of(MenuBuilder.emojiButton("Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
+        rows.add(List.of(MenuBuilder.emojiButton(en ? "Cancel" : "Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
         markup.setKeyboard(rows);
 
         if (editMessageId != null) {
@@ -136,10 +150,11 @@ public class UsdtBotHandler {
     }
 
     public void handleDepositNetworkSelected(AbsSender sender, long chatId, long messageId, String callData) {
+        boolean en = isEn(chatId);
         String code = callData.substring(USDT_DEP_NET_PREFIX.length());
         UsdtNetwork network = UsdtNetwork.fromCode(code);
         if (network == null) {
-            messageSender.sendMessageToUser(sender, chatId, "❌ Mạng thanh toán không hợp lệ.");
+            messageSender.sendMessageToUser(sender, chatId, en ? "❌ Invalid payment network." : "❌ Mạng thanh toán không hợp lệ.");
             return;
         }
 
@@ -152,10 +167,14 @@ public class UsdtBotHandler {
         session.setUsdtDepositNetwork(network.getCode());
         sessionService.updateSession(chatId, session);
 
-        String text = "💵 **NẠP USDT — " + network.getButtonLabel().toUpperCase() + "**\n\n"
-                + "💱 Tỷ giá: **1 USDT = " + String.format("%,d", rate.longValue()) + "đ**\n"
-                + "🔹 Tối thiểu: **" + minUsdt.stripTrailingZeros().toPlainString() + " USDT**\n\n"
-                + "👉 Chọn nhanh mức nạp bên dưới hoặc **nhập số USDT** bạn muốn nạp _(VD: `5` hoặc `12.5`)_:";
+        String text = en
+                ? "💵 **DEPOSIT USDT — " + network.getButtonLabel().toUpperCase() + "**\n\n"
+                        + "🔹 Minimum deposit: **" + minUsdt.stripTrailingZeros().toPlainString() + " USDT**\n\n"
+                        + "👉 Choose an amount below or **type the USDT amount** you want to deposit _(e.g. `5` or `12.5`)_:"
+                : "💵 **NẠP USDT — " + network.getButtonLabel().toUpperCase() + "**\n\n"
+                        + "💱 Tỷ giá: **1 USDT = " + String.format("%,d", rate.longValue()) + "đ**\n"
+                        + "🔹 Tối thiểu: **" + minUsdt.stripTrailingZeros().toPlainString() + " USDT**\n\n"
+                        + "👉 Chọn nhanh mức nạp bên dưới hoặc **nhập số USDT** bạn muốn nạp _(VD: `5` hoặc `12.5`)_:";
 
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rows = new ArrayList<>();
@@ -167,7 +186,7 @@ public class UsdtBotHandler {
                 plainButton("20 USDT", USDT_DEP_AMT_PREFIX + network.getCode() + ":20"),
                 plainButton("50 USDT", USDT_DEP_AMT_PREFIX + network.getCode() + ":50")
         ));
-        rows.add(List.of(MenuBuilder.emojiButton("Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
+        rows.add(List.of(MenuBuilder.emojiButton(en ? "Cancel" : "Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
         markup.setKeyboard(rows);
 
         messageSender.editMessage(sender, chatId, messageId, text, markup);
@@ -194,22 +213,29 @@ public class UsdtBotHandler {
     }
 
     public void handleDepositUsdtAmountInput(AbsSender sender, long chatId, String messageText, UserSession session, Update update) {
+        boolean en = isEn(chatId);
         UsdtNetwork network = UsdtNetwork.fromCode(session.getUsdtDepositNetwork());
         if (network == null) {
             sessionService.clearSession(chatId);
-            messageSender.sendMessageToUser(sender, chatId, "⚠️ Phiên nạp USDT đã hết hạn. Vui lòng chọn lại.");
+            messageSender.sendMessageToUser(sender, chatId, en
+                    ? "⚠️ Your USDT deposit session has expired. Please try again."
+                    : "⚠️ Phiên nạp USDT đã hết hạn. Vui lòng chọn lại.");
             return;
         }
         try {
             BigDecimal amount = new BigDecimal(messageText.trim().replace(",", "."));
             if (amount.signum() <= 0) {
-                messageSender.sendMessageToUser(sender, chatId, "Vui lòng nhập số USDT lớn hơn 0 (VD: 5 hoặc 10.5).");
+                messageSender.sendMessageToUser(sender, chatId, en
+                        ? "Please enter a USDT amount greater than 0 (e.g. 5 or 10.5)."
+                        : "Vui lòng nhập số USDT lớn hơn 0 (VD: 5 hoặc 10.5).");
                 return;
             }
             ensureCustomerExists(chatId, update);
             createAndSendDepositQr(sender, chatId, network, amount, null);
         } catch (NumberFormatException e) {
-            messageSender.sendMessageToUser(sender, chatId, "Vui lòng chỉ nhập số USDT hợp lệ (VD: 5 hoặc 10.5).");
+            messageSender.sendMessageToUser(sender, chatId, en
+                    ? "Please enter a valid number (e.g. 5 or 10.5)."
+                    : "Vui lòng chỉ nhập số USDT hợp lệ (VD: 5 hoặc 10.5).");
         } catch (Exception e) {
             messageSender.sendMessageToUser(sender, chatId, "❌ " + e.getMessage());
         }
@@ -219,17 +245,21 @@ public class UsdtBotHandler {
         UsdtPaymentRequest req = usdtPaymentService.createDepositRequest(chatId, network, usdtAmount);
         sessionService.clearSession(chatId);
 
+        boolean en = isEn(chatId);
         int timeoutMin = UsdtPaymentService.resolveTimeoutMinutes(usdtPaymentService.getActiveConfig());
         String htmlCaption = buildUsdtInvoiceHtml(
-                "Nạp tiền vào ví (+" + String.format("%,d", req.getVndAmount().longValue()) + "đ)",
+                en
+                        ? "Wallet Deposit (+" + req.getBaseUsdtAmount().stripTrailingZeros().toPlainString() + " USDT)"
+                        : "Nạp tiền vào ví (+" + String.format("%,d", req.getVndAmount().longValue()) + "đ)",
                 null,
                 req,
-                timeoutMin
+                timeoutMin,
+                en
         );
 
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
         markup.setKeyboard(List.of(List.of(
-                MenuBuilder.emojiButton("Hủy yêu cầu nạp", USDT_DEP_CANCEL_PREFIX + req.getRequestCode(), MenuBuilder.EMOJI_CANCEL)
+                MenuBuilder.emojiButton(en ? "Cancel Deposit" : "Hủy yêu cầu nạp", USDT_DEP_CANCEL_PREFIX + req.getRequestCode(), MenuBuilder.EMOJI_CANCEL)
         )));
 
         byte[] qrPng = qrGenerator.generatePng(req.getWalletAddress());
@@ -243,12 +273,19 @@ public class UsdtBotHandler {
     }
 
     public void handleCancelUsdtDeposit(AbsSender sender, long chatId, long messageId, String callData) {
+        boolean en = isEn(chatId);
         String reqCode = callData.substring(USDT_DEP_CANCEL_PREFIX.length());
         boolean cancelled = usdtPaymentService.cancelDepositRequest(reqCode, chatId);
         messageSender.deleteMessage(sender, chatId, (int) messageId);
-        messageSender.sendMessageToUser(sender, chatId, cancelled
-                ? "❌ Đã hủy yêu cầu nạp USDT `" + reqCode + "`."
-                : "ℹ️ Yêu cầu nạp USDT `" + reqCode + "` đã được xử lý hoặc hết hạn trước đó.");
+        if (en) {
+            messageSender.sendMessageToUser(sender, chatId, cancelled
+                    ? "❌ Cancelled USDT deposit request `" + reqCode + "`."
+                    : "ℹ️ USDT deposit request `" + reqCode + "` was already processed or expired.");
+        } else {
+            messageSender.sendMessageToUser(sender, chatId, cancelled
+                    ? "❌ Đã hủy yêu cầu nạp USDT `" + reqCode + "`."
+                    : "ℹ️ Yêu cầu nạp USDT `" + reqCode + "` đã được xử lý hoặc hết hạn trước đó.");
+        }
     }
 
     /**
@@ -273,17 +310,21 @@ public class UsdtBotHandler {
             return;
         }
 
+        boolean en = isEn(chatId);
         UsdtPaymentConfig cfg = usdtPaymentService.getActiveConfig();
-        String text = "💵 **THANH TOÁN ĐƠN HÀNG BẰNG USDT**\n\n"
-                + "💱 Tỷ giá quy đổi: **1 USDT = " + String.format("%,d", cfg.getExchangeRateVnd().longValue()) + "đ**\n\n"
-                + "Chọn phương thức thanh toán:";
+        String text = en
+                ? "💵 **PAY ORDER WITH USDT**\n\n"
+                        + "Choose a payment method:"
+                : "💵 **THANH TOÁN ĐƠN HÀNG BẰNG USDT**\n\n"
+                        + "💱 Tỷ giá quy đổi: **1 USDT = " + String.format("%,d", cfg.getExchangeRateVnd().longValue()) + "đ**\n\n"
+                        + "Chọn phương thức thanh toán:";
 
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rows = new ArrayList<>();
         for (UsdtNetwork net : networks) {
             rows.add(List.of(buildNetworkButton(net, PAY_USDT_PREFIX + net.getCode() + ":" + nonce)));
         }
-        rows.add(List.of(MenuBuilder.emojiButton("Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
+        rows.add(List.of(MenuBuilder.emojiButton(en ? "Cancel" : "Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
         markup.setKeyboard(rows);
 
         messageSender.editMessage(sender, chatId, messageId, text, markup);
@@ -312,9 +353,11 @@ public class UsdtBotHandler {
             return;
         }
 
+        boolean en = isEn(chatId);
         sessionService.untrackBrowseMessageIfMatches(chatId, messageId);
-        messageSender.editMessage(sender, chatId, messageId,
-                "⏳ Đang tạo mã QR thanh toán USDT (" + network.getCode() + "), vui lòng chờ trong giây lát...", null);
+        messageSender.editMessage(sender, chatId, messageId, en
+                ? "⏳ Generating USDT (" + network.getCode() + ") payment QR, please wait..."
+                : "⏳ Đang tạo mã QR thanh toán USDT (" + network.getCode() + "), vui lòng chờ trong giây lát...", null);
 
         Product product = productRepository.findById(session.getProductId()).orElse(null);
         if (product != null && supplierSyncService != null) {
@@ -362,15 +405,16 @@ public class UsdtBotHandler {
 
         int timeoutMin = UsdtPaymentService.resolveTimeoutMinutes(usdtPaymentService.getActiveConfig());
         String htmlCaption = buildUsdtInvoiceHtml(
-                product.getName() != null ? product.getName() : "Sản phẩm",
+                product.getName() != null ? product.getName() : (en ? "Product" : "Sản phẩm"),
                 quantity,
                 usdtReq,
-                timeoutMin
+                timeoutMin,
+                en
         );
 
         InlineKeyboardMarkup qrMarkup = new InlineKeyboardMarkup();
         qrMarkup.setKeyboard(List.of(List.of(
-                MenuBuilder.emojiButton("Hủy đơn hàng này", "CANCEL_ORD_" + order.getOrderCode(), MenuBuilder.EMOJI_CANCEL)
+                MenuBuilder.emojiButton(en ? "Cancel Order" : "Hủy đơn hàng này", "CANCEL_ORD_" + order.getOrderCode(), MenuBuilder.EMOJI_CANCEL)
         )));
 
         byte[] qrPng = qrGenerator.generatePng(usdtReq.getWalletAddress());
@@ -395,50 +439,69 @@ public class UsdtBotHandler {
      * Format tin nhắn HTML có khung 1-chạm copy (<pre><code class="language-copy">...</code></pre>)
      * khớp đúng bố cục ảnh mẫu.
      */
-    private String buildUsdtInvoiceHtml(String itemLabel, Integer quantity, UsdtPaymentRequest req, int timeoutMinutes) {
+    private String buildUsdtInvoiceHtml(String itemLabel, Integer quantity, UsdtPaymentRequest req, int timeoutMinutes, boolean en) {
         UsdtNetwork network = UsdtNetwork.fromCode(req.getNetwork());
-        String header = network != null ? network.getHeaderLabel() : "CHUYỂN VÍ (" + req.getNetwork() + ")";
+        String header = en
+                ? (network == UsdtNetwork.BINANCE ? "BINANCE PAY TRANSFER" : "WALLET TRANSFER (" + req.getNetwork() + ")")
+                : (network != null ? network.getHeaderLabel() : "CHUYỂN VÍ (" + req.getNetwork() + ")");
         String amountStr = req.getExpectedUsdtAmount().toPlainString();
         String safeItem = escapeHtml(itemLabel);
         String safeAddr = escapeHtml(req.getWalletAddress());
 
         StringBuilder sb = new StringBuilder();
-        sb.append("<b>ĐANG CHỜ THANH TOÁN...</b>\n\n");
-        sb.append(quantity != null ? "Sản phẩm: <b>" + safeItem + "</b>\n" : "Nội dung: <b>" + safeItem + "</b>\n");
-        if (quantity != null) {
-            sb.append("Số lượng: <b>").append(quantity).append("</b>\n");
+        sb.append(en ? "<b>AWAITING PAYMENT...</b>\n\n" : "<b>ĐANG CHỜ THANH TOÁN...</b>\n\n");
+        if (en) {
+            sb.append(quantity != null ? "Product: <b>" + safeItem + "</b>\n" : "Item: <b>" + safeItem + "</b>\n");
+            if (quantity != null) sb.append("Quantity: <b>").append(quantity).append("</b>\n");
+            if (req.getOrderCode() != null) sb.append("Order ID: <code>").append(escapeHtml(req.getOrderCode())).append("</code>\n");
+            sb.append("Order total: <b>").append(amountStr).append(" USDT</b>\n");
+        } else {
+            sb.append(quantity != null ? "Sản phẩm: <b>" + safeItem + "</b>\n" : "Nội dung: <b>" + safeItem + "</b>\n");
+            if (quantity != null) sb.append("Số lượng: <b>").append(quantity).append("</b>\n");
+            if (req.getOrderCode() != null) sb.append("Mã đơn hàng: <code>").append(escapeHtml(req.getOrderCode())).append("</code>\n");
+            sb.append("Giá trị thanh toán: <b>").append(amountStr).append(" USDT</b>\n");
         }
-        if (req.getOrderCode() != null) {
-            sb.append("Mã đơn hàng: <code>").append(escapeHtml(req.getOrderCode())).append("</code>\n");
-        }
-        sb.append("Giá trị thanh toán: <b>").append(amountStr).append(" USDT</b>\n");
         sb.append("────────────────────\n");
         sb.append("<b>").append(escapeHtml(header)).append("</b>\n\n");
 
         if (network == UsdtNetwork.BINANCE) {
             sb.append("Binance Pay ID:\n");
             sb.append("<pre><code class=\"language-copy\">").append(safeAddr).append("</code></pre>\n");
-            sb.append("Ghi chú (tùy chọn):\n");
+            sb.append(en ? "Note (optional):\n" : "Ghi chú (tùy chọn):\n");
             sb.append("<pre><code class=\"language-copy\">").append(escapeHtml(req.getRequestCode())).append("</code></pre>\n");
         } else {
-            sb.append("Địa chỉ:\n");
+            sb.append(en ? "Address:\n" : "Địa chỉ:\n");
             sb.append("<pre><code class=\"language-copy\">").append(safeAddr).append("</code></pre>\n");
             sb.append("Network: <b>").append(escapeHtml(req.getNetwork())).append("</b>\n");
         }
 
-        sb.append("Số tiền (USDT):\n");
+        sb.append(en ? "Amount (USDT):\n" : "Số tiền (USDT):\n");
         sb.append("<pre><code class=\"language-copy\">").append(amountStr).append("</code></pre>\n");
-        sb.append("Chuyển CHÍNH XÁC số tiền trên!\n");
-        if (network != UsdtNetwork.BINANCE) {
-            sb.append("Chọn đúng mạng <b>").append(escapeHtml(req.getNetwork())).append("</b> để tránh mất tiền!\n");
+        if (en) {
+            sb.append("Send the EXACT amount shown above!\n");
+            if (network != UsdtNetwork.BINANCE) {
+                sb.append("Select network <b>").append(escapeHtml(req.getNetwork())).append("</b> to avoid losing funds!\n");
+            } else {
+                sb.append("Transfer internally via <b>Binance Pay</b> (0 fee)!\n");
+            }
+            sb.append("────────────────────\n");
+            sb.append("💡 <b>Send the EXACT amount (including decimals)</b> for automatic verification.\n");
+            sb.append("Auto-checking ").append(escapeHtml(req.getNetwork())).append(" within 1-2 minutes.\n");
+            sb.append(quantity != null ? "Your order will be delivered automatically!\n" : "Your wallet will be credited automatically!\n");
+            sb.append("⏰ Payment expires in <b>").append(timeoutMinutes).append(" minutes</b>.");
         } else {
-            sb.append("Chuyển nội bộ qua <b>Binance Pay</b> (0 phí)!\n");
+            sb.append("Chuyển CHÍNH XÁC số tiền trên!\n");
+            if (network != UsdtNetwork.BINANCE) {
+                sb.append("Chọn đúng mạng <b>").append(escapeHtml(req.getNetwork())).append("</b> để tránh mất tiền!\n");
+            } else {
+                sb.append("Chuyển nội bộ qua <b>Binance Pay</b> (0 phí)!\n");
+            }
+            sb.append("────────────────────\n");
+            sb.append("💡 <b>Chuyển CHÍNH XÁC số tiền trên (kể cả số lẻ)</b> để hệ thống tự động nhận diện.\n");
+            sb.append("Hệ thống tự động kiểm tra ").append(escapeHtml(req.getNetwork())).append(" trong 1-2 phút.\n");
+            sb.append(quantity != null ? "Sản phẩm sẽ được giao tự động!\n" : "Tiền sẽ được cộng vào ví tự động!\n");
+            sb.append("⏰ Hết hạn thanh toán sau <b>").append(timeoutMinutes).append(" phút</b>.");
         }
-        sb.append("────────────────────\n");
-        sb.append("💡 <b>Chuyển CHÍNH XÁC số tiền trên (kể cả số lẻ)</b> để hệ thống tự động nhận diện.\n");
-        sb.append("Hệ thống tự động kiểm tra ").append(escapeHtml(req.getNetwork())).append(" trong 1-2 phút.\n");
-        sb.append(quantity != null ? "Sản phẩm sẽ được giao tự động!\n" : "Tiền sẽ được cộng vào ví tự động!\n");
-        sb.append("⏰ Hết hạn thanh toán sau <b>").append(timeoutMinutes).append(" phút</b>.");
         return sb.toString();
     }
 

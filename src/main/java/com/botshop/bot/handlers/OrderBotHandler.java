@@ -70,6 +70,27 @@ public class OrderBotHandler {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.botshop.crypto.service.UsdtPaymentService usdtPaymentService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.botshop.bot.i18n.BotLocaleService localeService;
+
+    private boolean isEn(long chatId) {
+        return localeService != null && localeService.isEnglish(chatId);
+    }
+
+    private String formatPrice(long chatId, BigDecimal vndAmount) {
+        if (localeService != null) {
+            return localeService.formatPrice(chatId, vndAmount);
+        }
+        return (vndAmount != null ? String.format("%,d", vndAmount.longValue()) : "0") + "đ";
+    }
+
+    private String formatBalance(long chatId, BigDecimal vndBalance) {
+        if (localeService != null) {
+            return localeService.formatBalance(chatId, vndBalance);
+        }
+        return (vndBalance != null ? String.format("%,d", vndBalance.longValue()) : "0") + "đ";
+    }
+
     public OrderBotHandler(ProductRepository productRepository,
             ProductService productService,
             BotSessionService sessionService,
@@ -310,63 +331,80 @@ public class OrderBotHandler {
             walletBalance = BigDecimal.ZERO;
         }
         String formattedSubtotal = String.format("%,d", totalAmount.longValue());
-        String formattedTotal = String.format("%,d", payableTotal.longValue());
-        String formattedBalance = String.format("%,d", walletBalance.longValue());
+        boolean en = isEn(chatId);
+        String formattedTotal = formatPrice(chatId, payableTotal);
+        String formattedBalance = formatBalance(chatId, walletBalance);
+        String formattedSubtotalLocalized = formatPrice(chatId, totalAmount);
         String productEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
-        String safeProductName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : "Sản phẩm");
+        String safeProductName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : (en ? "Product" : "Sản phẩm"));
         String walletNotice = payableTotal.compareTo(BigDecimal.ZERO) > 0 && walletBalance.compareTo(payableTotal) < 0
-                ? " ⚠️ _(không đủ để thanh toán bằng ví)_"
+                ? (en ? " ⚠️ _(insufficient balance)_" : " ⚠️ _(không đủ để thanh toán bằng ví)_")
                 : "";
 
         String emailBlock = "";
         if (session.getInviteEmails() != null && !session.getInviteEmails().isBlank()) {
             String formattedEmails = session.getInviteEmails().replace("\n", ", ").replace("`", "");
-            emailBlock = "📧 Email nhận lời mời: `" + formattedEmails + "`\n";
+            emailBlock = (en ? "📧 Invite email: `" : "📧 Email nhận lời mời: `") + formattedEmails + "`\n";
         }
 
         String priceBlock;
         if (flashSale != null) {
-            String formattedDiscount = String.format("%,d", flashSale.discountAmount().longValue());
+            String formattedDiscount = formatPrice(chatId, flashSale.discountAmount());
             String remTime = flashSale.formatRemainingTime();
-            String timeSuffix = remTime != null ? " _(còn " + remTime + ")_" : "";
-            priceBlock = MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tiền hàng: " + formattedSubtotal + "đ\n"
-                    + "🔥 Flash Sale (" + flashSale.formatShortBadge() + " tự động): **-" + formattedDiscount + "đ**" + timeSuffix + "\n"
-                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tổng thanh toán: **" + formattedTotal + "đ**\n\n";
+            String timeSuffix = remTime != null ? (en ? " _(" + remTime + " left)_" : " _(còn " + remTime + ")_") : "";
+            priceBlock = MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE)
+                    + (en ? " Subtotal: " : " Tiền hàng: ") + formattedSubtotalLocalized + "\n"
+                    + "🔥 Flash Sale (" + flashSale.formatShortBadge() + (en ? " auto): **-" : " tự động): **-")
+                    + formattedDiscount + "**" + timeSuffix + "\n"
+                    + MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE)
+                    + (en ? " Total: **" : " Tổng thanh toán: **") + formattedTotal + "**\n\n";
         } else {
-            priceBlock = MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE) + " Tổng tiền: **" + formattedTotal + "đ**\n\n";
+            priceBlock = MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE)
+                    + (en ? " Total: **" : " Tổng tiền: **") + formattedTotal + "**\n\n";
         }
 
-        String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_PAYMENT) + " **Chọn phương thức thanh toán:**\n\n"
-                + productEmoji + " Sản phẩm: **" + safeProductName + "**\n"
-                + MenuBuilder.emojiTag(MenuBuilder.EMOJI_STOCK) + " Số lượng: **" + quantity + "**\n"
+        String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_PAYMENT)
+                + (en ? " **Choose payment method:**\n\n" : " **Chọn phương thức thanh toán:**\n\n")
+                + productEmoji + (en ? " Product: **" : " Sản phẩm: **") + safeProductName + "**\n"
+                + MenuBuilder.emojiTag(MenuBuilder.EMOJI_STOCK) + (en ? " Quantity: **" : " Số lượng: **") + quantity + "**\n"
                 + emailBlock
                 + priceBlock
-                + MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " Số dư ví: **" + formattedBalance + "đ**" + walletNotice;
+                + MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + (en ? " Wallet balance: **" : " Số dư ví: **")
+                + formattedBalance + "**" + walletNotice;
 
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
+        boolean usdtReady = usdtPaymentService != null && usdtPaymentService.getActiveConfig().hasAnyReadyNetwork();
 
         if (payableTotal.compareTo(BigDecimal.ZERO) == 0) {
             rowsInline.add(List.of(MenuBuilder.emojiButton(
-                    "Nhận tài khoản ngay (0đ)", PAY_FREE_PREFIX + nonce, MenuBuilder.EMOJI_FREE_CLAIM)));
+                    en ? "Claim Now (Free)" : "Nhận tài khoản ngay (0đ)", PAY_FREE_PREFIX + nonce, MenuBuilder.EMOJI_FREE_CLAIM)));
             rowsInline.add(List.of(MenuBuilder.emojiButton(
-                    "Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
+                    en ? "Cancel" : "Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
         } else {
+            if (en && usdtReady) {
+                InlineKeyboardButton usdtBtn = new InlineKeyboardButton();
+                usdtBtn.setText("💎 Pay with USDT (BEP20 / TRON / Binance)");
+                usdtBtn.setCallbackData(UsdtBotHandler.PAY_USDT_MENU_PREFIX + nonce);
+                rowsInline.add(List.of(usdtBtn));
+            }
             rowsInline.add(List.of(MenuBuilder.emojiButton(
-                    "Thanh toán bằng số dư ví", PAY_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET)));
+                    en ? "Pay with Wallet Balance" : "Thanh toán bằng số dư ví", PAY_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET)));
             rowsInline.add(List.of(MenuBuilder.emojiButton(
-                    "Chuyển khoản ngân hàng", PAY_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER)));
-            if (usdtPaymentService != null && usdtPaymentService.getActiveConfig().hasAnyReadyNetwork()) {
+                    en ? "Bank Transfer (VND QR)" : "Chuyển khoản ngân hàng", PAY_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER)));
+            if (!en && usdtReady) {
                 InlineKeyboardButton usdtBtn = new InlineKeyboardButton();
                 usdtBtn.setText("💎 Thanh toán bằng USDT");
                 usdtBtn.setCallbackData(UsdtBotHandler.PAY_USDT_MENU_PREFIX + nonce);
                 rowsInline.add(List.of(usdtBtn));
             }
             rowsInline.add(List.of(MenuBuilder.emojiButton(
-                    flashSale != null ? "Đổi mã Voucher khác" : "Áp dụng Voucher",
+                    en
+                            ? (flashSale != null ? "Change Voucher Code" : "Apply Voucher")
+                            : (flashSale != null ? "Đổi mã Voucher khác" : "Áp dụng Voucher"),
                     VOUCHER_INPUT_PREFIX + nonce, MenuBuilder.EMOJI_VOUCHER)));
             rowsInline.add(List.of(MenuBuilder.emojiButton(
-                    "Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
+                    en ? "Cancel" : "Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
         }
         markupInline.setKeyboard(rowsInline);
 
@@ -398,6 +436,7 @@ public class OrderBotHandler {
         if (session == null) {
             return;
         }
+        boolean en = isEn(chatId);
 
         session.setState(SessionState.AWAITING_VOUCHER_CODE);
         sessionService.updateSession(chatId, session);
@@ -405,13 +444,15 @@ public class OrderBotHandler {
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
         List<InlineKeyboardButton> row1 = new ArrayList<>();
-        row1.add(MenuBuilder.emojiButton("Bỏ qua / Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL));
+        row1.add(MenuBuilder.emojiButton(en ? "Skip / Cancel" : "Bỏ qua / Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL));
         rowsInline.add(row1);
         markupInline.setKeyboard(rowsInline);
 
         SendMessage message = new SendMessage();
         message.setChatId(String.valueOf(chatId));
-        message.setText(MenuBuilder.emojiTag(MenuBuilder.EMOJI_VOUCHER) + " **NHẬP MÃ GIẢM GIÁ**\n\nVui lòng gửi mã giảm giá của bạn vào chat:");
+        message.setText(MenuBuilder.emojiTag(MenuBuilder.EMOJI_VOUCHER) + (en
+                ? " **ENTER VOUCHER CODE**\n\nPlease send your promo code in the chat:"
+                : " **NHẬP MÃ GIẢM GIÁ**\n\nVui lòng gửi mã giảm giá của bạn vào chat:"));
         message.setParseMode("Markdown");
         message.setReplyMarkup(markupInline);
 
@@ -818,19 +859,25 @@ public class OrderBotHandler {
         long messageId = update.getCallbackQuery().getMessage().getMessageId();
         int targetMsgId = (order.getTelegramMessageId() != null) ? order.getTelegramMessageId() : (int) messageId;
 
+        boolean en = isEn(chatId);
         OrderCancellationService.CancelResult res = cancellationService.cancelPendingOrder(orderCode, "CANCELLED");
         if (res == OrderCancellationService.CancelResult.CANCELLED) {
             if (usdtPaymentService != null) {
                 usdtPaymentService.cancelByOrderCode(orderCode);
             }
             messageSender.deleteMessage(sender, chatId, targetMsgId);
-            messageSender.sendMessageToUser(sender, chatId, "❌ Đơn hàng `" + orderCode + "` đã được hủy thành công.");
+            messageSender.sendMessageToUser(sender, chatId, en
+                    ? "❌ Order `" + orderCode + "` has been cancelled."
+                    : "❌ Đơn hàng `" + orderCode + "` đã được hủy thành công.");
         } else if (res == OrderCancellationService.CancelResult.ALREADY_CANCELLED) {
             messageSender.deleteMessage(sender, chatId, targetMsgId);
-            messageSender.sendMessageToUser(sender, chatId, "❌ Đơn hàng `" + orderCode + "` đã được hủy trước đó.");
+            messageSender.sendMessageToUser(sender, chatId, en
+                    ? "❌ Order `" + orderCode + "` was already cancelled."
+                    : "❌ Đơn hàng `" + orderCode + "` đã được hủy trước đó.");
         } else {
-            messageSender.sendMessageToUser(sender, chatId,
-                    "⚠️ Không thể hủy đơn hàng này (đơn đã được thanh toán hoặc không ở trạng thái chờ).");
+            messageSender.sendMessageToUser(sender, chatId, en
+                    ? "⚠️ This order cannot be cancelled (already paid or no longer pending)."
+                    : "⚠️ Không thể hủy đơn hàng này (đơn đã được thanh toán hoặc không ở trạng thái chờ).");
         }
     }
 }

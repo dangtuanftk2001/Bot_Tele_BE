@@ -45,6 +45,10 @@ public class TelegramCustomer {
     private LocalDateTime lastSeen;
 
     @Builder.Default
+    @Column(nullable = false, length = 10)
+    private String language = "vi";
+
+    @Builder.Default
     @Column(nullable = false)
     private Boolean isDeleted = false;
 

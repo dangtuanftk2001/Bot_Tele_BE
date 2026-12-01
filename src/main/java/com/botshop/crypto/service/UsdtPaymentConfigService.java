@@ -22,6 +22,10 @@ public class UsdtPaymentConfigService {
     private final Trc20UsdtScanner trc20Scanner;
     private final BinancePayScanner binanceScanner;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private com.botshop.bot.i18n.BotLocaleService botLocaleService;
+
     @Transactional(readOnly = true)
     public UsdtPaymentConfig getActiveConfigEntity() {
         return configRepository.findFirstByOrderByIdAsc().orElseGet(() -> UsdtPaymentConfig.builder().build());
@@ -110,7 +114,11 @@ public class UsdtPaymentConfigService {
             }
         }
 
-        return toDto(configRepository.save(entity));
+        UsdtPaymentConfig saved = configRepository.save(entity);
+        if (botLocaleService != null) {
+            botLocaleService.invalidateRateCache();
+        }
+        return toDto(saved);
     }
 
     @Transactional(readOnly = true)

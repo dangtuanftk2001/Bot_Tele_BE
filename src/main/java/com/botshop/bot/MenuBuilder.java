@@ -69,7 +69,11 @@ public class MenuBuilder {
     }
 
     public static CustomInlineKeyboardButton buildRefreshButton(String callbackData) {
-        return emojiButton("Làm mới", callbackData, REFRESH_ICON_CUSTOM_EMOJI_ID);
+        return buildRefreshButton(callbackData, false);
+    }
+
+    public static CustomInlineKeyboardButton buildRefreshButton(String callbackData, boolean en) {
+        return emojiButton(en ? "Refresh" : "Làm mới", callbackData, REFRESH_ICON_CUSTOM_EMOJI_ID);
     }
 
     public static CustomInlineKeyboardButton buildBackButton(String text, String callbackData) {
@@ -92,6 +96,11 @@ public class MenuBuilder {
      */
     public static InlineKeyboardMarkup buildCategoryMenu(List<Category> categories,
             ToIntFunction<Category> stockResolver) {
+        return buildCategoryMenu(categories, stockResolver, false);
+    }
+
+    public static InlineKeyboardMarkup buildCategoryMenu(List<Category> categories,
+            ToIntFunction<Category> stockResolver, boolean en) {
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
 
@@ -102,9 +111,6 @@ public class MenuBuilder {
 
             CustomInlineKeyboardButton button = new CustomInlineKeyboardButton();
             button.setCallbackData("C_" + category.getId());
-            // Bot API 9.4: CHỈ tô đỏ khi hết sạch hàng. Còn hàng thì để style null —
-            // @JsonInclude(NON_NULL) trên CustomInlineKeyboardButton bỏ hẳn field khỏi JSON
-            // nên Telegram dùng màu mặc định. Đỏ là tín hiệu duy nhất trên bàn phím.
             if (stock <= 0) {
                 button.setStyle("danger");
             }
@@ -132,7 +138,7 @@ public class MenuBuilder {
 
         // Nút Làm mới menu danh mục
         List<InlineKeyboardButton> actionRow = new ArrayList<>();
-        actionRow.add(buildRefreshButton("MENU"));
+        actionRow.add(buildRefreshButton("MENU", en));
         rowsInline.add(actionRow);
 
         markupInline.setKeyboard(rowsInline);
@@ -157,9 +163,14 @@ public class MenuBuilder {
     public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId,
             ToIntFunction<Product> stockResolver, boolean includeBuffTokenButton, String buffPriceLabel,
             Category category) {
+        return buildProductMenu(products, categoryId, stockResolver, includeBuffTokenButton, buffPriceLabel,
+                category, null, false);
+    }
+
+    public static InlineKeyboardMarkup buildProductMenu(List<Product> products, Long categoryId,
+            ToIntFunction<Product> stockResolver, boolean includeBuffTokenButton, String buffPriceLabel,
+            Category category, java.util.function.Function<Product, String> priceFormatter, boolean en) {
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
-        // Giữ kiểu cha: generics trong Java là invariant nên không dùng
-        // List<List<CustomInlineKeyboardButton>> (sẽ không compile khi gọi setKeyboard).
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
 
         if (includeBuffTokenButton) {
@@ -175,13 +186,13 @@ public class MenuBuilder {
             int stock = stockResolver.applyAsInt(product);
 
             CustomInlineKeyboardButton button = new CustomInlineKeyboardButton();
-            // Hiển thị tên sản phẩm kèm giá bán và tồn kho ngay trên danh sách danh mục.
-            String name = product.getName() != null ? product.getName() : "Sản phẩm";
-            String priceText = product.getPrice() != null
-                    ? String.format("%,dđ", product.getPrice().longValue())
-                    : "0đ";
+            String name = product.getName() != null ? product.getName() : (en ? "Product" : "Sản phẩm");
+            String priceText = priceFormatter != null
+                    ? priceFormatter.apply(product)
+                    : (product.getPrice() != null
+                            ? String.format("%,dđ", product.getPrice().longValue())
+                            : "0đ");
             String baseText = name + " - " + priceText + " (" + stock + ")";
-            // Ưu tiên emoji riêng của sản phẩm; nếu trống thì mặc định dùng chung emoji của danh mục.
             String prodIcon = BotEmojiUtil.resolveProductIcon(product, category);
             if (BotEmojiUtil.isCustomEmojiId(prodIcon)) {
                 button.setText(baseText);
@@ -192,7 +203,6 @@ public class MenuBuilder {
                 button.setText(baseText);
             }
             button.setCallbackData("P_" + product.getId());
-            // Chỉ tô đỏ khi hết hàng; còn hàng để màu mặc định (xem chú thích ở buildCategoryMenu).
             if (stock <= 0) {
                 button.setStyle("danger");
             }
@@ -207,12 +217,12 @@ public class MenuBuilder {
             rowsInline.add(currentRow);
         }
 
-        // Hàng điều hướng: Nút Làm mới + Nút Quay lại (không set style -> giữ màu mặc định)
+        // Hàng điều hướng: Nút Làm mới + Nút Quay lại
         List<InlineKeyboardButton> navRow = new ArrayList<>();
 
-        navRow.add(buildRefreshButton(categoryId != null ? "C_" + categoryId : "ALL_PRODUCTS"));
+        navRow.add(buildRefreshButton(categoryId != null ? "C_" + categoryId : "ALL_PRODUCTS", en));
 
-        navRow.add(buildBackButton("Menu chính", "MENU"));
+        navRow.add(buildBackButton(en ? "Main Menu" : "Menu chính", "MENU"));
 
         rowsInline.add(navRow);
 

@@ -113,6 +113,12 @@ public class CustomerService {
 
     @Transactional
     public TelegramCustomer saveOrUpdateCustomer(Long telegramId, String username, String firstName, String lastName) {
+        return saveOrUpdateCustomer(telegramId, username, firstName, lastName, null);
+    }
+
+    @Transactional
+    public TelegramCustomer saveOrUpdateCustomer(Long telegramId, String username, String firstName, String lastName,
+            String telegramLanguageCode) {
         if (telegramId == null) {
             return null;
         }
@@ -143,11 +149,13 @@ public class CustomerService {
                     return customerRepository.save(customer);
                 })
                 .orElseGet(() -> {
+                    String detectedLang = com.botshop.bot.i18n.BotLocaleService.detectFromTelegramLanguageCode(telegramLanguageCode);
                     TelegramCustomer newCustomer = TelegramCustomer.builder()
                             .telegramId(telegramId)
                             .username(username)
                             .firstName(firstName)
                             .lastName(lastName)
+                            .language(detectedLang)
                             .totalOrders(0)
                             .totalSpent(BigDecimal.ZERO)
                             .isDeleted(false)

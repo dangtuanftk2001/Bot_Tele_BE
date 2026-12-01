@@ -53,40 +53,70 @@ public class OrderHistoryBotHandler {
     private final DeliveryContentBuilder deliveryContentBuilder;
     private final TelegramDeliverySender deliverySender;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.botshop.bot.i18n.BotLocaleService localeService;
+
+    private boolean isEn(long chatId) {
+        return localeService != null && localeService.isEnglish(chatId);
+    }
+
+    private String formatPrice(long chatId, BigDecimal amount) {
+        if (localeService != null) {
+            return localeService.formatPrice(chatId, amount);
+        }
+        return formatMoney(amount) + "đ";
+    }
+
     @Transactional(readOnly = true)
     public void sendOrderList(AbsSender sender, long chatId, long telegramUserId, int page, Integer editMessageId) {
         // Phòng thủ 2 lớp: chỉ trả lịch sử trong chat riêng của chính khách (chatId == userId)
         if (chatId != telegramUserId) {
             return;
         }
+        boolean en = isEn(chatId);
         int safePage = Math.max(page, 0);
         Page<OrderTable> orders = orderRepository.findHistoryByTelegramId(
                 telegramUserId, HIDDEN_STATUSES, PageRequest.of(safePage, PAGE_SIZE));
 
-        StringBuilder text = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_HISTORY) + " <b>ĐƠN HÀNG CỦA TÔI</b>\n\n");
+        StringBuilder text = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_HISTORY)
+                + (en ? " <b>MY ORDERS</b>\n\n" : " <b>ĐƠN HÀNG CỦA TÔI</b>\n\n"));
         List<List<InlineKeyboardButton>> rows = new ArrayList<>();
 
         if (orders.isEmpty()) {
-            text.append("Bạn chưa có đơn hàng nào. Bấm ")
-                    .append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_CATEGORY))
-                    .append(" <b>Danh mục</b> để mua hàng nhé!");
+            if (en) {
+                text.append("You have no orders yet. Tap ")
+                        .append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_CATEGORY))
+                        .append(" <b>Products</b> to start shopping!");
+            } else {
+                text.append("Bạn chưa có đơn hàng nào. Bấm ")
+                        .append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_CATEGORY))
+                        .append(" <b>Danh mục</b> để mua hàng nhé!");
+            }
         } else {
             for (OrderTable order : orders.getContent()) {
                 text.append(statusIcon(order.getStatus())).append(" <code>").append(escapeHtml(order.getOrderCode())).append("</code>")
-                        .append(" • ").append(formatMoney(order.getTotalAmount())).append("đ")
-                        .append(" • ").append(OrderStatusLabels.label(order.getStatus()));
+                        .append(" • ").append(formatPrice(chatId, order.getTotalAmount()))
+                        .append(" • ").append(en ? statusLabelEn(order.getStatus()) : OrderStatusLabels.label(order.getStatus()));
                 if (order.getCreatedAt() != null) {
                     text.append(" • ").append(order.getCreatedAt().format(DATE_FORMAT));
                 }
                 text.append("\n");
-                rows.add(List.of(MenuBuilder.emojiButton("Xem " + order.getOrderCode(), CALLBACK_VIEW_PREFIX + order.getId(), MenuBuilder.EMOJI_HISTORY)));
+                rows.add(List.of(MenuBuilder.emojiButton(
+                        (en ? "View " : "Xem ") + order.getOrderCode(),
+                        CALLBACK_VIEW_PREFIX + order.getId(),
+                        MenuBuilder.EMOJI_HISTORY)));
             }
-            text.append("\nTrang ").append(safePage + 1).append("/").append(Math.max(orders.getTotalPages(), 1))
-                    .append(" — bấm vào đơn để xem chi tiết.");
+            if (en) {
+                text.append("\nPage ").append(safePage + 1).append("/").append(Math.max(orders.getTotalPages(), 1))
+                        .append(" — tap an order to view details.");
+            } else {
+                text.append("\nTrang ").append(safePage + 1).append("/").append(Math.max(orders.getTotalPages(), 1))
+                        .append(" — bấm vào đơn để xem chi tiết.");
+            }
 
             List<InlineKeyboardButton> nav = new ArrayList<>();
-            if (orders.hasPrevious()) nav.add(MenuBuilder.buildBackButton("Trước", CALLBACK_PAGE_PREFIX + (safePage - 1)));
-            if (orders.hasNext()) nav.add(button("Sau ▶️", CALLBACK_PAGE_PREFIX + (safePage + 1)));
+            if (orders.hasPrevious()) nav.add(MenuBuilder.buildBackButton(en ? "Prev" : "Trước", CALLBACK_PAGE_PREFIX + (safePage - 1)));
+            if (orders.hasNext()) nav.add(button(en ? "Next ▶️" : "Sau ▶️", CALLBACK_PAGE_PREFIX + (safePage + 1)));
             if (!nav.isEmpty()) rows.add(nav);
         }
 
@@ -117,69 +147,99 @@ public class OrderHistoryBotHandler {
         }
     }
 
+    private static String statusLabelEn(String status) {
+        if (status == null) return "Unknown";
+        return switch (status) {
+            case "PENDING" -> "Pending Payment";
+            case "PAID", "DELIVERY_PENDING", "SUPPLIER_PENDING", "MANUAL_PENDING" -> "Processing";
+            case "COMPLETED" -> "Completed";
+            case "CANCELLED", "CANCELLED_UNDERPAID" -> "Cancelled";
+            case "EXPIRED" -> "Expired";
+            case "REFUNDED" -> "Refunded";
+            default -> "Under Review";
+        };
+    }
+
     @Transactional(readOnly = true)
     public void sendOrderDetail(long chatId, long telegramUserId, long orderId) {
         // Phòng thủ 2 lớp: không bao giờ gửi nội dung bàn giao vào chat khác chat riêng của chủ đơn
         if (chatId != telegramUserId) {
             return;
         }
+        boolean en = isEn(chatId);
         OrderTable order = orderRepository.findById(orderId).orElse(null);
         // Chống IDOR: chỉ chủ đơn mới xem được, không tiết lộ đơn có tồn tại hay không
         if (order == null || !Objects.equals(ownerTelegramId(order), telegramUserId)) {
-            deliverySender.sendHtml(chatId, "❌ Không tìm thấy đơn hàng.");
+            deliverySender.sendHtml(chatId, en ? "❌ Order not found." : "❌ Không tìm thấy đơn hàng.");
             return;
         }
 
         List<OrderItem> items = orderItemRepository.findByOrderIdOrderByIdAsc(order.getId());
-        StringBuilder text = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_HISTORY) + " <b>CHI TIẾT ĐƠN HÀNG</b>\n\n");
-        text.append("• <b>Mã đơn:</b> <code>").append(escapeHtml(order.getOrderCode())).append("</code>\n");
+        StringBuilder text = new StringBuilder(MenuBuilder.emojiTag(MenuBuilder.EMOJI_HISTORY)
+                + (en ? " <b>ORDER DETAILS</b>\n\n" : " <b>CHI TIẾT ĐƠN HÀNG</b>\n\n"));
+        text.append(en ? "• <b>Order ID:</b> <code>" : "• <b>Mã đơn:</b> <code>")
+                .append(escapeHtml(order.getOrderCode())).append("</code>\n");
         if ("BUFF_TOKEN".equalsIgnoreCase(order.getOrderType())) {
-            text.append("• <b>Dịch vụ:</b> ").append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_BUFF_TOKEN))
+            text.append(en ? "• <b>Service:</b> " : "• <b>Dịch vụ:</b> ")
+                    .append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_BUFF_TOKEN))
                     .append(" Buff Token Muse AI (<b>")
                     .append(order.getBuffTotalBillions() != null ? order.getBuffTotalBillions() : 0)
                     .append("B</b> token)\n");
             if (order.getBuffOrdersText() != null && !order.getBuffOrdersText().isBlank()) {
-                text.append("• <b>Chi tiết mã mời:</b>\n<pre>").append(escapeHtml(order.getBuffOrdersText())).append("</pre>\n");
+                text.append(en ? "• <b>Invite details:</b>\n<pre>" : "• <b>Chi tiết mã mời:</b>\n<pre>")
+                        .append(escapeHtml(order.getBuffOrdersText())).append("</pre>\n");
             }
         } else if ("QUANGTRUC_RENEW".equalsIgnoreCase(order.getOrderType())) {
-            text.append("• <b>Dịch vụ:</b> 🔄 Gia hạn ChatGPT Business (<b>+")
+            text.append(en ? "• <b>Service:</b> 🔄 Renew ChatGPT Business (<b>+" : "• <b>Dịch vụ:</b> 🔄 Gia hạn ChatGPT Business (<b>+")
                     .append(order.getRenewMonths() != null ? order.getRenewMonths() : 1)
-                    .append(" tháng</b>)\n");
+                    .append(en ? " month(s)</b>)\n" : " tháng</b>)\n");
             if (order.getInviteEmails() != null && !order.getInviteEmails().isBlank()) {
-                text.append("• <b>Email gia hạn:</b> <code>").append(escapeHtml(order.getInviteEmails())).append("</code>\n");
+                text.append(en ? "• <b>Renewal email:</b> <code>" : "• <b>Email gia hạn:</b> <code>")
+                        .append(escapeHtml(order.getInviteEmails())).append("</code>\n");
             }
         } else {
-            text.append("• <b>Sản phẩm:</b>\n");
+            text.append(en ? "• <b>Items:</b>\n" : "• <b>Sản phẩm:</b>\n");
             for (OrderItem item : items) {
                 text.append("   - ").append(escapeHtml(item.getProduct() != null ? item.getProduct().getName() : ""))
                         .append(" (x").append(item.getQuantity()).append(")\n");
             }
             if (order.getInviteEmails() != null && !order.getInviteEmails().isBlank()) {
-                text.append("• <b>Email mời:</b> <code>")
+                text.append(en ? "• <b>Invite email:</b> <code>" : "• <b>Email mời:</b> <code>")
                         .append(escapeHtml(order.getInviteEmails().replace("\n", ", "))).append("</code>\n");
             }
         }
         if (order.getVoucherCode() != null && !order.getVoucherCode().isBlank()) {
-            text.append("• <b>Mã giảm giá:</b> ").append(escapeHtml(order.getVoucherCode())).append("\n");
+            text.append(en ? "• <b>Voucher:</b> " : "• <b>Mã giảm giá:</b> ")
+                    .append(escapeHtml(order.getVoucherCode())).append("\n");
         }
-        text.append("• <b>Tổng tiền:</b> ").append(formatMoney(order.getTotalAmount())).append("đ\n");
-        text.append("• <b>Trạng thái:</b> ").append(statusIcon(order.getStatus())).append(" ")
-                .append(OrderStatusLabels.label(order.getStatus())).append("\n");
+        text.append(en ? "• <b>Total:</b> " : "• <b>Tổng tiền:</b> ")
+                .append(formatPrice(chatId, order.getTotalAmount())).append("\n");
+        text.append(en ? "• <b>Status:</b> " : "• <b>Trạng thái:</b> ")
+                .append(statusIcon(order.getStatus())).append(" ")
+                .append(en ? statusLabelEn(order.getStatus()) : OrderStatusLabels.label(order.getStatus())).append("\n");
         if (order.getCreatedAt() != null) {
-            text.append("• <b>Thời gian:</b> ").append(order.getCreatedAt().format(DATE_FORMAT)).append("\n");
+            text.append(en ? "• <b>Date:</b> " : "• <b>Thời gian:</b> ")
+                    .append(order.getCreatedAt().format(DATE_FORMAT)).append("\n");
         }
 
         // Chỉ đơn đã hoàn tất mới hiển thị lại nội dung bàn giao (đơn hoàn tiền tuyệt đối không)
         if ("COMPLETED".equals(order.getStatus())) {
             String deliveryContent = resolveDeliveryContent(order, items);
             if (deliveryContent != null && !deliveryContent.isBlank()) {
-                text.append("\n🔐 <b>THÔNG TIN BÀN GIAO</b>\n\n").append(deliveryContent)
-                        .append("\n⚠️ <i>Không chia sẻ tin nhắn này cho người khác.</i>");
+                text.append(en ? "\n🔐 <b>DELIVERY DETAILS</b>\n\n" : "\n🔐 <b>THÔNG TIN BÀN GIAO</b>\n\n")
+                        .append(deliveryContent)
+                        .append(en
+                                ? "\n⚠️ <i>Do not share this message with anyone.</i>"
+                                : "\n⚠️ <i>Không chia sẻ tin nhắn này cho người khác.</i>");
             } else {
-                text.append("\nℹ️ Đơn hàng đã được Admin bàn giao trực tiếp. Liên hệ Admin nếu cần hỗ trợ.");
+                text.append(en
+                        ? "\nℹ️ This order was delivered directly by Admin. Please contact support if you need help."
+                        : "\nℹ️ Đơn hàng đã được Admin bàn giao trực tiếp. Liên hệ Admin nếu cần hỗ trợ.");
             }
         } else if ("PAID_MANUAL_PENDING".equals(order.getStatus())) {
-            text.append("\n⏳ Admin đang xử lý, bot sẽ gửi thông tin cho bạn ngay khi hoàn tất.");
+            text.append(en
+                    ? "\n⏳ Admin is processing your order. You will receive your items shortly."
+                    : "\n⏳ Admin đang xử lý, bot sẽ gửi thông tin cho bạn ngay khi hoàn tất.");
         }
 
         TelegramDeliverySender.Result result = deliverySender.sendHtml(chatId, text.toString());

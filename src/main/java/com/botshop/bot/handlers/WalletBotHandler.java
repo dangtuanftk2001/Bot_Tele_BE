@@ -37,6 +37,20 @@ public class WalletBotHandler {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.botshop.crypto.service.UsdtPaymentService usdtPaymentService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.botshop.bot.i18n.BotLocaleService localeService;
+
+    private boolean isEn(long chatId) {
+        return localeService != null && localeService.isEnglish(chatId);
+    }
+
+    private String formatBalance(long chatId, BigDecimal balance) {
+        if (localeService != null) {
+            return localeService.formatBalance(chatId, balance);
+        }
+        return String.format("%,d", balance != null ? balance.longValue() : 0L) + "đ";
+    }
+
     public WalletBotHandler(WalletService walletService, DepositRequestCoordinator depositRequestCoordinator,
             BotSessionService sessionService,
             TelegramCustomerRepository customerRepository, PaymentConfigRepository paymentConfigRepository,
@@ -50,18 +64,23 @@ public class WalletBotHandler {
     }
 
     public void sendWalletInfo(AbsSender sender, long chatId) {
+        boolean en = isEn(chatId);
         BigDecimal balance = walletService.getBalance(chatId);
-        String formattedBalance = String.format("%,d", balance.longValue());
+        String formattedBalance = formatBalance(chatId, balance);
 
-        String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " **VÍ CỦA BẠN**\n\n"
-                + "Số dư hiện tại: **" + formattedBalance + "đ**\n\n"
-                + "Bạn có thể nạp thêm tiền vào ví để mua hàng nhanh chóng hơn.";
+        String text = en
+                ? MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " **YOUR WALLET**\n\n"
+                        + "Current balance: **" + formattedBalance + "**\n\n"
+                        + "Top up your wallet for faster instant checkout."
+                : MenuBuilder.emojiTag(MenuBuilder.EMOJI_WALLET) + " **VÍ CỦA BẠN**\n\n"
+                        + "Số dư hiện tại: **" + formattedBalance + "**\n\n"
+                        + "Bạn có thể nạp thêm tiền vào ví để mua hàng nhanh chóng hơn.";
 
         InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
         List<InlineKeyboardButton> row1 = new ArrayList<>();
         CustomInlineKeyboardButton depositButton = new CustomInlineKeyboardButton();
-        depositButton.setText("Nạp tiền vào ví");
+        depositButton.setText(en ? "Deposit to Wallet" : "Nạp tiền vào ví");
         depositButton.setCallbackData("WALLET_DEPOSIT");
         depositButton.setIconCustomEmojiId(MenuBotHandler.EMOJI_DEPOSIT);
         row1.add(depositButton);
@@ -82,22 +101,38 @@ public class WalletBotHandler {
     }
 
     public void handleDepositRequest(AbsSender sender, long chatId) {
+        boolean en = isEn(chatId);
         if (usdtPaymentService != null && usdtPaymentService.getActiveConfig().hasAnyReadyNetwork()) {
             BigDecimal balance = walletService.getBalance(chatId);
             if (balance == null) balance = BigDecimal.ZERO;
-            String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_DEPOSIT) + " **NẠP TIỀN VÀO VÍ**\n\n"
-                    + "💰 Số dư hiện tại: **" + String.format("%,d", balance.longValue()) + "đ**\n\n"
-                    + "Chọn phương thức nạp tiền:";
+            String balStr = formatBalance(chatId, balance);
+            String text = en
+                    ? MenuBuilder.emojiTag(MenuBuilder.EMOJI_DEPOSIT) + " **DEPOSIT TO WALLET**\n\n"
+                            + "💰 Current balance: **" + balStr + "**\n\n"
+                            + "Choose a deposit method:"
+                    : MenuBuilder.emojiTag(MenuBuilder.EMOJI_DEPOSIT) + " **NẠP TIỀN VÀO VÍ**\n\n"
+                            + "💰 Số dư hiện tại: **" + balStr + "**\n\n"
+                            + "Chọn phương thức nạp tiền:";
 
             InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
             List<List<InlineKeyboardButton>> rows = new ArrayList<>();
-            rows.add(List.of(MenuBuilder.emojiButton(
-                    "Chuyển khoản ngân hàng (VietQR)", UsdtBotHandler.DEPOSIT_METHOD_BANK, MenuBuilder.EMOJI_BANK_TRANSFER)));
             InlineKeyboardButton usdtBtn = new InlineKeyboardButton();
-            usdtBtn.setText("💎 Nạp USDT (BEP20 / TRON / Binance)");
+            usdtBtn.setText(en ? "💎 Deposit USDT (BEP20 / TRON / Binance)" : "💎 Nạp USDT (BEP20 / TRON / Binance)");
             usdtBtn.setCallbackData(UsdtBotHandler.DEPOSIT_METHOD_USDT);
-            rows.add(List.of(usdtBtn));
-            rows.add(List.of(MenuBuilder.emojiButton("Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
+
+            InlineKeyboardButton bankBtn = MenuBuilder.emojiButton(
+                    en ? "Bank Transfer (VND QR)" : "Chuyển khoản ngân hàng (VietQR)",
+                    UsdtBotHandler.DEPOSIT_METHOD_BANK,
+                    MenuBuilder.EMOJI_BANK_TRANSFER);
+
+            if (en) {
+                rows.add(List.of(usdtBtn));
+                rows.add(List.of(bankBtn));
+            } else {
+                rows.add(List.of(bankBtn));
+                rows.add(List.of(usdtBtn));
+            }
+            rows.add(List.of(MenuBuilder.emojiButton(en ? "Cancel" : "Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
             markup.setKeyboard(rows);
 
             messageSender.sendMessageWithMarkup(sender, chatId, text, markup);
@@ -107,16 +142,18 @@ public class WalletBotHandler {
     }
 
     public void handleBankDepositRequest(AbsSender sender, long chatId) {
+        boolean en = isEn(chatId);
         UserSession session = sessionService.getSession(chatId);
         session.setState(SessionState.AWAITING_DEPOSIT_AMOUNT);
         sessionService.updateSession(chatId, session);
 
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
         markup.setKeyboard(List.of(List.of(
-                MenuBuilder.emojiButton("Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)
+                MenuBuilder.emojiButton(en ? "Cancel" : "Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)
         )));
-        messageSender.sendMessageWithMarkup(sender, chatId,
-                "Vui lòng nhập số tiền bạn muốn nạp (Ví dụ: `50000`):", markup);
+        messageSender.sendMessageWithMarkup(sender, chatId, en
+                ? "Please enter the VND amount to deposit (e.g. `50000`):"
+                : "Vui lòng nhập số tiền bạn muốn nạp (Ví dụ: `50000`):", markup);
     }
 
     public void handleDepositInput(AbsSender sender, long chatId, String messageText, UserSession session, Update update) {

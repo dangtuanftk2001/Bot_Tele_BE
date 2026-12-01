@@ -129,11 +129,11 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             if (update.hasMessage() && update.getMessage().getFrom() != null) {
                 var from = update.getMessage().getFrom();
                 customerService.saveOrUpdateCustomer(from.getId(), from.getUserName(), from.getFirstName(),
-                        from.getLastName());
+                        from.getLastName(), from.getLanguageCode());
             } else if (update.hasCallbackQuery() && update.getCallbackQuery().getFrom() != null) {
                 var from = update.getCallbackQuery().getFrom();
                 customerService.saveOrUpdateCustomer(from.getId(), from.getUserName(), from.getFirstName(),
-                        from.getLastName());
+                        from.getLastName(), from.getLanguageCode());
             }
         } catch (Exception e) {
             // Không làm gián đoạn luồng xử lý chính của Bot nếu việc lưu log gặp ngoại lệ
@@ -296,14 +296,15 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         }
 
         boolean isCommandOrMenu = messageText.startsWith("/")
-                || messageText.equals(MenuBotHandler.BTN_CATEGORY) || messageText.equals("🛒 Xem sản phẩm")
-                || messageText.equals(MenuBotHandler.BTN_WALLET) || messageText.equals("💳 Ví của tôi")
-                || messageText.equals(MenuBotHandler.BTN_DEPOSIT)
-                || messageText.equals(MenuBotHandler.BTN_HISTORY) || messageText.equals(MenuBotHandler.MY_ORDERS_BUTTON)
+                || messageText.equals(MenuBotHandler.BTN_CATEGORY) || messageText.equals(MenuBotHandler.BTN_CATEGORY_EN) || messageText.equals("🛒 Xem sản phẩm")
+                || messageText.equals(MenuBotHandler.BTN_WALLET) || messageText.equals(MenuBotHandler.BTN_WALLET_EN) || messageText.equals("💳 Ví của tôi")
+                || messageText.equals(MenuBotHandler.BTN_DEPOSIT) || messageText.equals(MenuBotHandler.BTN_DEPOSIT_EN)
+                || messageText.equals(MenuBotHandler.BTN_HISTORY) || messageText.equals(MenuBotHandler.BTN_HISTORY_EN) || messageText.equals(MenuBotHandler.MY_ORDERS_BUTTON)
                 || messageText.equals(MenuBotHandler.BTN_BUFF_TOKEN)
                 || messageText.equals(MenuBotHandler.BUFF_TOKEN_BUTTON)
-                || messageText.equals(MenuBotHandler.BTN_GUIDE) || messageText.equals("ℹ️ Hướng dẫn")
-                || messageText.equals(MenuBotHandler.BTN_SUPPORT) || messageText.equals("📞 Liên hệ Admin");
+                || messageText.equals(MenuBotHandler.BTN_GUIDE) || messageText.equals(MenuBotHandler.BTN_GUIDE_EN) || messageText.equals("ℹ️ Hướng dẫn")
+                || messageText.equals(MenuBotHandler.BTN_SUPPORT) || messageText.equals(MenuBotHandler.BTN_SUPPORT_EN) || messageText.equals("📞 Liên hệ Admin")
+                || messageText.equals(MenuBotHandler.BTN_LANGUAGE) || messageText.equals(MenuBotHandler.BTN_LANGUAGE_EN);
 
         if (isCommandOrMenu) {
             sessionService.clearSession(chatId);
@@ -338,21 +339,30 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         if (normalizedCommand.equals("/start")) {
             sessionService.clearSession(chatId);
             menuBotHandler.sendWelcomeWithKeyboard(this, chatId, update.getMessage().getFrom());
+        } else if (normalizedCommand.equals("/lang") || normalizedCommand.equals("/language")
+                || messageText.equals(MenuBotHandler.BTN_LANGUAGE)
+                || messageText.equals(MenuBotHandler.BTN_LANGUAGE_EN)) {
+            sessionService.clearSession(chatId);
+            menuBotHandler.sendLanguagePicker(this, chatId);
         } else if (normalizedCommand.equals("/menu")
                 || messageText.equals(MenuBotHandler.BTN_CATEGORY)
+                || messageText.equals(MenuBotHandler.BTN_CATEGORY_EN)
                 || messageText.equals("🛒 Xem sản phẩm")) {
             sessionService.clearSession(chatId);
             productBotHandler.sendMenu(this, chatId);
         } else if (normalizedCommand.equals("/wallet")
                 || messageText.equals(MenuBotHandler.BTN_WALLET)
+                || messageText.equals(MenuBotHandler.BTN_WALLET_EN)
                 || messageText.equals("💳 Ví của tôi")) {
             sessionService.clearSession(chatId);
             walletBotHandler.sendWalletInfo(this, chatId);
-        } else if (messageText.equals(MenuBotHandler.BTN_DEPOSIT)) {
+        } else if (messageText.equals(MenuBotHandler.BTN_DEPOSIT)
+                || messageText.equals(MenuBotHandler.BTN_DEPOSIT_EN)) {
             sessionService.clearSession(chatId);
             walletBotHandler.handleDepositRequest(this, chatId);
         } else if (normalizedCommand.equals("/orders")
                 || messageText.equals(MenuBotHandler.BTN_HISTORY)
+                || messageText.equals(MenuBotHandler.BTN_HISTORY_EN)
                 || messageText.equals(MenuBotHandler.MY_ORDERS_BUTTON)) {
             Long fromId = update.getMessage().getFrom() != null ? update.getMessage().getFrom().getId() : null;
             orderHistoryBotHandler.sendOrderList(this, chatId, fromId != null ? fromId : chatId, 0, null);
@@ -366,11 +376,13 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             sessionService.clearSession(chatId);
             quangTrucRenewalBotHandler.handleRenewStartCommand(this, chatId);
         } else if (messageText.equals(MenuBotHandler.BTN_GUIDE)
+                || messageText.equals(MenuBotHandler.BTN_GUIDE_EN)
                 || messageText.equals("ℹ️ Hướng dẫn")
                 || normalizedCommand.equals("/help")
                 || normalizedCommand.equals("/")) {
             menuBotHandler.sendHelp(this, chatId);
         } else if (messageText.equals(MenuBotHandler.BTN_SUPPORT)
+                || messageText.equals(MenuBotHandler.BTN_SUPPORT_EN)
                 || messageText.equals("📞 Liên hệ Admin")
                 || normalizedCommand.equals("/contact")) {
             menuBotHandler.handleContactAdmin(this, chatId);
@@ -443,6 +455,13 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         } else if (callData.equals(MenuBotHandler.START_CONTACT_CALLBACK)) {
             sessionService.clearSession(chatId);
             menuBotHandler.handleContactAdmin(this, chatId);
+        } else if (callData.equals(MenuBotHandler.START_LANGUAGE_CALLBACK)) {
+            sessionService.clearSession(chatId);
+            menuBotHandler.sendLanguagePicker(this, chatId);
+        } else if (callData.startsWith(MenuBotHandler.SET_LANG_PREFIX)) {
+            sessionService.clearSession(chatId);
+            String langCode = callData.substring(MenuBotHandler.SET_LANG_PREFIX.length());
+            menuBotHandler.handleLanguageSelection(this, chatId, messageId, langCode, update.getCallbackQuery().getFrom());
         } else if (callData.equals("MENU") || callData.equals("ALL_PRODUCTS") || callData.startsWith("C_")) {
             sessionService.clearSession(chatId);
             productBotHandler.handleCategorySelection(this, chatId, messageId, callData);

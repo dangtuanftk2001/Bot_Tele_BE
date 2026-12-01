@@ -51,6 +51,13 @@ public class UsdtPaymentService {
     private final BotMessageSender messageSender;
     private final WalletTelegramNotifier walletTelegramNotifier;
 
+    @Autowired(required = false)
+    private com.botshop.bot.i18n.BotLocaleService localeService;
+
+    private boolean isEn(long chatId) {
+        return localeService != null && localeService.isEnglish(chatId);
+    }
+
     @Autowired
     public UsdtPaymentService(
             UsdtPaymentConfigService configService,
@@ -238,12 +245,19 @@ public class UsdtPaymentService {
                 BigDecimal newBalance = depositTx != null && depositTx.getBalanceAfter() != null
                         ? depositTx.getBalanceAfter()
                         : walletService.getBalance(chatId);
-                String msg = "✅ **NẠP USDT THÀNH CÔNG!**\n\n"
-                        + "• Cổng thanh toán: **" + network + "**\n"
-                        + "• Đã nhận: **" + usdtStr + " USDT**\n"
-                        + "• Quy đổi cộng ví: **+" + String.format("%,d", vndAmount.longValue()) + "đ**\n"
-                        + "• Số dư ví mới: **" + String.format("%,d", newBalance.longValue()) + "đ**\n"
-                        + "• Mã giao dịch: `" + req.getRequestCode() + "`";
+                boolean en = isEn(chatId);
+                String msg = en
+                        ? "✅ **USDT DEPOSIT SUCCESSFUL!**\n\n"
+                                + "• Method: **" + network + "**\n"
+                                + "• Received: **" + usdtStr + " USDT**\n"
+                                + "• New wallet balance: **" + (localeService != null ? localeService.formatBalance(chatId, newBalance) : newBalance.toPlainString()) + "**\n"
+                                + "• Reference: `" + req.getRequestCode() + "`"
+                        : "✅ **NẠP USDT THÀNH CÔNG!**\n\n"
+                                + "• Cổng thanh toán: **" + network + "**\n"
+                                + "• Đã nhận: **" + usdtStr + " USDT**\n"
+                                + "• Quy đổi cộng ví: **+" + String.format("%,d", vndAmount.longValue()) + "đ**\n"
+                                + "• Số dư ví mới: **" + String.format("%,d", newBalance.longValue()) + "đ**\n"
+                                + "• Mã giao dịch: `" + req.getRequestCode() + "`";
                 messageSender.sendMessageToUser(null, chatId, msg);
             });
             return true;
@@ -339,14 +353,20 @@ public class UsdtPaymentService {
                 if (qrMsgId != null) {
                     messageSender.deleteMessage(null, chatId, qrMsgId);
                 }
+                boolean en = isEn(chatId);
                 if (PURPOSE_DEPOSIT.equals(req.getPurpose())) {
-                    messageSender.sendMessageToUser(null, chatId,
-                            "⏰ Yêu cầu nạp USDT `" + req.getRequestCode() + "` (**"
+                    messageSender.sendMessageToUser(null, chatId, en
+                            ? "⏰ USDT deposit request `" + req.getRequestCode() + "` (**"
+                                    + req.getExpectedUsdtAmount().toPlainString() + " USDT** - " + req.getNetwork()
+                                    + ") has expired. Please create a new deposit request if you still wish to top up."
+                            : "⏰ Yêu cầu nạp USDT `" + req.getRequestCode() + "` (**"
                                     + req.getExpectedUsdtAmount().toPlainString() + " USDT** - " + req.getNetwork()
                                     + ") đã hết hạn thanh toán. Vui lòng tạo yêu cầu mới nếu bạn vẫn muốn nạp.");
                 } else if (req.getOrderCode() != null) {
-                    messageSender.sendMessageToUser(null, chatId,
-                            "⏰ Đơn hàng `" + req.getOrderCode() + "` thanh toán qua USDT (" + req.getNetwork()
+                    messageSender.sendMessageToUser(null, chatId, en
+                            ? "⏰ Order `" + req.getOrderCode() + "` via USDT (" + req.getNetwork()
+                                    + ") has expired and was automatically cancelled."
+                            : "⏰ Đơn hàng `" + req.getOrderCode() + "` thanh toán qua USDT (" + req.getNetwork()
                                     + ") đã hết hạn và được tự động hủy.");
                 }
             });

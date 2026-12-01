@@ -89,7 +89,7 @@ class BotShopTelegramBotChatFilterTest {
     void privateChat_ordersCommand_shouldBeHandled() {
         bot.onUpdateReceived(textUpdate(USER_ID, "private", "/orders"));
 
-        verify(customerService).saveOrUpdateCustomer(eq(USER_ID), any(), any(), any());
+        verify(customerService).saveOrUpdateCustomer(eq(USER_ID), any(), any(), any(), any());
         verify(orderHistoryBotHandler).sendOrderList(bot, USER_ID, USER_ID, 0, null);
     }
 
@@ -187,7 +187,7 @@ class BotShopTelegramBotChatFilterTest {
 
         when(supplierRepo.findFirstByIsActiveTrueOrderByIdAsc()).thenReturn(Optional.empty());
         InlineKeyboardMarkup withoutBuff = realMenuHandler.buildWelcomeInlineKeyboard();
-        assertThat(withoutBuff.getKeyboard()).hasSize(3);
+        assertThat(withoutBuff.getKeyboard()).hasSize(4);
         assertThat(withoutBuff.getKeyboard().get(0)).extracting("text")
                 .containsExactly("Danh mục", "Ví");
         assertThat(withoutBuff.getKeyboard().get(0)).extracting("callbackData")
@@ -230,7 +230,7 @@ class BotShopTelegramBotChatFilterTest {
         assertThat(((CustomInlineKeyboardButton) withBuff.getKeyboard().get(2).get(1)).getIconCustomEmojiId())
                 .isEqualTo("6089047892285200811");
         assertThat(withBuff.getKeyboard().get(3)).extracting("callbackData")
-                .containsExactly(MenuBotHandler.START_CONTACT_CALLBACK);
+                .containsExactly(MenuBotHandler.START_CONTACT_CALLBACK, MenuBotHandler.START_LANGUAGE_CALLBACK);
         assertThat(((CustomInlineKeyboardButton) withBuff.getKeyboard().get(3).get(0)).getIconCustomEmojiId())
                 .isEqualTo("6257917132961483195");
     }

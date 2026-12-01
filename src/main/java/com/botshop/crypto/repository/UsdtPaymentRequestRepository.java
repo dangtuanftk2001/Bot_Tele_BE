@@ -1,0 +1,37 @@
+package com.botshop.crypto.repository;
+
+import com.botshop.crypto.entity.UsdtPaymentRequest;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface UsdtPaymentRequestRepository extends JpaRepository<UsdtPaymentRequest, Long> {
+
+    boolean existsByStatus(String status);
+
+    boolean existsByTxHash(String txHash);
+
+    List<UsdtPaymentRequest> findByStatusOrderByCreatedAtAsc(String status);
+
+    List<UsdtPaymentRequest> findByStatusAndNetworkOrderByCreatedAtAsc(String status, String network);
+
+    List<UsdtPaymentRequest> findByStatusAndExpiresAtBefore(String status, LocalDateTime now);
+
+    Optional<UsdtPaymentRequest> findByOrderCode(String orderCode);
+
+    Optional<UsdtPaymentRequest> findByRequestCode(String requestCode);
+
+    long countByCustomerTelegramIdAndStatusAndPurpose(Long customerTelegramId, String status, String purpose);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM UsdtPaymentRequest r WHERE r.id = :id")
+    Optional<UsdtPaymentRequest> findByIdForUpdate(@Param("id") Long id);
+}

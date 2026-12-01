@@ -39,6 +39,10 @@ public class OrderExpirationScheduler {
         List<OrderTable> cancelledOrdersToNotify = new ArrayList<>();
 
         for (OrderTable order : expiredOrders) {
+            // Đơn USDT có bộ hẹn giờ và luồng tự hủy riêng trong UsdtPaymentService (tránh bị hủy sớm theo timeout ngân hàng)
+            if ("USDT".equalsIgnoreCase(order.getPaymentMethod())) {
+                continue;
+            }
             OrderCancellationService.CancelResult res = cancellationService.cancelPendingOrder(order.getOrderCode(), "EXPIRED");
             if (res == OrderCancellationService.CancelResult.CANCELLED) {
                 cancelledOrdersToNotify.add(order);

@@ -67,6 +67,9 @@ public class OrderBotHandler {
     private final com.botshop.supplier.service.SupplierSyncService supplierSyncService;
     private final com.botshop.supplier.repository.SupplierConfigRepository supplierConfigRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.botshop.crypto.service.UsdtPaymentService usdtPaymentService;
+
     public OrderBotHandler(ProductRepository productRepository,
             ProductService productService,
             BotSessionService sessionService,
@@ -353,6 +356,12 @@ public class OrderBotHandler {
                     "Thanh toán bằng số dư ví", PAY_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET)));
             rowsInline.add(List.of(MenuBuilder.emojiButton(
                     "Chuyển khoản ngân hàng", PAY_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER)));
+            if (usdtPaymentService != null && usdtPaymentService.getActiveConfig().hasAnyReadyNetwork()) {
+                InlineKeyboardButton usdtBtn = new InlineKeyboardButton();
+                usdtBtn.setText("💎 Thanh toán bằng USDT");
+                usdtBtn.setCallbackData(UsdtBotHandler.PAY_USDT_MENU_PREFIX + nonce);
+                rowsInline.add(List.of(usdtBtn));
+            }
             rowsInline.add(List.of(MenuBuilder.emojiButton(
                     flashSale != null ? "Đổi mã Voucher khác" : "Áp dụng Voucher",
                     VOUCHER_INPUT_PREFIX + nonce, MenuBuilder.EMOJI_VOUCHER)));
@@ -499,6 +508,12 @@ public class OrderBotHandler {
                         "Thanh toán bằng số dư ví", PAY_WALLET_PREFIX + nonce, MenuBuilder.EMOJI_WALLET)));
                 rowsInline.add(List.of(MenuBuilder.emojiButton(
                         "Chuyển khoản ngân hàng", PAY_BANK_PREFIX + nonce, MenuBuilder.EMOJI_BANK_TRANSFER)));
+                if (usdtPaymentService != null && usdtPaymentService.getActiveConfig().hasAnyReadyNetwork()) {
+                    InlineKeyboardButton usdtBtn = new InlineKeyboardButton();
+                    usdtBtn.setText("💎 Thanh toán bằng USDT");
+                    usdtBtn.setCallbackData(UsdtBotHandler.PAY_USDT_MENU_PREFIX + nonce);
+                    rowsInline.add(List.of(usdtBtn));
+                }
                 rowsInline.add(List.of(MenuBuilder.emojiButton(
                         "Hủy chọn", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
             }
@@ -805,6 +820,9 @@ public class OrderBotHandler {
 
         OrderCancellationService.CancelResult res = cancellationService.cancelPendingOrder(orderCode, "CANCELLED");
         if (res == OrderCancellationService.CancelResult.CANCELLED) {
+            if (usdtPaymentService != null) {
+                usdtPaymentService.cancelByOrderCode(orderCode);
+            }
             messageSender.deleteMessage(sender, chatId, targetMsgId);
             messageSender.sendMessageToUser(sender, chatId, "❌ Đơn hàng `" + orderCode + "` đã được hủy thành công.");
         } else if (res == OrderCancellationService.CancelResult.ALREADY_CANCELLED) {

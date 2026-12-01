@@ -14,6 +14,7 @@ import com.botshop.bot.handlers.OrderBotHandler;
 import com.botshop.bot.handlers.OrderHistoryBotHandler;
 import com.botshop.bot.handlers.ProductBotHandler;
 import com.botshop.bot.handlers.QuangTrucRenewalBotHandler;
+import com.botshop.bot.handlers.UsdtBotHandler;
 import com.botshop.bot.handlers.WalletBotHandler;
 import com.botshop.customer.service.CustomerService;
 
@@ -31,6 +32,11 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
     private final BuffTokenBotHandler buffTokenBotHandler;
     private final QuangTrucRenewalBotHandler quangTrucRenewalBotHandler;
     private final AdminGroupCommandHandler adminGroupCommandHandler;
+    private UsdtBotHandler usdtBotHandler;
+
+    public void setUsdtBotHandler(UsdtBotHandler usdtBotHandler) {
+        this.usdtBotHandler = usdtBotHandler;
+    }
 
     public BotShopTelegramBot(DefaultBotOptions options, String botToken, String botUsername,
             BotConfig botConfig, BotSessionService sessionService,
@@ -50,7 +56,8 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             CustomerService customerService,
             BuffTokenBotHandler buffTokenBotHandler) {
         this(options, botToken, botUsername, botConfig, sessionService, menuBotHandler, productBotHandler,
-                orderBotHandler, walletBotHandler, orderHistoryBotHandler, customerService, buffTokenBotHandler, null, null);
+                orderBotHandler, walletBotHandler, orderHistoryBotHandler, customerService, buffTokenBotHandler, null,
+                null);
     }
 
     public BotShopTelegramBot(DefaultBotOptions options, String botToken, String botUsername,
@@ -184,7 +191,8 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
         return renewalGroup != null && renewalGroup.equals(chatId);
     }
 
-    // Group admin (adminChatId hoặc các group thông báo): chỉ cho qua thao tác quản trị & tra cứu Admin, bỏ qua mọi lệnh mua hàng/xem đơn
+    // Group admin (adminChatId hoặc các group thông báo): chỉ cho qua thao tác quản
+    // trị & tra cứu Admin, bỏ qua mọi lệnh mua hàng/xem đơn
     private void handleAdminGroupUpdate(Update update) {
         if (update.hasCallbackQuery()) {
             String data = update.getCallbackQuery().getData();
@@ -199,11 +207,11 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
                     && update.getCallbackQuery().getFrom() != null
                     && botConfig.isAdminUser(update.getCallbackQuery().getFrom().getId())) {
                 try {
-                    org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery answer =
-                            new org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery();
+                    org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery answer = new org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery();
                     answer.setCallbackQueryId(update.getCallbackQuery().getId());
                     this.execute(answer);
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) {
+                }
                 adminGroupCommandHandler.handleCallback(this, update.getCallbackQuery());
             }
             return;
@@ -312,6 +320,9 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
                 return;
             } else if (session.getState() == SessionState.AWAITING_DEPOSIT_AMOUNT) {
                 walletBotHandler.handleDepositInput(this, chatId, messageText, session, update);
+                return;
+            } else if (session.getState() == SessionState.AWAITING_USDT_DEPOSIT_AMOUNT && usdtBotHandler != null) {
+                usdtBotHandler.handleDepositUsdtAmountInput(this, chatId, messageText, session, update);
                 return;
             } else if (session.getState() == SessionState.AWAITING_VOUCHER_CODE) {
                 orderBotHandler.handleVoucherCodeInput(this, chatId, messageText, session, update);
@@ -500,6 +511,20 @@ public class BotShopTelegramBot extends TelegramLongPollingBot {
             }
         } else if (callData.equals("WALLET_DEPOSIT")) {
             walletBotHandler.handleDepositRequest(this, chatId);
+        } else if (callData.equals(UsdtBotHandler.DEPOSIT_METHOD_BANK)) {
+            walletBotHandler.handleBankDepositRequest(this, chatId);
+        } else if (callData.equals(UsdtBotHandler.DEPOSIT_METHOD_USDT) && usdtBotHandler != null) {
+            usdtBotHandler.sendDepositUsdtNetworkMenu(this, chatId, messageId);
+        } else if (callData.startsWith(UsdtBotHandler.USDT_DEP_NET_PREFIX) && usdtBotHandler != null) {
+            usdtBotHandler.handleDepositNetworkSelected(this, chatId, messageId, callData);
+        } else if (callData.startsWith(UsdtBotHandler.USDT_DEP_AMT_PREFIX) && usdtBotHandler != null) {
+            usdtBotHandler.handleQuickDepositAmountCallback(this, update);
+        } else if (callData.startsWith(UsdtBotHandler.USDT_DEP_CANCEL_PREFIX) && usdtBotHandler != null) {
+            usdtBotHandler.handleCancelUsdtDeposit(this, chatId, messageId, callData);
+        } else if (callData.startsWith(UsdtBotHandler.PAY_USDT_MENU_PREFIX) && usdtBotHandler != null) {
+            usdtBotHandler.sendOrderUsdtNetworkMenu(this, update);
+        } else if (callData.startsWith(UsdtBotHandler.PAY_USDT_PREFIX) && usdtBotHandler != null) {
+            usdtBotHandler.processOrderUsdtPayment(this, update);
         } else if (callData.startsWith(OrderBotHandler.VOUCHER_INPUT_PREFIX)) {
             orderBotHandler.handleVoucherRequest(this, chatId, callData);
         } else if (callData.startsWith("CANCEL_ORD_")) {

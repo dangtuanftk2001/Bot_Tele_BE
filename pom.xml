@@ -91,6 +91,13 @@
             <version>${batik.version}</version>
         </dependency>
 
+        <!-- Pure-Java QR code matrix generator for USDT wallet QR images -->
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>core</artifactId>
+            <version>3.5.3</version>
+        </dependency>
+
         <!-- Fix thiếu class javax do Java 17 loại bỏ JAXB (Thư viện telegram dùng) -->
         <dependency>
             <groupId>javax.xml.bind</groupId>

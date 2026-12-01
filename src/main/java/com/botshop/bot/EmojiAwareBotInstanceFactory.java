@@ -52,6 +52,9 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
     private final QuangTrucRenewalBotHandler quangTrucRenewalBotHandler;
     private final AdminGroupCommandHandler adminGroupCommandHandler;
 
+    @Autowired(required = false)
+    private com.botshop.bot.handlers.UsdtBotHandler usdtBotHandler;
+
     public EmojiAwareBotInstanceFactory(
             BotConfig botConfig,
             BotSessionService sessionService,
@@ -110,7 +113,7 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
 
     @Override
     public BotShopTelegramBot createBot(String plainToken, String botUsername) {
-        return new EmojiAwareBot(
+        EmojiAwareBot bot = new EmojiAwareBot(
                 BotInstanceFactory.botOptions(),
                 plainToken,
                 botUsername,
@@ -126,6 +129,8 @@ public class EmojiAwareBotInstanceFactory extends BotInstanceFactory {
                 quangTrucRenewalBotHandler,
                 adminGroupCommandHandler
         );
+        bot.setUsdtBotHandler(usdtBotHandler);
+        return bot;
     }
 
     public static org.telegram.telegrambots.meta.api.objects.Message executePhoto(

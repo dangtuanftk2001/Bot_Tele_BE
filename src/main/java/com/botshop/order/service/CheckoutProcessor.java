@@ -33,7 +33,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class CheckoutProcessor {
 
-    private static final Set<String> ALLOWED_METHODS = Set.of("BANK_TRANSFER", "WALLET");
+    private static final Set<String> ALLOWED_METHODS = Set.of("BANK_TRANSFER", "WALLET", "USDT");
 
     private final ProductRepository productRepository;
     private final TelegramCustomerRepository customerRepository;
@@ -133,7 +133,7 @@ public class CheckoutProcessor {
         int maxPending = (config != null && config.getMaxPendingOrdersPerCustomer() != null)
                 ? config.getMaxPendingOrdersPerCustomer()
                 : 0;
-        if (maxPending > 0 && "BANK_TRANSFER".equals(method) && !isZeroAmountOrder) {
+        if (maxPending > 0 && ("BANK_TRANSFER".equals(method) || "USDT".equals(method)) && !isZeroAmountOrder) {
             long pendingCount = orderRepository.countByCustomerTelegramIdAndStatus(telegramId, "PENDING");
             if (pendingCount >= maxPending) {
                 throw new BusinessException("Bạn đang có " + pendingCount + " đơn chờ thanh toán (tối đa " + maxPending

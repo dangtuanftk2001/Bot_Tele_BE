@@ -373,6 +373,53 @@ public class BotMessageSender {
         }
     }
 
+    public Integer sendPhotoHtml(AbsSender sender, long chatId, byte[] pngBytes, String fileName,
+            String htmlCaption, InlineKeyboardMarkup markup) {
+        try {
+            SendPhoto sendPhoto = new SendPhoto();
+            sendPhoto.setChatId(String.valueOf(chatId));
+            sendPhoto.setPhoto(new InputFile(new ByteArrayInputStream(pngBytes), fileName));
+            sendPhoto.setCaption(htmlCaption);
+            sendPhoto.setParseMode("HTML");
+            if (markup != null) {
+                sendPhoto.setReplyMarkup(markup);
+            }
+            if (sender != null) {
+                org.telegram.telegrambots.meta.api.objects.Message sent = (sender instanceof BotShopTelegramBot bot)
+                        ? EmojiAwareBotInstanceFactory.executePhoto(bot, sendPhoto)
+                        : sender.execute(sendPhoto);
+                return sent != null ? sent.getMessageId() : null;
+            } else {
+                TelegramSendResult result = telegramGateway.sendPhoto(sendPhoto);
+                if (!result.isSuccess()) {
+                    throw new IllegalStateException("Telegram rejected HTML photo: " + result.getStatus());
+                }
+                return result.getMessage() != null ? result.getMessage().getMessageId() : null;
+            }
+        } catch (Exception e) {
+            log.warn("Không gửi được ảnh QR HTML (chatId={}): {}. Fallback tin nhắn HTML.", chatId, e.getMessage());
+            try {
+                SendMessage fallback = new SendMessage();
+                fallback.setChatId(String.valueOf(chatId));
+                fallback.setText(htmlCaption);
+                fallback.setParseMode("HTML");
+                if (markup != null) {
+                    fallback.setReplyMarkup(markup);
+                }
+                if (sender != null) {
+                    org.telegram.telegrambots.meta.api.objects.Message sent = sender.execute(fallback);
+                    return sent != null ? sent.getMessageId() : null;
+                } else {
+                    TelegramSendResult res = telegramGateway.sendMessage(fallback);
+                    return res.getMessage() != null ? res.getMessage().getMessageId() : null;
+                }
+            } catch (Exception ex) {
+                log.warn("Fallback HTML message thất bại: {}", ex.getMessage());
+                return null;
+            }
+        }
+    }
+
     private void logQrSuccess(String bankId, long totalStartedAt, long imageReadyAt) {
         long completedAt = System.nanoTime();
         log.info("VietQR photo sent: bankId={}, prepareMs={}, telegramUploadMs={}, totalMs={}",

@@ -27,5 +27,7 @@ public class UserSession {
     private Integer buffTotalBillions;
     private java.math.BigDecimal buffExpectedCostVnd;
     private java.math.BigDecimal buffSellPriceVnd;
+    // Phiên nạp USDT (BEP20 / TRC20 / BINANCE)
+    private String usdtDepositNetwork;
     private LocalDateTime lastUpdatedAt = LocalDateTime.now();
 }

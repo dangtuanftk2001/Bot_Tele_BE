@@ -34,6 +34,9 @@ public class WalletBotHandler {
     private final PaymentConfigRepository paymentConfigRepository;
     private final BotMessageSender messageSender;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.botshop.crypto.service.UsdtPaymentService usdtPaymentService;
+
     public WalletBotHandler(WalletService walletService, DepositRequestCoordinator depositRequestCoordinator,
             BotSessionService sessionService,
             TelegramCustomerRepository customerRepository, PaymentConfigRepository paymentConfigRepository,
@@ -79,6 +82,31 @@ public class WalletBotHandler {
     }
 
     public void handleDepositRequest(AbsSender sender, long chatId) {
+        if (usdtPaymentService != null && usdtPaymentService.getActiveConfig().hasAnyReadyNetwork()) {
+            BigDecimal balance = walletService.getBalance(chatId);
+            if (balance == null) balance = BigDecimal.ZERO;
+            String text = MenuBuilder.emojiTag(MenuBuilder.EMOJI_DEPOSIT) + " **NẠP TIỀN VÀO VÍ**\n\n"
+                    + "💰 Số dư hiện tại: **" + String.format("%,d", balance.longValue()) + "đ**\n\n"
+                    + "Chọn phương thức nạp tiền:";
+
+            InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
+            List<List<InlineKeyboardButton>> rows = new ArrayList<>();
+            rows.add(List.of(MenuBuilder.emojiButton(
+                    "Chuyển khoản ngân hàng (VietQR)", UsdtBotHandler.DEPOSIT_METHOD_BANK, MenuBuilder.EMOJI_BANK_TRANSFER)));
+            InlineKeyboardButton usdtBtn = new InlineKeyboardButton();
+            usdtBtn.setText("💎 Nạp USDT (BEP20 / TRON / Binance)");
+            usdtBtn.setCallbackData(UsdtBotHandler.DEPOSIT_METHOD_USDT);
+            rows.add(List.of(usdtBtn));
+            rows.add(List.of(MenuBuilder.emojiButton("Hủy", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
+            markup.setKeyboard(rows);
+
+            messageSender.sendMessageWithMarkup(sender, chatId, text, markup);
+            return;
+        }
+        handleBankDepositRequest(sender, chatId);
+    }
+
+    public void handleBankDepositRequest(AbsSender sender, long chatId) {
         UserSession session = sessionService.getSession(chatId);
         session.setState(SessionState.AWAITING_DEPOSIT_AMOUNT);
         sessionService.updateSession(chatId, session);

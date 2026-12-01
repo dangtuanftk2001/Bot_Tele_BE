@@ -62,6 +62,8 @@ public class UsdtConfigDtos {
         private String binanceApiKey;
         private String binanceApiSecret;
         private Boolean clearBinanceCredentials;
+
+        private String adminPassword;
     }
 
     @Data

@@ -47,7 +47,7 @@ public class UsdtPaymentConfig {
 
     @Builder.Default
     @Column(name = "bep20_rpc_url", length = 500)
-    private String bep20RpcUrl = "https://bsc-dataseed.binance.org";
+    private String bep20RpcUrl = "https://1rpc.io/bnb";
 
     @Builder.Default
     @Column(name = "trc20_enabled", nullable = false)
@@ -74,6 +74,15 @@ public class UsdtPaymentConfig {
     @Convert(converter = EncryptedStringConverter.class)
     @Column(name = "binance_api_secret", length = 1100)
     private String binanceApiSecret;
+
+    @Column(name = "bep20_last_scanned_block")
+    private Long bep20LastScannedBlock;
+
+    @Column(name = "trc20_last_scanned_ts")
+    private Long trc20LastScannedTs;
+
+    @Column(name = "binance_last_scanned_ts")
+    private Long binanceLastScannedTs;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

@@ -69,6 +69,9 @@ public class OrderService {
     private final AdminOrderTelegramNotifier adminOrderTelegramNotifier;
     private final com.botshop.wallet.service.WalletTelegramNotifier walletTelegramNotifier;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.botshop.crypto.repository.UsdtPaymentRequestRepository usdtPaymentRequestRepository;
+
     public OrderService(OrderRepository orderRepository,
                         OrderItemRepository orderItemRepository,
                         AccountRepository accountRepository,
@@ -478,19 +481,30 @@ public class OrderService {
             throw new BusinessException("Vui lòng nhập mã giao dịch ngân hàng đã đối chiếu");
         }
 
+        // Khóa UsdtPaymentRequest TRƯỚC OrderTable (đúng thứ tự khóa của UsdtPaymentService) để triệt tiêu nguy cơ deadlock
+        com.botshop.crypto.entity.UsdtPaymentRequest lockedUsdtReq = usdtPaymentRequestRepository != null
+                ? usdtPaymentRequestRepository.findByOrderCodeForUpdate(orderCode).orElse(null)
+                : null;
+
         OrderTable order = orderRepository.findByOrderCodeForUpdate(orderCode)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn " + orderCode));
-        if (!"BANK_TRANSFER".equals(order.getPaymentMethod())) {
-            throw new BusinessException("Chỉ được duyệt tay đơn chuyển khoản ngân hàng");
+        if (!"BANK_TRANSFER".equals(order.getPaymentMethod()) && !"USDT".equals(order.getPaymentMethod())) {
+            throw new BusinessException("Chỉ được duyệt tay đơn chuyển khoản ngân hàng hoặc USDT");
         }
         // Kiểm tra sớm để báo lỗi rõ ràng; uk_order_manual_payment_ref là chốt chặn cuối khi 2 Admin duyệt đồng thời
         if (orderRepository.existsByManualPaymentRef(normalizedRef)) {
             throw new BusinessException("Mã giao dịch " + normalizedRef + " đã được dùng để duyệt một đơn khác");
         }
 
-        // Đánh dấu trước confirmPayment: webhook cùng mã đơn đến sau sẽ đi đối soát thay vì tự cộng ví
+        // Đánh dấu trước confirmPayment: giao dịch ngân hàng/USDT đến sau sẽ đi đối soát thay vì tự cộng ví 2 lần
         order.setPaymentConfirmedManually(true);
         order.setManualPaymentRef(normalizedRef);
+
+        if (lockedUsdtReq != null && ("PENDING".equals(lockedUsdtReq.getStatus()) || "EXPIRED".equals(lockedUsdtReq.getStatus()))) {
+            lockedUsdtReq.setStatus("MANUALLY_CONFIRMED");
+            lockedUsdtReq.setAdminNote("Admin " + adminUsername + " duyệt tay đơn với mã GD: " + normalizedRef);
+            usdtPaymentRequestRepository.save(lockedUsdtReq);
+        }
 
         // Cùng transaction + cùng persistence context: confirmPayment lock lại đúng entity này
         ConfirmPaymentResult result = confirmPayment(orderCode);

@@ -56,13 +56,19 @@ public class UsdtPaymentRequest {
     @Column(name = "received_usdt_amount", precision = 19, scale = 6)
     private BigDecimal receivedUsdtAmount;
 
-    /** PENDING | PAID | EXPIRED | CANCELLED */
+    /** PENDING | PAID | EXPIRED | CANCELLED | UNDERPAID | LATE_CREDITED | MANUALLY_CONFIRMED | REVIEW_REQUIRED */
     @Builder.Default
     @Column(name = "status", nullable = false, length = 20)
     private String status = "PENDING";
 
-    @Column(name = "tx_hash", unique = true, length = 128)
+    @Column(name = "pending_unique_key", unique = true, length = 100)
+    private String pendingUniqueKey;
+
+    @Column(name = "tx_hash", unique = true, length = 180)
     private String txHash;
+
+    @Column(name = "admin_note", columnDefinition = "TEXT")
+    private String adminNote;
 
     @Column(name = "telegram_message_id")
     private Integer telegramMessageId;
@@ -80,4 +86,15 @@ public class UsdtPaymentRequest {
     @UpdateTimestamp
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+
+    @PrePersist
+    @PreUpdate
+    public void syncPendingUniqueKey() {
+        if ("PENDING".equals(status) && network != null && expectedUsdtAmount != null) {
+            this.pendingUniqueKey = network.trim().toUpperCase(java.util.Locale.ROOT)
+                    + ":" + expectedUsdtAmount.setScale(4, java.math.RoundingMode.HALF_UP).toPlainString();
+        } else {
+            this.pendingUniqueKey = null;
+        }
+    }
 }

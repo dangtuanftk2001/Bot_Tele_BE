@@ -7,6 +7,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.Principal;
+
 @RestController
 @RequestMapping("/api/v1/admin/usdt-config")
 @PreAuthorize("hasAuthority('ADMIN') or hasRole('ADMIN')")
@@ -21,12 +23,17 @@ public class UsdtPaymentConfigController {
     }
 
     @PutMapping
-    public ResponseEntity<UsdtConfigDto> saveConfig(@RequestBody UsdtConfigSaveRequest request) {
-        return ResponseEntity.ok(configService.saveConfig(request));
+    public ResponseEntity<UsdtConfigDto> saveConfig(@RequestBody UsdtConfigSaveRequest request, Principal principal) {
+        String actor = principal != null ? principal.getName() : null;
+        return ResponseEntity.ok(configService.saveConfig(request, actor));
     }
 
     @PostMapping("/test-connection")
-    public ResponseEntity<TestConnectionResponse> testConnection(@RequestBody TestConnectionRequest request) {
-        return ResponseEntity.ok(configService.testConnection(request));
+    public ResponseEntity<TestConnectionResponse> testConnection(
+            @RequestBody TestConnectionRequest request,
+            Principal principal
+    ) {
+        String actor = principal != null ? principal.getName() : null;
+        return ResponseEntity.ok(configService.testConnection(request, actor));
     }
 }

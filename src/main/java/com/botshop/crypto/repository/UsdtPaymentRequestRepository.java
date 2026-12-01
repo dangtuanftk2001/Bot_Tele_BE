@@ -25,7 +25,15 @@ public interface UsdtPaymentRequestRepository extends JpaRepository<UsdtPaymentR
 
     List<UsdtPaymentRequest> findByStatusAndExpiresAtBefore(String status, LocalDateTime now);
 
+    List<UsdtPaymentRequest> findByStatusAndExpiresAtAfterOrderByCreatedAtAsc(String status, LocalDateTime cutoff);
+
+    List<UsdtPaymentRequest> findByNetworkAndStatusInAndCreatedAtAfter(String network, List<String> statuses, LocalDateTime cutoff);
+
     Optional<UsdtPaymentRequest> findByOrderCode(String orderCode);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM UsdtPaymentRequest r WHERE r.orderCode = :orderCode")
+    Optional<UsdtPaymentRequest> findByOrderCodeForUpdate(@Param("orderCode") String orderCode);
 
     Optional<UsdtPaymentRequest> findByRequestCode(String requestCode);
 

@@ -66,6 +66,8 @@ app:
     refreshExpirationMs: ${JWT_REFRESH_EXPIRATION_MS:604800000}
   security:
     encryption-key: ${ENCRYPTION_KEY:}
+  usdt:
+    poll-interval-ms: ${APP_USDT_POLL_INTERVAL_MS:25000}
   cors:
     # Prod: CORS_ALLOWED_ORIGINS=https://<domain-fe-admin> (nhiều domain cách nhau dấu phẩy)
     allowed-origins: ${CORS_ALLOWED_ORIGINS:*}

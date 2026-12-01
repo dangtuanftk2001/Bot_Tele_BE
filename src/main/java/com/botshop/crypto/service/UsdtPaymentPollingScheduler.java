@@ -68,7 +68,7 @@ public class UsdtPaymentPollingScheduler {
         this.binanceScanner = binanceScanner;
     }
 
-    @Scheduled(fixedDelayString = "${app.usdt.poll-interval-ms:15000}", initialDelay = 15000)
+    @Scheduled(fixedDelayString = "${app.usdt.poll-interval-ms:25000}", initialDelay = 15000)
     public void pollPendingUsdtPayments() {
         try {
             LocalDateTime recoveryCutoff = LocalDateTime.now().minusMinutes(LATE_RECOVERY_WINDOW_MINUTES);

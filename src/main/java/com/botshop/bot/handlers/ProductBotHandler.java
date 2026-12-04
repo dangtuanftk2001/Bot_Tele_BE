@@ -432,99 +432,7 @@ public class ProductBotHandler {
         boolean forceRefresh = callData.startsWith("PR_");
         if (callData.startsWith("P_") || forceRefresh) {
             Long productId = Long.parseLong(callData.substring(forceRefresh ? 3 : 2));
-            Product product = productRepository.findById(productId).orElse(null);
-            if (product != null) {
-                // Chỉ gọi API nguồn đồng bộ nóng khi khách bấm nút "🔄 Cập nhật tồn kho" (PR_),
-                // còn khi bấm xem sản phẩm từ menu (P_) thì đọc thẳng DB (đã có scheduler đồng
-                // bộ nền) cho phản hồi tức thì.
-                if (forceRefresh && supplierSyncService != null) {
-                    product = supplierSyncService.refreshProductLiveIfExternal(product, true);
-                }
-                int availableStock = productService.getAvailableStock(product);
-                boolean en = isEn(chatId);
-                String productEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
-                String safeProductName = sanitizeMarkdownValue(
-                        product.getName() != null ? product.getName() : (en ? "Product" : "Sản phẩm"));
-                String formattedPrice = formatPrice(chatId, product.getPrice());
-
-                StringBuilder textBuilder = new StringBuilder();
-                textBuilder.append(productEmoji).append(" **").append(safeProductName).append("**\n\n");
-                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_STOCK))
-                        .append(en ? " **In Stock:** " : " **Số lượng còn lại:** ")
-                        .append(availableStock).append(en ? " items\n" : " sản phẩm\n");
-                textBuilder.append(MenuBuilder.emojiTag(MenuBuilder.EMOJI_PRICE))
-                        .append(en ? " **Price:** " : " **Giá:** ").append(formattedPrice);
-
-                com.botshop.voucher.service.VoucherService.FlashSaleOffer flashOffer = resolveFlashSalePreview(product, chatId);
-                if (flashOffer != null) {
-                    textBuilder.append("\n\n🔥 **FLASH SALE:** ").append(flashOffer.formatDiscountSummary())
-                            .append(en ? " _(auto-applied)_" : " _(tự động áp dụng)_");
-                    if (flashOffer.meetsMinOrder() && flashOffer.discountAmount().signum() > 0) {
-                        textBuilder.append(en ? "\n⚡ **Sale price (1 item):** **" : "\n⚡ **Giá ưu đãi (1 sp):** **")
-                                .append(formatPrice(chatId, flashOffer.finalTotal()))
-                                .append(en ? "** _(save " : "** _(tiết kiệm ")
-                                .append(formatPrice(chatId, flashOffer.discountAmount()))
-                                .append(")_");
-                    } else if (!flashOffer.meetsMinOrder() && flashOffer.minOrderAmount() != null) {
-                        textBuilder.append(en ? "\n📌 _Applies to orders from " : "\n📌 _Áp dụng cho đơn từ ")
-                                .append(formatPrice(chatId, flashOffer.minOrderAmount()))
-                                .append("_");
-                    }
-                    String remTime = flashOffer.formatRemainingTime();
-                    if (remTime != null || flashOffer.remainingQuantity() != null) {
-                        textBuilder.append("\n⏳ ");
-                        if (remTime != null) {
-                            textBuilder.append(en ? "Time left: **" : "Còn lại: **").append(remTime).append("**");
-                        }
-                        if (flashOffer.remainingQuantity() != null) {
-                            if (remTime != null) textBuilder.append(" • ");
-                            textBuilder.append(en ? "**" + flashOffer.remainingQuantity() + " left**" : "Còn **" + flashOffer.remainingQuantity() + " suất**");
-                        }
-                    }
-                }
-
-                String text = textBuilder.toString();
-
-                InlineKeyboardMarkup markupInline = new InlineKeyboardMarkup();
-                List<List<InlineKeyboardButton>> rowsInline = new ArrayList<>();
-
-                // Nút Mua ngay
-                List<InlineKeyboardButton> buyRow = new ArrayList<>();
-                String buyBaseLabel = en ? "Buy Now" : "Mua ngay";
-                com.botshop.bot.CustomInlineKeyboardButton buyBtn = MenuBuilder.emojiButton(
-                        flashOffer != null ? buyBaseLabel + " (" + flashOffer.formatShortBadge() + ")" : buyBaseLabel,
-                        "BUY_" + product.getId(),
-                        MenuBuilder.EMOJI_BUY);
-                if (flashOffer != null) {
-                    buyBtn.setStyle("success");
-                }
-                buyRow.add(buyBtn);
-                rowsInline.add(buyRow);
-
-                // Nếu là sản phẩm mời Email QuangTruc (ChatGPT Business) -> hiển thị thêm nút Gia hạn 1/3/6 tháng
-                if (isQuangTrucProduct(product)) {
-                    InlineKeyboardButton renewBtn = new InlineKeyboardButton();
-                    renewBtn.setText(en ? "🔄 Renew Existing Plan (1/3/6 months)" : "🔄 Gia hạn gói đã mua (1/3/6 tháng)");
-                    renewBtn.setCallbackData(QuangTrucRenewalBotHandler.RENEW_START_PREFIX + product.getId());
-                    rowsInline.add(List.of(renewBtn));
-                }
-
-                // Hàng điều hướng: Nút Làm mới + Nút Quay lại
-                List<InlineKeyboardButton> navRow = new ArrayList<>();
-                navRow.add(MenuBuilder.buildRefreshButton("PR_" + product.getId(), en));
-
-                String backCallback = product.getCategory() != null
-                        ? "C_" + product.getCategory().getId()
-                        : "MENU";
-                navRow.add(MenuBuilder.buildBackButton(en ? "Back" : "Quay lại", backCallback));
-                rowsInline.add(navRow);
-                markupInline.setKeyboard(rowsInline);
-
-                messageSender.editMessage(sender, chatId, messageId, text, markupInline);
-                if (sessionService != null) {
-                    sessionService.trackBrowseMessage(chatId, (int) messageId);
-                }
-            }
+            showProductPurchaseOptions(sender, chatId, messageId, productId, forceRefresh);
         }
     }
 
@@ -534,7 +442,17 @@ public class ProductBotHandler {
 
     public void handleBuyProduct(AbsSender sender, long chatId, Long editMessageId, String callData) {
         Long productId = Long.parseLong(callData.substring(4));
+        showProductPurchaseOptions(sender, chatId, editMessageId, productId, false);
+    }
+
+    private void showProductPurchaseOptions(AbsSender sender, long chatId, Long editMessageId,
+                                            Long productId, boolean forceRefresh) {
         Product product = productRepository.findById(productId).orElse(null);
+        // Chỉ gọi API nguồn đồng bộ nóng khi khách bấm nút cập nhật tồn kho (PR_),
+        // còn khi bấm từ menu (P_ / BUY_) thì đọc DB (đã có scheduler đồng bộ nền) cho phản hồi tức thì.
+        if (forceRefresh && product != null && supplierSyncService != null) {
+            product = supplierSyncService.refreshProductLiveIfExternal(product, true);
+        }
         int availableStock = product != null ? productService.getAvailableStock(product) : 0;
 
         boolean en = isEn(chatId);
@@ -605,7 +523,11 @@ public class ProductBotHandler {
                 ? "\n💡 _Tap a quantity below or type the number of items you want to buy._"
                 : "\n💡 _Nhấn các nút bên dưới hoặc nhắn số lượng bạn muốn mua._");
 
-        InlineKeyboardMarkup markupInline = buildQuickQuantityKeyboard(productId, availableStock, en);
+        String backCallback = product.getCategory() != null
+                ? "C_" + product.getCategory().getId()
+                : "MENU";
+        InlineKeyboardMarkup markupInline = buildQuickQuantityKeyboard(
+                productId, availableStock, en, backCallback, isQuangTrucProduct(product));
 
         if (editMessageId != null) {
             messageSender.editMessage(sender, chatId, editMessageId, sb.toString(), markupInline);
@@ -637,10 +559,15 @@ public class ProductBotHandler {
     }
 
     public InlineKeyboardMarkup buildQuickQuantityKeyboard(Long productId, int availableStock) {
-        return buildQuickQuantityKeyboard(productId, availableStock, false);
+        return buildQuickQuantityKeyboard(productId, availableStock, false, "MENU", false);
     }
 
     public InlineKeyboardMarkup buildQuickQuantityKeyboard(Long productId, int availableStock, boolean en) {
+        return buildQuickQuantityKeyboard(productId, availableStock, en, "MENU", false);
+    }
+
+    public InlineKeyboardMarkup buildQuickQuantityKeyboard(
+            Long productId, int availableStock, boolean en, String backCallback, boolean includeQuangTrucRenew) {
         List<List<InlineKeyboardButton>> rows = new ArrayList<>();
 
         List<InlineKeyboardButton> row1 = new ArrayList<>();
@@ -672,8 +599,15 @@ public class ProductBotHandler {
         rows.add(List.of(MenuBuilder.emojiButton(
                 en ? "Enter custom quantity" : "Nhập số khác", QTY_CUSTOM_PREFIX + productId, MenuBuilder.EMOJI_DESCRIPTION)));
 
+        if (includeQuangTrucRenew) {
+            InlineKeyboardButton renewBtn = new InlineKeyboardButton();
+            renewBtn.setText(en ? "🔄 Renew Existing Plan (1/3/6 months)" : "🔄 Gia hạn gói đã mua (1/3/6 tháng)");
+            renewBtn.setCallbackData(QuangTrucRenewalBotHandler.RENEW_START_PREFIX + productId);
+            rows.add(List.of(renewBtn));
+        }
+
         rows.add(List.of(
-                MenuBuilder.buildBackButton(en ? "Back" : "Quay lại", "P_" + productId),
+                MenuBuilder.buildBackButton(en ? "Back" : "Quay lại", backCallback),
                 MenuBuilder.emojiButton(en ? "Close" : "Đóng", "PAY_CANCEL", MenuBuilder.EMOJI_CANCEL)));
 
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();

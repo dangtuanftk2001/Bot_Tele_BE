@@ -228,6 +228,7 @@ class ProductBotHandlerMenuMessageTest {
                 .build();
         when(productRepository.findById(43L)).thenReturn(Optional.of(product));
         when(productService.getAvailableStock(product)).thenReturn(7);
+        when(sessionService.getSession(12345L)).thenReturn(new com.botshop.bot.UserSession());
 
         handler.handleProductSelection(sender, 12345L, 301L, "P_43");
 
@@ -237,8 +238,12 @@ class ProductBotHandlerMenuMessageTest {
     }
 
     @Test
-    @DisplayName("Chi tiết sản phẩm đơn giản gọn đúng 3 mục: Tên + emoji, Số lượng còn lại + emoji, Giá + emoji")
-    void handleProductSelection_usesCompactThreeLineProductSummary() {
+    @DisplayName("Bấm vào sản phẩm (P_) mở thẳng màn hình chọn số lượng & mô tả, bỏ qua bước trung gian")
+    void handleProductSelection_opensQuickQuantityPickerDirectly() {
+        Category cat = new Category();
+        cat.setId(5L);
+        cat.setName("AI");
+
         Product product = Product.builder()
                 .id(42L)
                 .name("ChatGPT Plus")
@@ -246,21 +251,28 @@ class ProductBotHandlerMenuMessageTest {
                 .description("Tài khoản chính chủ bảo hành 30 ngày")
                 .accountFormat("Email|Mật khẩu")
                 .iconCustomEmojiId("5368324170671202286")
+                .category(cat)
                 .build();
         when(productRepository.findById(42L)).thenReturn(Optional.of(product));
         when(productService.getAvailableStock(product)).thenReturn(12);
+        when(sessionService.getSession(12345L)).thenReturn(new com.botshop.bot.UserSession());
 
         handler.handleProductSelection(sender, 12345L, 300L, "P_42");
 
         ArgumentCaptor<String> textCaptor = ArgumentCaptor.forClass(String.class);
-        verify(messageSender).editMessage(eq(sender), eq(12345L), eq(300L), textCaptor.capture(), any());
+        ArgumentCaptor<org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup> markupCaptor =
+                ArgumentCaptor.forClass(org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup.class);
+        verify(messageSender).editMessage(eq(sender), eq(12345L), eq(300L), textCaptor.capture(), markupCaptor.capture());
 
         String text = textCaptor.getValue();
         assertTrue(text.contains("[e:5368324170671202286] **ChatGPT Plus**"));
-        assertTrue(text.contains("[e:5229064374403998351] **Số lượng còn lại:** 12 sản phẩm"));
-        assertTrue(text.contains("[e:5197434882321567830] **Giá:** 120,000đ"));
-        assertTrue(!text.contains("CHÍNH SÁCH BẢO HÀNH"));
-        assertTrue(!text.contains("Mô tả sản phẩm:"));
+        assertTrue(text.contains("[e:5229064374403998351] ┌ Còn lại: **12**"));
+        assertTrue(text.contains("[e:5197434882321567830] └ Giá: **120,000đ** / tài khoản"));
+        assertTrue(text.contains("Tài khoản chính chủ bảo hành 30 ngày"));
+
+        var rows = markupCaptor.getValue().getKeyboard();
+        assertEquals(List.of("1", "2", "3"), rows.get(0).stream().map(b -> b.getText()).toList());
+        assertEquals("C_5", rows.get(rows.size() - 1).get(0).getCallbackData());
     }
 
     @Test

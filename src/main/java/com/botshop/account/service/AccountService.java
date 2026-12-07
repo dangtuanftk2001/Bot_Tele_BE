@@ -84,8 +84,11 @@ public class AccountService {
     // revealSecrets=false (STAFF): chỉ giữ cột đầu để nhận diện, tránh chép được credential của kho
     @Transactional(readOnly = true)
     public PageResponse<AccountDto> getAccounts(Long productId, String status, String keyword, int page, int size, boolean revealSecrets) {
+        Long effectiveProductId = productId != null
+                ? productRepository.findById(productId).map(Product::resolveWarehouseProductId).orElse(productId)
+                : null;
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
-        Specification<Account> spec = Specification.where(AccountSpecification.hasProductId(productId))
+        Specification<Account> spec = Specification.where(AccountSpecification.hasProductId(effectiveProductId))
                 .and(AccountSpecification.hasStatus(status))
                 .and(AccountSpecification.searchKeyword(keyword));
 
@@ -111,18 +114,29 @@ public class AccountService {
                 .stream().map(acc -> mapToDto(acc, true)).collect(Collectors.toList());
     }
 
+    public Product resolveWarehouseProduct(Product product) {
+        if (product != null && "AUTO".equalsIgnoreCase(product.getDeliveryMode())
+                && product.getSharedStockProductId() != null) {
+            return productRepository.findById(product.getSharedStockProductId())
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                            "Không tìm thấy sản phẩm kho gốc #" + product.getSharedStockProductId()));
+        }
+        return product;
+    }
+
     @Transactional
     public AccountDto addSingleAccount(AccountDto accountDto) {
         Product product = productRepository.findById(accountDto.getProductId())
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
+        Product warehouse = resolveWarehouseProduct(product);
 
         String fingerprint = calculateFingerprint(accountDto.getAccountData());
-        if (fingerprint != null && accountRepository.existsByProductIdAndCredentialFingerprint(product.getId(), fingerprint)) {
+        if (fingerprint != null && accountRepository.existsByProductIdAndCredentialFingerprint(warehouse.getId(), fingerprint)) {
             throw new IllegalArgumentException("Tài khoản này đã tồn tại trong kho của sản phẩm!");
         }
 
         Account account = Account.builder()
-                .product(product)
+                .product(warehouse)
                 .accountData(accountDto.getAccountData())
                 .credentialFingerprint(fingerprint)
                 .status("AVAILABLE")
@@ -131,13 +145,13 @@ public class AccountService {
                 .build();
 
         account = accountRepository.save(account);
-        updateProductStock(product);
+        updateProductStock(warehouse);
 
         eventPublisher.publishEvent(new com.botshop.notification.event.AdminNotificationEvent(
                 "Nhập kho thành công",
-                "Đã thêm 1 tài khoản vào sản phẩm \"" + product.getName() + "\"",
+                "Đã thêm 1 tài khoản vào sản phẩm \"" + warehouse.getName() + "\"",
                 "INVENTORY",
-                String.valueOf(product.getId())
+                String.valueOf(warehouse.getId())
         ));
 
         return mapToDto(account, true);
@@ -169,6 +183,7 @@ public class AccountService {
     public int addBulkAccounts(AccountBulkImportRequest request) {
         Product product = productRepository.findById(request.getProductId())
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
+        Product warehouse = resolveWarehouseProduct(product);
 
         List<List<String>> rawDataList = request.getAccountDataList();
         if (rawDataList == null || rawDataList.isEmpty()) {
@@ -188,7 +203,7 @@ public class AccountService {
         }
 
         Set<String> existingFingerprints = findExistingFingerprintsInChunks(
-                accountRepository, product.getId(), candidateFingerprints);
+                accountRepository, warehouse.getId(), candidateFingerprints);
 
         Set<String> batchFingerprints = new HashSet<>();
         List<Account> accounts = new ArrayList<>();
@@ -204,7 +219,7 @@ public class AccountService {
                 }
             }
             accounts.add(Account.builder()
-                    .product(product)
+                    .product(warehouse)
                     .accountData(data)
                     .credentialFingerprint(fingerprint)
                     .status("AVAILABLE")
@@ -215,13 +230,13 @@ public class AccountService {
 
         if (!accounts.isEmpty()) {
             accountRepository.saveAll(accounts);
-            updateProductStock(product);
+            updateProductStock(warehouse);
 
             eventPublisher.publishEvent(new com.botshop.notification.event.AdminNotificationEvent(
                     "Nhập kho thành công",
-                    "Đã nạp thêm " + accounts.size() + " tài khoản vào sản phẩm \"" + product.getName() + "\"",
+                    "Đã nạp thêm " + accounts.size() + " tài khoản vào sản phẩm \"" + warehouse.getName() + "\"",
                     "INVENTORY",
-                    String.valueOf(product.getId())
+                    String.valueOf(warehouse.getId())
             ));
 
             if (Boolean.TRUE.equals(request.getNotifyCustomers())) {
@@ -319,12 +334,23 @@ public class AccountService {
     }
     
     public void updateProductStock(Product product) {
-        if (!"AUTO".equalsIgnoreCase(product.getDeliveryMode())) {
+        if (product == null || !"AUTO".equalsIgnoreCase(product.getDeliveryMode())) {
             return;
         }
         long count = accountRepository.countByProductIdAndStatus(product.getId(), "AVAILABLE");
-        product.setStockCount(Math.toIntExact(count));
+        int stockInt = Math.toIntExact(count);
+        product.setStockCount(stockInt);
         productRepository.save(product);
+
+        List<Product> linkedProducts = productRepository.findBySharedStockProductId(product.getId());
+        if (linkedProducts != null && !linkedProducts.isEmpty()) {
+            for (Product linked : linkedProducts) {
+                if ("AUTO".equalsIgnoreCase(linked.getDeliveryMode())) {
+                    linked.setStockCount(stockInt);
+                }
+            }
+            productRepository.saveAll(linkedProducts);
+        }
     }
 
     static BigDecimal resolveEffectiveCostPrice(BigDecimal requestedCost, Product product) {

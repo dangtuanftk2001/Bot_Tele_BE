@@ -74,7 +74,9 @@ public class ProductService {
     public int getAvailableStock(Product product) {
         if (product == null) return 0;
         if ("AUTO".equalsIgnoreCase(product.getDeliveryMode())) {
-            return Math.toIntExact(accountRepository.countByProductIdAndStatus(product.getId(), "AVAILABLE"));
+            Long warehouseId = product.resolveWarehouseProductId();
+            if (warehouseId == null) return 0;
+            return Math.toIntExact(accountRepository.countByProductIdAndStatus(warehouseId, "AVAILABLE"));
         }
         return Math.max(0, product.getStockCount() != null ? product.getStockCount() : 0);
     }
@@ -102,7 +104,9 @@ public class ProductService {
 
     public int getReservedStock(Product product) {
         if (product == null || !"AUTO".equalsIgnoreCase(product.getDeliveryMode())) return 0;
-        return Math.toIntExact(accountRepository.countByProductIdAndStatus(product.getId(), "RESERVED"));
+        Long warehouseId = product.resolveWarehouseProductId();
+        if (warehouseId == null) return 0;
+        return Math.toIntExact(accountRepository.countByProductIdAndStatus(warehouseId, "RESERVED"));
     }
 
     public int getAvailableStock(Long productId) {
@@ -182,6 +186,8 @@ public class ProductService {
         Category category = resolveCategory(productDto.getCategoryId());
 
         Product product = mapToEntity(productDto, category);
+        product.setSharedStockProductId(resolveValidatedSharedStockProductId(
+                null, product.getDeliveryMode(), productDto.getSharedStockProductId()));
         if (!currentUserIsAdmin()) {
             // STAFF chỉ tạo được bản nháp, ADMIN kiểm tra giá/chế độ giao rồi mới mở bán
             product.setIsActive(false);
@@ -226,6 +232,11 @@ public class ProductService {
             }
             if (newMode != null && !newMode.equalsIgnoreCase(oldMode)) {
                 throw new BusinessException("Chỉ ADMIN được đổi chế độ giao hàng");
+            }
+            Long currentShared = product.getSharedStockProductId();
+            Long requestedShared = productDto.getSharedStockProductId();
+            if (!java.util.Objects.equals(currentShared, requestedShared)) {
+                throw new BusinessException("Chỉ ADMIN được thay đổi liên kết kho dùng chung");
             }
         }
 
@@ -297,6 +308,15 @@ public class ProductService {
         if (productDto.getAccountFormat() != null) product.setAccountFormat(productDto.getAccountFormat());
         if (productDto.getDisplayType() != null) product.setDisplayType(productDto.getDisplayType());
         if (productDto.getAttributes() != null) product.setAttributes(productDto.getAttributes());
+
+        if ("AUTO".equalsIgnoreCase(product.getDeliveryMode())) {
+            if (currentUserIsAdmin()) {
+                product.setSharedStockProductId(resolveValidatedSharedStockProductId(
+                        product.getId(), product.getDeliveryMode(), productDto.getSharedStockProductId()));
+            }
+        } else {
+            product.setSharedStockProductId(null);
+        }
 
         if ("EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())) {
             if (productDto.getSupplierId() != null) product.setSupplierId(productDto.getSupplierId());
@@ -393,8 +413,43 @@ public class ProductService {
         dto.setSupplierDiscountPrice(product.getSupplierDiscountPrice());
         dto.setLastStockSyncedAt(product.getLastStockSyncedAt());
         dto.setDurationDays(product.getDurationDays());
+        dto.setSharedStockProductId(product.getSharedStockProductId());
+        if (product.getSharedStockProductId() != null) {
+            productRepository.findById(product.getSharedStockProductId())
+                    .ifPresent(parent -> dto.setSharedStockProductName(parent.getName()));
+        }
         dto.setCreatedAt(product.getCreatedAt());
         return dto;
+    }
+
+    private Long resolveValidatedSharedStockProductId(Long currentProductId, String deliveryMode, Long requestedSharedId) {
+        if (!"AUTO".equalsIgnoreCase(deliveryMode) || requestedSharedId == null) {
+            return null;
+        }
+        if (currentProductId != null && requestedSharedId.equals(currentProductId)) {
+            throw new BusinessException("Không thể liên kết dùng chung kho với chính sản phẩm này!");
+        }
+        Product target = productRepository.findById(requestedSharedId)
+                .orElseThrow(() -> new BusinessException("Không tìm thấy sản phẩm nguồn kho #" + requestedSharedId));
+        if (!"AUTO".equalsIgnoreCase(target.getDeliveryMode())) {
+            throw new BusinessException("Chỉ có thể dùng chung kho với sản phẩm ở chế độ AUTO!");
+        }
+        if (target.getSharedStockProductId() != null) {
+            throw new BusinessException("Sản phẩm \"" + target.getName() + "\" đang dùng chung kho của sản phẩm khác (#"
+                    + target.getSharedStockProductId() + "), vui lòng chọn sản phẩm gốc!");
+        }
+        if (currentProductId != null) {
+            if (productRepository.existsBySharedStockProductId(currentProductId)) {
+                throw new BusinessException("Sản phẩm này đang là kho gốc cho sản phẩm khác, không thể trỏ sang kho thứ 3!");
+            }
+            long ownAvailable = accountRepository.countByProductIdAndStatus(currentProductId, "AVAILABLE");
+            long ownReserved = accountRepository.countByProductIdAndStatus(currentProductId, "RESERVED");
+            if (ownAvailable > 0 || ownReserved > 0) {
+                throw new BusinessException("Sản phẩm này đang có " + (ownAvailable + ownReserved)
+                        + " tài khoản riêng trong kho (AVAILABLE/RESERVED). Vui lòng xử lý hết trước khi chuyển sang dùng chung kho!");
+            }
+        }
+        return target.getId();
     }
 
     private Product mapToEntity(ProductDto dto, Category category) {

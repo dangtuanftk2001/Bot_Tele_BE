@@ -47,8 +47,9 @@ public interface AccountRepository extends JpaRepository<Account, Long>, JpaSpec
      */
     @Query("""
         SELECT p.category.id, COUNT(a)
-        FROM Account a JOIN a.product p
-        WHERE a.status = :status
+        FROM Account a, Product p
+        WHERE a.product.id = COALESCE(p.sharedStockProductId, p.id)
+          AND a.status = :status
           AND p.isActive = true
           AND UPPER(p.deliveryMode) = 'AUTO'
         GROUP BY p.category.id

@@ -68,6 +68,8 @@ public class AccountImportService {
     public AccountImportLog importFromExcel(Long productId, MultipartFile file, String username, Boolean notifyCustomers, String customMessage, BigDecimal costPrice) throws Exception {
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new RuntimeException("Product not found"));
+        Product resolvedWarehouse = accountService.resolveWarehouseProduct(product);
+        Product warehouse = resolvedWarehouse != null ? resolvedWarehouse : product;
 
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new RuntimeException("User not found"));
@@ -75,7 +77,7 @@ public class AccountImportService {
         List<List<String>> accountDataList = parseExcelFile(file.getInputStream());
 
         AccountImportLog log = AccountImportLog.builder()
-                .product(product)
+                .product(warehouse)
                 .source("EXCEL")
                 .fileName(file.getOriginalFilename())
                 .totalRows(accountDataList.size())
@@ -98,7 +100,7 @@ public class AccountImportService {
         }
 
         Set<String> existingFingerprints = AccountService.findExistingFingerprintsInChunks(
-                accountRepository, product.getId(), candidateFingerprints);
+                accountRepository, warehouse.getId(), candidateFingerprints);
 
         int successCount = 0;
         int errorCount = 0;
@@ -122,7 +124,7 @@ public class AccountImportService {
             }
 
             accountsToSave.add(Account.builder()
-                    .product(product)
+                    .product(warehouse)
                     .accountData(data)
                     .credentialFingerprint(fingerprint)
                     .status("AVAILABLE")
@@ -135,7 +137,7 @@ public class AccountImportService {
 
         if (!accountsToSave.isEmpty()) {
             accountRepository.saveAll(accountsToSave);
-            accountService.updateProductStock(product);
+            accountService.updateProductStock(warehouse);
         }
 
         log.setSuccessCount(successCount);
@@ -147,9 +149,9 @@ public class AccountImportService {
             String errorMsg = errorCount > 0 ? " (bỏ qua " + errorCount + " dòng lỗi/trùng)" : "";
             eventPublisher.publishEvent(new AdminNotificationEvent(
                     "Nhập kho Excel thành công",
-                    "Đã nạp thành công " + successCount + " tài khoản vào sản phẩm \"" + product.getName() + "\"" + errorMsg,
+                    "Đã nạp thành công " + successCount + " tài khoản vào sản phẩm \"" + warehouse.getName() + "\"" + errorMsg,
                     "INVENTORY",
-                    String.valueOf(product.getId())
+                    String.valueOf(warehouse.getId())
             ));
 
             if (Boolean.TRUE.equals(notifyCustomers)) {

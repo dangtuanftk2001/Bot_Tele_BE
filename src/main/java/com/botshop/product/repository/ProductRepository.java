@@ -52,6 +52,9 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 
     long countBySupplierId(Long supplierId);
     long countBySupplierIdAndDeliveryModeIgnoreCase(Long supplierId, String deliveryMode);
+
+    List<Product> findBySharedStockProductId(Long sharedStockProductId);
+    boolean existsBySharedStockProductId(Long sharedStockProductId);
     List<Product> findByDeliveryModeIgnoreCase(String deliveryMode);
 
     long countByCategoryId(Long categoryId);
@@ -93,7 +96,7 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
         WHERE p.isActive = true
           AND (
               (UPPER(p.deliveryMode) = 'AUTO'
-                  AND (SELECT COUNT(a) FROM Account a WHERE a.product.id = p.id AND a.status = 'AVAILABLE') <= :threshold)
+                  AND (SELECT COUNT(a) FROM Account a WHERE a.product.id = COALESCE(p.sharedStockProductId, p.id) AND a.status = 'AVAILABLE') <= :threshold)
               OR ((p.deliveryMode IS NULL OR UPPER(p.deliveryMode) <> 'AUTO')
                   AND COALESCE(p.stockCount, 0) <= :threshold)
           )

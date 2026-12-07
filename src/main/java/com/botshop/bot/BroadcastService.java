@@ -250,7 +250,10 @@ public class BroadcastService {
 
     private int resolveTotalStock(Product product, int newStockCount) {
         if ("AUTO".equalsIgnoreCase(product.getDeliveryMode()) && accountRepository != null && product.getId() != null) {
-            int available = Math.toIntExact(accountRepository.countByProductIdAndStatus(product.getId(), "AVAILABLE"));
+            Long warehouseId = product.resolveWarehouseProductId();
+            int available = warehouseId != null
+                    ? Math.toIntExact(accountRepository.countByProductIdAndStatus(warehouseId, "AVAILABLE"))
+                    : 0;
             return available > 0 ? available : newStockCount;
         }
         return (product.getStockCount() != null && product.getStockCount() > 0)

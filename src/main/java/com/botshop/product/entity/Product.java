@@ -64,6 +64,17 @@ public class Product {
     @Column(nullable = false)
     private Integer stockCount = 0;
 
+    /**
+     * ID của sản phẩm AUTO gốc nếu sản phẩm này dùng chung kho tài khoản với sản phẩm khác.
+     * Null = dùng kho tài khoản riêng của chính sản phẩm này.
+     */
+    @Column(name = "shared_stock_product_id")
+    private Long sharedStockProductId;
+
+    public Long resolveWarehouseProductId() {
+        return sharedStockProductId != null ? sharedStockProductId : id;
+    }
+
     @Column(name = "supplier_id")
     private Long supplierId;
 

@@ -56,6 +56,12 @@ public class ProductDto {
      */
     private Integer warehouseAvailableCount;
 
+    /** ID sản phẩm AUTO gốc nếu gói này dùng chung kho tài khoản. */
+    private Long sharedStockProductId;
+
+    /** Tên sản phẩm AUTO gốc (chỉ đọc, phục vụ hiển thị Web Admin). */
+    private String sharedStockProductName;
+
     private String accountFormat = "Tài khoản|Mật khẩu";
 
     private String displayType = "MULTI_LINE";

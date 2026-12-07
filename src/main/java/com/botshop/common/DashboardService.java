@@ -400,8 +400,11 @@ public class DashboardService {
         BigDecimal effectiveCostPrice = "EXTERNAL_API".equalsIgnoreCase(product.getDeliveryMode())
                 ? (product.getSupplierCostPrice() != null ? product.getSupplierCostPrice() : product.getCostPrice())
                 : product.getCostPrice();
+        Long warehouseId = product.resolveWarehouseProductId();
         int liveStock = "AUTO".equalsIgnoreCase(product.getDeliveryMode())
-                ? Math.toIntExact(accountRepository.countByProductIdAndStatus(product.getId(), "AVAILABLE"))
+                ? (warehouseId != null
+                        ? Math.toIntExact(accountRepository.countByProductIdAndStatus(warehouseId, "AVAILABLE"))
+                        : 0)
                 : (product.getStockCount() != null ? product.getStockCount() : 0);
 
         List<DashboardAnalyticsResponse.TimelinePointDto> timeline = buildProductTimeline(productId, startVN, endVN, dbStart, dbEnd);

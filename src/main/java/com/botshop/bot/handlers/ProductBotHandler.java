@@ -482,14 +482,16 @@ public class ProductBotHandler {
             return;
         }
 
-        UserSession session = sessionService.getSession(chatId);
-        session.setState(SessionState.AWAITING_QUANTITY);
-        session.setProductId(productId);
-        session.setQuantity(null);
-        session.setVoucherCode(null);
-        session.setInviteEmails(null);
-        session.setCheckoutNonce(null);
-        sessionService.updateSession(chatId, session);
+        UserSession session = sessionService != null ? sessionService.getSession(chatId) : null;
+        if (session != null) {
+            session.setState(SessionState.AWAITING_QUANTITY);
+            session.setProductId(productId);
+            session.setQuantity(null);
+            session.setVoucherCode(null);
+            session.setInviteEmails(null);
+            session.setCheckoutNonce(null);
+            sessionService.updateSession(chatId, session);
+        }
 
         String productEmoji = com.botshop.bot.BotEmojiUtil.resolveProductMessageEmoji(product, "📦");
         String safeName = sanitizeMarkdownValue(product.getName() != null ? product.getName() : (en ? "Product" : "Sản phẩm"));
@@ -505,11 +507,23 @@ public class ProductBotHandler {
         com.botshop.voucher.service.VoucherService.FlashSaleOffer flashOffer = resolveFlashSalePreview(product, chatId);
         if (flashOffer != null) {
             sb.append("\n🔥 **FLASH SALE:** ").append(flashOffer.formatDiscountSummary());
-            String remTime = flashOffer.formatRemainingTime();
-            if (remTime != null) {
-                sb.append(en ? " • Left: **" : " • Còn **").append(remTime).append("**");
+            if (flashOffer.meetsMinOrder() && flashOffer.discountAmount().signum() > 0) {
+                sb.append(en ? "\n⚡ **Sale price (1 item):** **" : "\n⚡ **Giá ưu đãi (1 sp):** **")
+                        .append(formatPrice(chatId, flashOffer.finalTotal()))
+                        .append("**");
             }
-            sb.append(en ? " _(auto-applied at checkout)_\n" : " _(tự động áp dụng khi thanh toán)_\n");
+            String remTime = flashOffer.formatRemainingTime();
+            if (remTime != null || flashOffer.remainingQuantity() != null) {
+                sb.append("\n⏳ ");
+                if (remTime != null) {
+                    sb.append(en ? "Left: **" : "Còn lại: **").append(remTime).append("**");
+                }
+                if (flashOffer.remainingQuantity() != null) {
+                    if (remTime != null) sb.append(" • ");
+                    sb.append(en ? "**" + flashOffer.remainingQuantity() + " left**" : "Còn **" + flashOffer.remainingQuantity() + " suất**");
+                }
+            }
+            sb.append(en ? "\n_(auto-applied at checkout)_\n" : "\n_(tự động áp dụng khi thanh toán)_\n");
         }
         if (product.getDescription() != null && !product.getDescription().isBlank()) {
             String desc = com.botshop.bot.BotEmojiUtil.formatRichDescription(product.getDescription(), 1500);
@@ -635,14 +649,16 @@ public class ProductBotHandler {
                 ? Math.min(availableStock, isQuangTrucProduct(product) ? com.botshop.supplier.client.QuangTrucApiClient.MAX_EMAILS_PER_ORDER : 100)
                 : availableStock;
 
-        UserSession session = sessionService.getSession(chatId);
-        session.setState(SessionState.AWAITING_QUANTITY);
-        session.setProductId(productId);
-        session.setQuantity(null);
-        session.setVoucherCode(null);
-        session.setInviteEmails(null);
-        session.setCheckoutNonce(null);
-        sessionService.updateSession(chatId, session);
+        UserSession session = sessionService != null ? sessionService.getSession(chatId) : null;
+        if (session != null) {
+            session.setState(SessionState.AWAITING_QUANTITY);
+            session.setProductId(productId);
+            session.setQuantity(null);
+            session.setVoucherCode(null);
+            session.setInviteEmails(null);
+            session.setCheckoutNonce(null);
+            sessionService.updateSession(chatId, session);
+        }
 
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
         markup.setKeyboard(List.of(List.of(

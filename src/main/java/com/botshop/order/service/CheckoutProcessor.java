@@ -202,8 +202,9 @@ public class CheckoutProcessor {
 
         // Quản lý tồn kho & Reservation
         if ("AUTO".equalsIgnoreCase(product.getDeliveryMode())) {
+            Long warehouseProductId = product.resolveWarehouseProductId();
             List<Account> availableAccounts = accountRepository.findByProductIdAndStatusOrderByIdAscForUpdate(
-                    productId, "AVAILABLE", PageRequest.of(0, quantity));
+                    warehouseProductId, "AVAILABLE", PageRequest.of(0, quantity));
             if (availableAccounts.size() < quantity) {
                 throw new RuntimeException("Sản phẩm không đủ tài khoản khả dụng");
             }

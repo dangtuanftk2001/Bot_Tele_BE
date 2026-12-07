@@ -1459,7 +1459,10 @@ public class AdminGroupCommandHandler {
     private int resolveLiveStock(Product product) {
         if (product == null) return 0;
         if ("AUTO".equalsIgnoreCase(product.getDeliveryMode()) && accountRepository != null) {
-            return Math.toIntExact(accountRepository.countByProductIdAndStatus(product.getId(), "AVAILABLE"));
+            Long warehouseId = product.resolveWarehouseProductId();
+            return warehouseId != null
+                    ? Math.toIntExact(accountRepository.countByProductIdAndStatus(warehouseId, "AVAILABLE"))
+                    : 0;
         }
         return product.getStockCount() != null ? Math.max(0, product.getStockCount()) : 0;
     }

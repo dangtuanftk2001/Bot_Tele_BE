@@ -174,10 +174,9 @@ class FlashSaleVoucherTest {
         assertTrue(text.contains("120,000đ"));
         assertTrue(text.contains("Còn **10 suất**"));
 
-        CustomInlineKeyboardButton buyBtn = (CustomInlineKeyboardButton) markupCaptor.getValue().getKeyboard().get(0).get(0);
-        assertEquals("Mua ngay (-20%)", buyBtn.getText());
-        assertEquals("BUY_88", buyBtn.getCallbackData());
-        assertEquals("success", buyBtn.getStyle());
+        var row0 = markupCaptor.getValue().getKeyboard().get(0);
+        assertEquals(List.of("1", "2", "3"), row0.stream().map(b -> b.getText()).toList());
+        assertEquals("QTY_88_1", row0.get(0).getCallbackData());
     }
 
     @Test

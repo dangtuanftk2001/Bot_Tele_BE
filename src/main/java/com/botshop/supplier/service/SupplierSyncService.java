@@ -532,6 +532,7 @@ public class SupplierSyncService {
                 int oldStock = product.getStockCount() != null ? product.getStockCount() : 0;
                 BigDecimal oldCost = product.getSupplierCostPrice();
                 BigDecimal oldSell = product.getPrice();
+                String oldDescription = product.getDescription();
                 Map<String, String> oldAttrs = product.getAttributes() != null
                         ? new HashMap<>(product.getAttributes()) : null;
                 boolean updatedPrice = applyRemoteProductToLocal(product, config, remote, now);
@@ -543,6 +544,7 @@ public class SupplierSyncService {
                 boolean changed = updatedPrice
                         || restockQueued
                         || !Objects.equals(oldStock, product.getStockCount())
+                        || !Objects.equals(oldDescription, product.getDescription())
                         || !Objects.equals(oldAttrs, product.getAttributes())
                         || (oldCost == null ? product.getSupplierCostPrice() != null
                                 : (product.getSupplierCostPrice() == null
@@ -615,6 +617,9 @@ public class SupplierSyncService {
         product.setSupplierDiscountThreshold(remote.getDiscountThreshold());
         product.setSupplierDiscountPrice(remote.getDiscountPriceVnd());
         product.setLastStockSyncedAt(now);
+        if (remote.getDescription() != null && !remote.getDescription().isBlank()) {
+            product.setDescription(remote.getDescription().trim());
+        }
 
         if (isLeHai(config) || remote.getPurchaseType() != null) {
             Map<String, String> attrs = product.getAttributes() != null
@@ -681,6 +686,7 @@ public class SupplierSyncService {
         }
         int oldStock = product.getStockCount() != null ? product.getStockCount() : 0;
         BigDecimal oldCost = product.getSupplierCostPrice();
+        String oldDescription = product.getDescription();
         LocalDateTime now = LocalDateTime.now();
         boolean priceChanged = applyRemoteProductToLocal(product, config, remote, now);
         int newStock = product.getStockCount() != null ? product.getStockCount() : 0;
@@ -689,6 +695,7 @@ public class SupplierSyncService {
         boolean changed = priceChanged
                 || restockQueued
                 || !Objects.equals(oldStock, product.getStockCount())
+                || !Objects.equals(oldDescription, product.getDescription())
                 || (oldCost == null ? product.getSupplierCostPrice() != null
                         : (product.getSupplierCostPrice() == null
                                 || oldCost.compareTo(product.getSupplierCostPrice()) != 0));

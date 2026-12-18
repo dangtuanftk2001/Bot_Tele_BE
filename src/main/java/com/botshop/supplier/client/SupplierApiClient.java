@@ -98,6 +98,7 @@ public class SupplierApiClient {
                     .timeout(Duration.ofMillis(timeoutMs))
                     .header("X-API-Key", apiKey)
                     .header("Accept", "application/json")
+                    .header("Accept-Language", "vi-VN,vi;q=0.9")
                     .GET()
                     .build();
             return sendAndParse(request, responseType);
@@ -120,6 +121,7 @@ public class SupplierApiClient {
                     .header("X-API-Key", apiKey)
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json")
+                    .header("Accept-Language", "vi-VN,vi;q=0.9")
                     .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
                     .build();
             return sendAndParse(request, responseType);
